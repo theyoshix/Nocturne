@@ -1,5 +1,5 @@
 // Lunaris's settings: which model she uses, what she may do, and what leaves this PC. Also the window that shows a request before it goes.
-import art from './lunaris.webp'
+import { addArt, chosen, dress, dropArt, frameArt } from './art'
 import { sure } from '../ask'
 import { backend, type Model } from '../backend'
 import { $, $$, el, html, icon, many, tell } from '../dom'
@@ -26,8 +26,8 @@ luna.show = (host, body) => new Promise((done) => {
 })
 
 const stage = (): Control => {
-  const e = el`<div class="s-luna"><img src="${art}" alt=""><div><h3>Lunaris</h3><p></p><small></small></div></div>`
-  return { e, read() { const at = luna.where(); $('p', e).textContent = at?.model ?? 'No model chosen'; $('small', e).textContent = !at ? '' : p().from === 'here' ? `${at.name}, on this PC` : at.name } }
+  const e = el`<div class="s-luna"><img alt=""><div><h3>Lunaris</h3><p></p><small></small></div></div>`
+  return { e, read() { dress($<HTMLImageElement>('img', e), 'body'); const at = luna.where(); $('p', e).textContent = at?.model ?? 'No model chosen'; $('small', e).textContent = !at ? '' : p().from === 'here' ? `${at.name}, on this PC` : at.name } }
 }
 
 /** Models at an address, asked for once, and what went wrong if it did. */
@@ -77,6 +77,28 @@ export function lunarisPage(refresh: () => void): Page {
       e.replaceChildren(...(luna.notes.length ? luna.notes.map((n) => { const r = el`<div><span>${n}</span><button title="Forget" aria-label="Forget this">${icon.close}</button></div>`; $('button', r).onclick = () => { luna.keep(luna.notes.filter((x) => x !== n)); refresh() }; return r }) : [el`<p>Nothing remembered.</p>`]))
     } }
   }
+  const pictures = (): Control => {
+    const e = el`<div class="walls arts"></div>`
+    let had = ''
+    return { e, read() {
+      const { arts, artCrops } = store.prefs, key = JSON.stringify([arts, artCrops])
+      if (key !== had) {
+        had = key
+        const more = el`<button>Add…</button>`
+        more.onclick = () => void addArt().catch(oops)
+        e.replaceChildren(...['', ...arts].map((n) => {
+          const w = el`<span><button aria-label="${n ? 'Picture' : 'Original picture'}" data-a="${n}"><img alt=""></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop picture">${icon.crop}</button>${n && html`<button class="rm" title="Remove" aria-label="Remove picture">${icon.close}</button>`}</div></span>`
+          dress($<HTMLImageElement>('img', w), 'body', n)
+          $('button', w).onclick = () => setPrefs({ art: n })
+          $('.cr', w).onclick = () => void frameArt(n).catch(oops)
+          const x = w.querySelector<HTMLElement>('.rm:not(.cr)')
+          if (x) x.onclick = () => void dropArt(n).catch(oops)
+          return w
+        }), more)
+      }
+      for (const b of $$('[data-a]', e)) b.ariaPressed = String(b.dataset.a === chosen())
+    } }
+  }
   const bind = <K extends keyof Luna>(k: K): Bind<Luna[K]> => ({ get: () => p()[k], set: (v) => put({ [k]: v }), first: PREFS.luna[k] })
   const row = <T>(name: string, note: Row['note'], b: Bind<T>, make: (b: Bind<T>) => Control, more: Partial<Row> = {}): Row => ({ name, note, make: () => make(b), undo: { changed: () => b.get() !== b.first, back: () => b.set(b.first, true) }, ...more })
   const may = (k: Can, name: string, note: string, also: string) => row<May>(name, note, { get: () => p().can[k], set: (v) => put({ can: { ...p().can, [k]: v } }), first: PREFS.luna.can[k] }, (b) => { const c = choice(b, [['on', 'Allow'], ['ask', 'Ask'], ['off', 'Off']]); c.e.classList.add('may'); return c }, { also: `permission allow ask ${also}` })
@@ -106,6 +128,7 @@ export function lunarisPage(refresh: () => void): Page {
         { name: 'Notes', note: '', under: true, when: () => p().remember || luna.notes.length > 0, make: notes, also: 'remember forget' },
         { name: 'Forget everything', note: '', when: () => luna.notes.length > 0, make: () => button('Forget…', () => void sure('Forget everything?', `${many(luna.notes.length, 'note')} will be deleted.`, 'Forget').then((y) => { if (y) { luna.keep([]); refresh() } })), also: 'wipe clear delete memory' },
       ] },
+      { title: 'Picture', wide: true, rows: [{ name: 'Lunaris’s picture', note: 'Transparent PNG or WebP works best.', under: true, make: pictures, also: 'art portrait avatar image face character' }] },
     ],
   }
 }

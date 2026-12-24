@@ -100,6 +100,7 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 ## Backgrounds and colors
 
 - `src/crop.ts` crops a background. The picture is never cut: only the part that shows is remembered
+- `src/luna/art.ts` is Lunaris's picture. Yours are kept in `art/` in the library's folder, framed once for her portrait and once for her face
 - `src/theme/picker.ts` is the color picker, everywhere there's a color to pick
 
 ## Editing tags

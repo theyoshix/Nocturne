@@ -1,6 +1,7 @@
 // Every setting there is, in one place: how it sounds (the engine's), how it behaves in Windows (the Rust side's), and the rest, which only
 // this window needs. Anything that changes one goes through here, so whatever depends on it hears about it.
 import { backend, type Audio, type Band, type Options } from './backend'
+import type { Framed } from './luna/art'
 import type { Part } from './crop'
 import { tell } from './dom'
 import { ten } from './eq'
@@ -48,6 +49,8 @@ export interface Prefs {
   taskbar: boolean
   /** Lunaris: which model she uses, and what she may do. */
   luna: Luna
+  /** Pictures of her, besides her own: all of them, the one that's chosen, and how each is framed. */
+  arts: string[]; art: string; artCrops: Record<string, Framed>
   /** What each key does while Nocturne is in front. Empty means no key. */
   keys: Record<string, string>
 }
@@ -57,6 +60,7 @@ export const PREFS: Prefs = {
   podSpeed: 1, podBack: 15, podAhead: 30, podAfter: 'stop', podTidy: false, podLook: false,
   late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, zoom: 1, rays: true, glide: 'on', corners: 'look', frame: 'off', apart: false, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, taskbar: true, keys: {},
   luna: { from: 'here', here: '', other: '', way: 'openai', models: {}, can: { search: 'on', lists: 'ask', queue: 'ask', play: 'ask' }, review: true, remember: false },
+  arts: [], art: '', artCrops: {},
 }
 export const AUDIO: Audio = {
   device: null, mode: 'shared', timing: 'event', buffer_ms: 100, rate: null, level: 'off', preamp: 0, no_clip: true, unknown: -6, between: 'straight', cross: 5, gap: 2, cross_skip: false, cross_album: false, trim: false, fade_ms: 150,

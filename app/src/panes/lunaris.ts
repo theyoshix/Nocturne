@@ -1,6 +1,6 @@
 // Lunaris's pane: what's been said, and what she'd like to do. Nothing in it moves unless she's busy.
 import '../luna/lunaris.css'
-import art from '../luna/lunaris.webp'
+import { dress } from '../luna/art'
 import { trackMenu } from '../actions'
 import { $, $$, el, html, icon, long, many, time } from '../dom'
 import { cover, total } from '../library'
@@ -52,8 +52,8 @@ function draw(b: Bit): HTMLElement {
 }
 
 export function lunaris(box: HTMLElement): View {
-  box.append(el`<div class="lu"><figure><img src="${art}" alt="Lunaris"></figure>
-    <div class="lu-bar"><i><img src="${art}" alt=""></i><span><b>Lunaris</b><button class="which" aria-haspopup="menu" title="Model"></button></span><button class="new" title="New chat" aria-label="New chat">${icon.add}</button></div>
+  box.append(el`<div class="lu"><figure><img alt="Lunaris"></figure>
+    <div class="lu-bar"><i><img alt=""></i><span><b>Lunaris</b><button class="which" aria-haspopup="menu" title="Model"></button></span><button class="new" title="New chat" aria-label="New chat">${icon.add}</button></div>
     <div class="say" role="log" aria-label="Chat with Lunaris"></div>
     <form><textarea rows="1" maxlength="4000" placeholder="Ask Lunaris" aria-label="Ask Lunaris"></textarea><button title="Send" aria-label="Send"></button></form></div>`)
   const say = $('.say', box), form = $('form', box), text = $<HTMLTextAreaElement>('textarea', box), go = $<HTMLButtonElement>('form button', box), which = $('.which', box), fresh = $<HTMLButtonElement>('.new', box)
@@ -102,8 +102,10 @@ export function lunaris(box: HTMLElement): View {
   fresh.onclick = () => { luna.fresh(); text.focus() }
   which.onclick = () => openMenu({ title: 'Model', items: modelMenu() }, which)
   onMenu(box, () => ({ title: 'Lunaris', items: [{ say: 'New chat', off: !luna.talk.length, run: () => luna.fresh() }, { say: 'Model', more: modelMenu }, { say: 'Lunaris settings…', run: () => luna.settings() }] }))
+  const art = () => { dress($<HTMLImageElement>('figure img', box), 'body'); dress($<HTMLImageElement>('.lu-bar img', box), 'face') }
+  art()
   luna.subs.add(build)
-  changed.add((kind, k) => { if (kind === 'prefs' && k === 'luna') build() })
+  changed.add((kind, k) => { if (kind !== 'prefs') return; if (k === 'luna') build(); else if (k === 'art' || k === 'artCrops') art() })
   // Nothing's looked for until she's first on screen.
   const seen = () => { build(); tall(); if (box.offsetWidth && !luna.around) void luna.look() }
   return { size: seen, fresh: () => { if ($$('.cd', say).length || !luna.talk.length) build() } }

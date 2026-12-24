@@ -184,6 +184,10 @@ export interface Backend {
   addWall(): Promise<string | null>
   dropWall(name: string): Promise<void>
   wall(name: string, small?: boolean): string
+  /** Pictures of Lunaris, copied the same way, but keeping what's see-through. */
+  addArt(): Promise<string | null>
+  dropArt(name: string): Promise<void>
+  art(name: string): string
   /** Whether Lunaris may use models that aren't on this PC or your own network. */
   cloud(on: boolean): Promise<void>
   /** What's known about a model server, without asking it anything. */
@@ -229,6 +233,8 @@ async function tauri(): Promise<Backend> {
     async readText() { const path = await open({ title: 'Choose an equalizer setting', filters: [{ name: 'Equalizer settings', extensions: ['txt', 'peace', 'csv', 'cfg'] }] }); return path ? invoke('read_text', { path }) : null },
     async writeText(name, text) { const path = await save({ title: 'Save equalizer setting as', defaultPath: name.replace(/[\\/:*?"<>|]/g, '-'), filters: [{ name: 'Equalizer settings', extensions: ['txt'] }] }); if (path) await invoke('write_text', { path, text }); return !!path },
     async addWall() { const path = await open({ title: 'Choose a background', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? invoke('add_wall', { path }) : null },
+    async addArt() { const path = await open({ title: 'Choose a picture', filters: [{ name: 'Pictures', extensions: ['png', 'webp', 'jpg', 'jpeg', 'bmp', 'gif'] }] }); return path ? invoke('add_art', { path }) : null },
+    dropArt: (name) => invoke('drop_art', { name }), art: (name) => convertFileSrc(`${data}\\art\\${name}.webp`),
     dropWall: (name) => invoke('drop_wall', { name }), wall: (name, small) => convertFileSrc(`${data}\\walls\\${name}${small ? '-s' : ''}.jpg`),
     cloud: (on) => invoke('save', { key: 'cloud', value: on ? 'on' : 'off' }), aiPlace: (url) => invoke('ai_place', { url }), aiKey: (url, key) => invoke('ai_key', { url, key }), aiAround: () => invoke('ai_around'), aiModels: (kind, url) => invoke('ai_models', { kind, url }), aiStop: (id) => send('ai_stop', { id }),
     // The answer comes by another road than the news that it's over, so the last piece says so itself.

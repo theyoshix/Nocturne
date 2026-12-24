@@ -66,12 +66,14 @@ export function pretend(): Backend {
   let edited: { shelf: string; extra: [number, Record<string, string>][]; n: number } | null = null
   const said = (id: number): import('../backend').Said => { const t = byId.get(id)!, a = albums.find((x) => x.id === t.album)!, w = { title: t.title, artist: t.artist, album: a.title, albumArtist: a.artist, genre: t.genre, year: t.year ? String(t.year) : '', no: String(t.no || ''), disc: '1', bpm: t.bpm ? String(t.bpm) : '', ...extra.get(id) }, pic = pics.get(id) ?? (t.album % 4 ? a.cover : ''); return { id, file: `${String(t.no).padStart(2, '0')} ${t.title}.flac`, words: Object.fromEntries(Object.entries(w).filter((x) => x[1])), pic: pic ? { name: pic, w: 1000, h: 1000, size: 184_320 } : null, stuck: id === 7 ? 'it’s marked read-only' : null } }
   const text = 'Preamp: -6.6 dB\nFilter 1: ON LSC Fc 105 Hz Gain 6.5 dB Q 0.70\nFilter 2: ON PK Fc 190 Hz Gain -3.2 dB Q 0.80\nFilter 3: OFF PK Fc 2,450 Hz Gain 4.1 dB Q 2.10\nFilter 4: ON AP Fc 900 Hz Q 1\nFilter 5: ON HSC Fc 10000 Hz Gain -2.0 dB Q 0.70'
-  let walls = 0
+  let walls = 0, arts = 0
   return {
     real: false,
     spectrum: async (n) => Array.from({ length: n }, (_, i) => -18 - (i / n) * 34 - 9 * Math.sin(i * 0.31 + t * 3) - 6 * Math.sin(i * 0.9 - t * 7)), readText: async () => text, writeText: async () => true,
     ...brain,
     addWall: async () => `${(walls++ * 97 + 210) % 360}-${walls * 31}`, dropWall: async () => {}, wall: (name) => art(name, 640),
+    // A tall one that's see-through, then a square one that isn't. The third has lost its file.
+    addArt: async () => ['a1', 'b2x', 'c3'][arts++ % 3], dropArt: async () => {}, art: (name) => (name === 'c3' ? '/gone.webp' : name === 'b2x' ? art('300-40', 900) : `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1500"><path d="M210 90L240 0 280 60H320L360 0 390 90V200H210z" fill="purple"/><circle cx="300" cy="150" r="80" fill="pink"/><path d="M180 260H420L480 800H380L370 1500H230L220 800H120z" fill="teal"/></svg>')}`),
     readTags: async (ids) => { await wait(); return ids.map(said) }, lastEdit: async () => (edited ? { at: Date.now() / 1000, songs: edited.n } : null), findPic: async () => ({ name: '300-40', w: 1400, h: 1400, size: 401_000, path: 'C:\\Pretend\\new.jpg' }),
     async writeTags(l) {
       const was = { shelf: JSON.stringify(shelf), extra: structuredClone([...extra]), n: 0 }, lost: [number, string, string][] = []

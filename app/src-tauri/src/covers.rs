@@ -18,6 +18,30 @@ pub fn keep(dir: &Path, name: &str, data: &[u8]) -> Result<Palette, String> {
     save(dir, name, &img)
 }
 
+/// Keeps a picture of Lunaris: what's see-through stays so, and empty edges go. The name ends in x if nothing in it is see-through.
+pub fn portrait(dir: &Path, data: &[u8]) -> Result<String, String> {
+    const MOST: u32 = 1600;
+    let mut img = image::load_from_memory(data).map_err(|_| "that file isn’t a picture this can read")?.to_rgba8();
+    let (mut l, mut t, mut r, mut b, mut clear) = (u32::MAX, u32::MAX, 0, 0, 0u64);
+    for (x, y, p) in img.enumerate_pixels() {
+        if p[3] < 250 { clear += 1 }
+        if p[3] > 8 { (l, t, r, b) = (l.min(x), t.min(y), r.max(x + 1), b.max(y + 1)) }
+    }
+    if l >= r || t >= b { return Err("there’s nothing in that picture".into()) }
+    let solid = clear * 100 < img.width() as u64 * img.height() as u64;
+    if !solid { img = image::imageops::crop_imm(&img, l, t, r - l, b - t).to_image() }
+    if img.width().max(img.height()) > MOST {
+        // See-through pixels still have a color, which would bleed into the edges when it's made smaller.
+        for p in img.pixels_mut() { for c in 0..3 { p[c] = (p[c] as u32 * p[3] as u32 / 255) as u8 } }
+        img = DynamicImage::ImageRgba8(img).resize(MOST, MOST, FilterType::CatmullRom).to_rgba8();
+        for p in img.pixels_mut() { let a = p[3].max(1) as u32; for c in 0..3 { p[c] = (p[c] as u32 * 255 / a).min(255) as u8 } }
+    }
+    let name = format!("{}{}", name(data), if solid { "x" } else { "" });
+    let f = std::io::BufWriter::new(std::fs::File::create(dir.join(format!("{name}.webp"))).map_err(|e| e.to_string())?);
+    img.write_with_encoder(image::codecs::webp::WebPEncoder::new_lossless(f)).map_err(|e| e.to_string())?;
+    Ok(name)
+}
+
 /// A station's logo, whole, on a square of a color that suits it. A cover can lose its edges, but a logo has its name there.
 pub fn logo(dir: &Path, name: &str, data: &[u8]) -> Result<Palette, String> {
     let mut r = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().map_err(|e| e.to_string())?;
@@ -116,4 +140,28 @@ pub fn stand_in(dir: &Path, of: &str) -> Result<(String, Palette), String> {
     });
     let pal = save(dir, &id, &DynamicImage::ImageRgb8(img))?;
     Ok((id, pal))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn portraits_keep_what_is_see_through() {
+        let dir = std::env::temp_dir().join(format!("nocturne-art-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = |i: &image::RgbaImage| { let mut b = std::io::Cursor::new(vec![]); i.write_to(&mut b, image::ImageFormat::Png).unwrap(); b.into_inner() };
+        let back = |n: &str| image::open(dir.join(format!("{n}.webp"))).unwrap().to_rgba8();
+        // White behind what's see-through, as painting programs leave it, and more of it than there's room for.
+        let see = image::RgbaImage::from_fn(1000, 4000, |x, y| if (300..700).contains(&x) && y >= 800 { image::Rgba([200, 20, 20, 255]) } else { image::Rgba([255, 255, 255, 0]) });
+        let n = portrait(&dir, &png(&see)).unwrap();
+        let i = back(&n);
+        assert!(!n.ends_with('x'));
+        assert_eq!(i.dimensions(), (200, 1600));
+        assert!(i.pixels().all(|p| p[3] < 9 || (p[1] < 26 && p[2] < 26)), "white bled into the edge");
+        let n = portrait(&dir, &png(&image::RgbaImage::from_pixel(60, 40, image::Rgba([9, 8, 7, 255])))).unwrap();
+        assert!(n.ends_with('x') && back(&n).dimensions() == (60, 40));
+        assert!(portrait(&dir, &png(&image::RgbaImage::new(20, 20))).is_err());
+        assert!(portrait(&dir, b"not a picture").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

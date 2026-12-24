@@ -189,6 +189,15 @@ fn drop_wall(app: State<App>, name: String) -> Res<()> {
     Ok(())
 }
 #[tauri::command(async)]
+fn add_art(app: State<App>, path: String) -> Res<String> { covers::portrait(&app.lib.dir.join("art"), &std::fs::read(&path).map_err(|e| e.to_string())?) }
+/// Lets go of our copy, like a background's.
+#[tauri::command(async)]
+fn drop_art(app: State<App>, name: String) -> Res<()> {
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric()) { return Err("that isn’t one of the pictures".into()) }
+    let _ = std::fs::remove_file(app.lib.dir.join("art").join(format!("{name}.webp")));
+    Ok(())
+}
+#[tauri::command(async)]
 fn write_list(app: State<App>, path: String, ids: Vec<i64>) -> Res<()> { app.lib.write_list(Path::new(&path), &ids) }
 #[tauri::command(async)]
 fn back_up(app: State<App>, path: String) -> Res<()> { app.lib.back_up(Path::new(&path)) }
@@ -551,8 +560,10 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let lib = Arc::new(Library::open(&dir)?);
             a.asset_protocol_scope().allow_directory(&lib.covers, false)?;
-            std::fs::create_dir_all(dir.join("walls"))?;
-            a.asset_protocol_scope().allow_directory(dir.join("walls"), false)?;
+            for pictures in ["walls", "art"] {
+                std::fs::create_dir_all(dir.join(pictures))?;
+                a.asset_protocol_scope().allow_directory(dir.join(pictures), false)?;
+            }
             let set = AudioSettings::read(lib.saved()?.get("audio"));
             let (tx, rx) = channel();
             let engine = Engine::start(set, tx);
@@ -590,7 +601,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![start, save, options, now, progress, zoom, veil, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .invoke_handler(tauri::generate_handler![start, save, options, now, progress, zoom, veil, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
         .run(tauri::generate_context!())
         .expect("Nocturne couldn't start");
 }
