@@ -30,6 +30,8 @@ export const PATHS = {
   slim: 'M2 7h7v10H2zM11 7h11v4H11zM11 13h7v4h-7z', mini: 'M3 3h18v9H3zM3 14h7v7H3zM12 14h9v3h-9zM12 19h9v2h-9z',
   tune: 'M2 5h9V3h3v7h-3V8H2zM16 5h6v3h-6zM2 16h4v-2h3v7H6v-2H2zM11 16h11v3H11z',
   flask: 'M8 1h8v3h-1v6l6.500 11a1.500 1.500 0 0 1-1.300 2.300H3.800A1.500 1.500 0 0 1 2.500 21L9 10V4H8zM11.500 4v7l-3 5h7l-3-5V4z',
+  crop: 'M6 1h3v14h14v3h-5v5h-3v-5H6V9H1V6h5zM11 6h7v7h-3V9h-4z', send: 'M2 3l20 9-20 9 3-7.500 9-1.500-9-1.500z', stop: 'M5 5h14v14H5z',
+  lunaris: 'M3 1.500l6 4.500h6l6-4.500V13a9 9.500 0 0 1-18 0zM8.300 11a1.500 2.200 0 1 0 0 4.400a1.500 2.200 0 1 0 0-4.400zM15.700 11a1.500 2.200 0 1 0 0 4.400a1.500 2.200 0 1 0 0-4.400z',
   look: 'M12 2a10 10 0 1 0 0 20zM14 2.200v19.600A10 10 0 0 0 14 2.200z', lay: 'M3 3h18v7H3zM3 12h10v9H3zM15 12h6v9h-6z', small: 'M3 3h18v18H3zM12 12v7h7v-7z',
 }
 export const icon = Object.fromEntries(Object.entries(PATHS).map(([k, d]) => [k, svg(d)])) as Record<keyof typeof PATHS, Markup>

@@ -2,12 +2,15 @@
 import { listMenu, readList, sleeping } from '../actions'
 import { sure } from '../ask'
 import { backend, type Audio, type Device, type Options } from '../backend'
-import { $, $$, el, html, many, PATHS, tell } from '../dom'
+import { cropWall, partly } from '../crop'
+import { $, $$, el, html, icon, many, PATHS, tell } from '../dom'
 import { PRESETS, room, small } from '../eq'
 import { preset, presets, savePreset, setEq, wearPreset } from '../eqedit'
 import { framePictures, FRAMES } from '../experiments/frames'
 import { ACTS, alone, assign, combo, keyOf, sayKeys } from '../keys'
 import { lib } from '../library'
+import { lunarisPage } from '../luna/page'
+import { luna } from '../lunaris'
 import { openMenu } from '../menu'
 import { player } from '../player'
 import { pods, times } from '../podcasts'
@@ -192,7 +195,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       const l = presets(), key = JSON.stringify(store.prefs.presets), at = preset()
       if (key !== had) {
         had = key
-        e.replaceChildren(...l.map((p, i) => { const b = el`<button>${small(p.bands)}<b>${p.name}</b></button>`; b.onclick = () => wearPreset(p); if (i >= PRESETS.length) { const x = el`<button class="rm" title="Delete ${p.name}" aria-label="Delete ${p.name}">×</button>`; x.onclick = () => setPrefs({ presets: store.prefs.presets.filter((y) => y !== p) }); const w = el`<span></span>`; w.append(b, x); return w } return b }))
+        e.replaceChildren(...l.map((p, i) => { const b = el`<button>${small(p.bands)}<b>${p.name}</b></button>`; b.onclick = () => wearPreset(p); if (i >= PRESETS.length) { const x = el`<button class="rm" title="Delete ${p.name}" aria-label="Delete ${p.name}">${icon.close}</button>`; x.onclick = () => setPrefs({ presets: store.prefs.presets.filter((y) => y !== p) }); const w = el`<span></span>`; w.append(b, x); return w } return b }))
       }
       $$('.ps > button, .ps > span > button:first-child', e.parentElement ?? e).forEach((b, i) => (b.ariaPressed = String(a().eq_on && l[i] === at)))
     } }
@@ -225,15 +228,17 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
     const e = el`<div class="walls"></div>`
     let had = ''
     return { e, read() {
-      const { walls, wall } = store.prefs, key = walls.join()
+      const { walls, wall } = store.prefs, key = JSON.stringify([walls, store.prefs.wallCrops])
       if (key !== had || !e.children.length) {
         had = key
         const more = el`<button>Add…</button>`
-        more.onclick = () => void backend.addWall().then((n) => n && setPrefs({ walls: [...store.prefs.walls.filter((w) => w !== n), n], wall: n, scene: 'picture' }), oops)
+        more.onclick = () => void backend.addWall().then((n) => { if (n) { setPrefs({ walls: [...store.prefs.walls.filter((w) => w !== n), n], wall: n, scene: 'picture' }); cropWall(n) } }, oops)
         e.replaceChildren(...walls.map((n) => {
-          const w = el`<span><button aria-label="Background" data-w="${n}"><img alt="" src="${backend.wall(n, true)}"></button><button class="rm" title="Remove" aria-label="Remove background">×</button></span>`
+          const w = el`<span><button aria-label="Background" data-w="${n}"><img alt="" src="${backend.wall(n, true)}"></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop background">${icon.crop}</button><button class="rm" title="Remove" aria-label="Remove background">${icon.close}</button></div></span>`
+          $('img', w).style.setProperty('object-view-box', partly(store.prefs.wallCrops[n]))
           $('button', w).onclick = () => setPrefs({ wall: n, scene: 'picture' })
-          $('.rm', w).onclick = () => { const left = store.prefs.walls.filter((x) => x !== n); setPrefs({ walls: left, ...(store.prefs.wall === n && { wall: left.at(-1) ?? '' }) }); void backend.dropWall(n).catch(oops) }
+          $('.cr', w).onclick = () => cropWall(n)
+          $('.rm:not(.cr)', w).onclick = () => { const left = store.prefs.walls.filter((x) => x !== n), { [n]: _, ...wallCrops } = store.prefs.wallCrops; setPrefs({ walls: left, wallCrops, ...(store.prefs.wall === n && { wall: left.at(-1) ?? '' }) }); void backend.dropWall(n).catch(oops) }
           return w
         }), more)
       }
@@ -264,7 +269,15 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       const r = el`<div class="col"><span class="dot"><button aria-label="${name}" aria-haspopup="dialog"></button></span><b>${name}</b><input type="range" min="0" max="100" aria-label="${name}, opacity" title="Opacity"><button class="bt" title="Reset" aria-label="Reset ${name}">Reset</button></div>`
       const solid = $<HTMLInputElement>('input', r), dot = $('.dot button', r), undo = $<HTMLButtonElement>('.bt', r), set = () => { recolor(t, now + Math.round(Number(solid.value) * 2.55).toString(16).padStart(2, '0')); save() }
       let now = ''
-      dot.onclick = () => pickColor(dot, name, now, (c) => { now = c; set() }); solid.oninput = set; undo.onclick = () => { recolor(t); save() }
+      dot.onclick = () => {
+        const was = changes()[current()]?.[t], from = (l: Token[]) => l.map((k) => toHex(ink(k)).hex), here = () => { const x = toHex(ink(t)); return { hex: x.hex, alpha: x.alpha } }, art = player.track?.album.palette ?? []
+        pickColor(dot, {
+          name, from: here(), sets: [['This look', from(Object.keys(KEYS) as Token[])], ['Playing', art.map((c) => toHex(c).hex)]],
+          set: (c) => { recolor(t, c.hex + Math.round(c.alpha * 255).toString(16).padStart(2, '0')); save() },
+          back: () => { recolor(t, was); save(); return here() }, reset: () => { recolor(t); save(); return here() },
+        })
+      }
+       solid.oninput = set; undo.onclick = () => { recolor(t); save() }
       $('.dot', r).style.setProperty('--at-dot', `var(--${t})`)
       e.append(r)
       return () => { const x = toHex(ink(t)); now = x.hex; solid.style.setProperty('--at-part', String(x.alpha)); if (document.activeElement !== solid) solid.value = String(Math.round(x.alpha * 100)); undo.disabled = !changes()[current()]?.[t] }
@@ -389,11 +402,11 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       ] },
       { title: 'Privacy', rows: [
         doing('Your files', 'Only change when you save in the tag editor. Ratings, play counts and lyrics are stored separately.', () => ({ e: el`<span></span>`, read() {} }), { also: 'privacy tags write' }),
-        doing('Online access', 'Only for radio, podcasts and lyrics, and only when you use them or turn on their automatic options.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
+        doing('Online access', 'Only for radio, podcasts, lyrics and Lunaris’s cloud models, and only when you use them or turn them on.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
       ] },
       { title: 'Formats', rows: [doing('Supported', 'FLAC, ALAC, WavPack, APE, WAV, AIFF, DSD, MP3, AAC, WMA, Opus and Ogg Vorbis. Radio in MP3, AAC, Opus, Vorbis and FLAC.', () => ({ e: el`<span></span>`, read() {} }), { also: 'format codec' })] },
-      { title: 'Reset', rows: [doing('Reset settings', 'Music, ratings, playlists, layouts and colors are kept.', () => button('Reset…', () => void sure('Reset all settings?', 'Music, ratings, playlists, layouts and colors are kept.', 'Reset').then((yes) => { if (yes) { setAudio(AUDIO); setPrefs({ ...PREFS, presets: store.prefs.presets }); void setOptions(OPTIONS) } })), { also: 'reset default' })] },
+      { title: 'Reset', rows: [doing('Reset settings', 'Music, ratings, playlists, layouts and colors are kept.', () => button('Reset…', () => void sure('Reset all settings?', 'Music, ratings, playlists, layouts and colors are kept.', 'Reset').then((yes) => { if (yes) { setAudio(AUDIO); setPrefs({ ...PREFS, presets: store.prefs.presets }); void luna.allow(false).catch(oops); void setOptions(OPTIONS) } })), { also: 'reset default' })] },
     ],
   }
-  return [library, playing, podcasts, sound, equal, lyrics, look, trying, tiny, keys, windows, about]
+  return [library, playing, podcasts, sound, equal, lyrics, lunarisPage(win.refresh), look, trying, tiny, keys, windows, about]
 }

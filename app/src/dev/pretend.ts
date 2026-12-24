@@ -1,5 +1,6 @@
 // A stand-in for the Rust side, so the window can be worked on in an ordinary browser: made-up albums, a clock instead of sound.
 // Add ?songs=20000 to the address for a big collection. The colors here are cover art.
+import { brain } from './brain'
 import type { Audio, Backend, Episode, Found, Heard, Options, RawAlbum, RawList, RawTrack, Shelf, Show, Station, Words } from '../backend'
 
 const A = ['Glass', 'Chrome', 'Violet', 'Hollow', 'Static', 'Midnight', 'Copper', 'Phantom', 'Liquid', 'Satellite', 'Velvet', 'Carbon', 'Electric', 'Signal', 'Paper', 'Neon']
@@ -69,6 +70,7 @@ export function pretend(): Backend {
   return {
     real: false,
     spectrum: async (n) => Array.from({ length: n }, (_, i) => -18 - (i / n) * 34 - 9 * Math.sin(i * 0.31 + t * 3) - 6 * Math.sin(i * 0.9 - t * 7)), readText: async () => text, writeText: async () => true,
+    ...brain,
     addWall: async () => `${(walls++ * 97 + 210) % 360}-${walls * 31}`, dropWall: async () => {}, wall: (name) => art(name, 640),
     readTags: async (ids) => { await wait(); return ids.map(said) }, lastEdit: async () => (edited ? { at: Date.now() / 1000, songs: edited.n } : null), findPic: async () => ({ name: '300-40', w: 1400, h: 1400, size: 401_000, path: 'C:\\Pretend\\new.jpg' }),
     async writeTags(l) {

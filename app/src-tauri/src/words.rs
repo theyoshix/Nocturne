@@ -178,6 +178,8 @@ const REV: i64 = 1;
 
 impl Library {
     pub fn lookup(&self) -> Res<bool> { Ok(self.db().query_row("SELECT value FROM kv WHERE key='ui.lookup'", [], |r| r.get::<_, String>(0)).optional().map_err(say)?.is_some_and(|v| v == "on")) }
+    /// Whether Lunaris may use models that aren't on this PC or your own network.
+    pub fn cloud(&self) -> Res<bool> { Ok(self.db().query_row("SELECT value FROM kv WHERE key='ui.cloud'", [], |r| r.get::<_, String>(0)).optional().map_err(say)?.is_some_and(|v| v == "on")) }
     fn kept(&self, id: i64) -> Res<Option<Kept>> { self.db().query_row("SELECT kind,chosen,hidden,text,at,shift,rev FROM words WHERE track=?", [id], |r| Ok(Kept { kind: r.get(0)?, chosen: r.get(1)?, hidden: r.get(2)?, text: r.get(3)?, at: r.get(4)?, shift: r.get(5)?, rev: r.get(6)? })).optional().map_err(say) }
     /// One that was looked up never replaces one you chose or took away, even if that happened while it was being looked up.
     fn keep_words(&self, id: i64, r: Option<&Record>, chosen: bool) -> Res<()> {

@@ -1,5 +1,6 @@
 // What's behind the panes. Painted once per look, picture or song, never animated.
 import { backend } from './backend'
+import type { Part } from './crop'
 import { el } from './dom'
 import { cover } from './library'
 import { player } from './player'
@@ -34,16 +35,16 @@ function room(): HTMLElement {
 
 let turn = 0
 /** A picture. It's blurred once, into a canvas, so showing it costs no more than any other picture. What was there stays until it's ready. */
-function picture(box: HTMLElement, src: string, softer: number) {
+function picture(box: HTMLElement, src: string, softer: number, part: Part = { x: 0, y: 0, w: 1, h: 1 }) {
   const me = ++turn, { wallBlur, wallDim, wallFit, wallAt } = store.prefs, img = new Image()
   img.onload = () => {
     if (me !== turn) return
-    const blur = wallBlur / 100 + softer, k = Math.min(1, (blur ? 1100 : 3840) / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k)
+    const blur = wallBlur / 100 + softer, W = img.naturalWidth * part.w, H = img.naturalHeight * part.h, k = Math.min(1, (blur ? 1100 : 3840) / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k)
     const cv = el<HTMLCanvasElement>`<canvas class="pic ${wallFit === 'fit' && 'fit'}"></canvas>`, c = cv.getContext('2d')!, far = blur * w * 0.1
     cv.width = w; cv.height = h; cv.style.objectPosition = wallAt
     // Drawn a little past its edges, or the blur would let what's behind show through there.
     if (far) c.filter = `blur(${far}px)`
-    c.drawImage(img, -far * 2, -far * 2, w + far * 4, h + far * 4)
+    c.drawImage(img, img.naturalWidth * part.x, img.naturalHeight * part.y, W, H, -far * 2, -far * 2, w + far * 4, h + far * 4)
     const dim = el`<div class="dimmer"></div>`
     dim.style.opacity = String(wallDim / 100)
     box.replaceChildren(cv, dim)
@@ -54,7 +55,7 @@ function picture(box: HTMLElement, src: string, softer: number) {
 
 export function backdrop(box: HTMLElement) {
   const kind = shape().backdrop, album = player.track?.album
-  if (kind === 'picture' && store.prefs.wall) return picture(box, backend.wall(store.prefs.wall), 0)
+  if (kind === 'picture' && store.prefs.wall) return picture(box, backend.wall(store.prefs.wall), 0, store.prefs.wallCrops[store.prefs.wall])
   if (kind === 'cover' && album?.cover) return picture(box, cover(album, 640), 0.15)
   turn++
   box.replaceChildren(...(kind === 'room' ? [room()] : kind === 'words' ? [el`<div class="wd" aria-hidden="true"></div>`] : kind === 'haze' ? [el`<i class="hz"></i>`] : []))

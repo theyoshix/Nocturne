@@ -38,7 +38,7 @@ export const LOOKS = {
   daylight: {
     name: 'Daylight', dark: false, shape: plain,
     key: { back: '#cfe4ee', panel: '#f6fcffe8', head: '#d3edf8', sunk: '#e2f2f9d9', text: '#06212e', dim: '#3d5d6c', accent: '#0a6f96', 'accent-deep': '#1c9cc9', 'on-accent': '#ffffff', spark: '#d2521a', edge: '#4fa9c9', rule: '#0a6f9630' },
-    part: { 'selected-a': '#0a6f96', 'selected-b': '#1583ad', menu: '#f3fbff', shade: '#9fc3d3c0', wheel: '#f6fcfff5', 'on-warn': '#ffffff', hill: '#a9d8ea', 'hill-foot': '#e9f6fb', 'hill-line': '#0a6f96a0', 'wave-left': '#0a6f9666', block: '#c8e7f3', 'block-now': '#8fd0e8', 'room-dark': '#a9c9d8', 'room-wall': '#c5dfea', 'room-sky': '#e9f7fd', 'room-dusk': '#ffffff', 'room-floor': '#b4d3e0', ray: '#ffffff70', 'ray-end': '#ffffff10', ring: '#ffffff' },
+    part: { lunaris: '#b3264a', 'selected-a': '#0a6f96', 'selected-b': '#1583ad', menu: '#f3fbff', shade: '#9fc3d3c0', wheel: '#f6fcfff5', 'on-warn': '#ffffff', hill: '#a9d8ea', 'hill-foot': '#e9f6fb', 'hill-line': '#0a6f96a0', 'wave-left': '#0a6f9666', block: '#c8e7f3', 'block-now': '#8fd0e8', 'room-dark': '#a9c9d8', 'room-wall': '#c5dfea', 'room-sky': '#e9f7fd', 'room-dusk': '#ffffff', 'room-floor': '#b4d3e0', ray: '#ffffff70', 'ray-end': '#ffffff10', ring: '#ffffff' },
   },
 } satisfies Record<string, Look>
 

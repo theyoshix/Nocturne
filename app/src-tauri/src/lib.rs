@@ -1,6 +1,7 @@
 //! Nocturne's back half: the sound engine, the music library, and what the window may ask of them.
 mod asf;
 mod audio;
+mod companion;
 mod covers;
 mod desk;
 mod feeds;
@@ -23,7 +24,7 @@ use tauri::{AppHandle, DragDropEvent, Emitter, LogicalSize, Manager, PhysicalPos
 
 type Res<T> = Result<T, String>;
 
-struct App { lib: Arc<Library>, web: Web, dir: Arc<Directory>, pods: Arc<Pods>, engine: Engine, shapes: Arc<(Mutex<Vec<i64>>, Condvar)>, big: Mutex<Option<Big>>, slim: Mutex<Shape>, veil: Arc<Veil>, opts: Mutex<Options>, measuring: Arc<AtomicBool>, given: Mutex<Option<Given>> }
+struct App { lib: Arc<Library>, talk: Arc<companion::Talk>, web: Web, dir: Arc<Directory>, pods: Arc<Pods>, engine: Engine, shapes: Arc<(Mutex<Vec<i64>>, Condvar)>, big: Mutex<Option<Big>>, slim: Mutex<Shape>, veil: Arc<Veil>, opts: Mutex<Options>, measuring: Arc<AtomicBool>, given: Mutex<Option<Given>> }
 impl App { fn opts(&self) -> Options { self.opts.lock().unwrap_or_else(|e| e.into_inner()).clone() } }
 
 /// The full window, while a small one stands in for it.
@@ -247,6 +248,24 @@ fn show_data(app: State<App>) { let _ = std::process::Command::new("explorer").a
 /// Asks for songs' shapes. Each arrives as a `shape` event. A new request replaces the last one: only what's on screen matters.
 #[tauri::command]
 fn shapes(app: State<App>, ids: Vec<i64>) { *app.shapes.0.lock().unwrap_or_else(|e| e.into_inner()) = ids; app.shapes.1.notify_one(); }
+
+// ---- Lunaris. What she may do to the library goes through the page like anything you click; only talking to a model is done here
+#[tauri::command(async)]
+fn ai_place(url: String) -> Res<companion::Place> { companion::place(&url) }
+#[tauri::command(async)]
+fn ai_key(url: String, key: Option<String>) -> Res<()> { companion::set_key(&url, key.as_deref()) }
+#[tauri::command(async)]
+fn ai_around(app: State<App>) -> Vec<companion::Server> { app.talk.around() }
+#[tauri::command(async)]
+fn ai_models(app: State<App>, kind: companion::Kind, url: String) -> Res<Vec<companion::Model>> { app.talk.models(&app.lib, kind, &url) }
+/// Some answers take minutes, so they get a thread meant for waiting.
+#[tauri::command]
+async fn ai_ask(app: State<'_, App>, id: u64, kind: companion::Kind, url: String, body: String, on: tauri::ipc::Channel<String>) -> Res<()> {
+    let (talk, lib) = (app.talk.clone(), app.lib.clone());
+    tauri::async_runtime::spawn_blocking(move || { talk.ask(&lib, id, kind, &url, &body, |d| on.send(d.into()).is_ok())?; on.send("[END]".into()).map_err(|e| e.to_string()) }).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn ai_stop(app: State<App>, id: u64) { app.talk.stop(id) }
 
 // ---- radio
 #[tauri::command(async)]
@@ -547,7 +566,7 @@ pub fn run() {
             let mut opts: Options = lib.saved()?.get("options").and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
             opts.boot = desk::boots();
             a.manage(Desk::default());
-            a.manage(App { lib: lib.clone(), web: Web::new(), dir: Arc::new(Directory::new()), pods: Arc::new(Pods::new()), engine, shapes, big: Mutex::new(None), slim: Mutex::new(Shape::Full), veil: Arc::default(), opts: Mutex::new(opts.clone()), measuring: Arc::default(), given: Mutex::new(None) });
+            a.manage(App { lib: lib.clone(), talk: Arc::new(companion::Talk::new()), web: Web::new(), dir: Arc::new(Directory::new()), pods: Arc::new(Pods::new()), engine, shapes, big: Mutex::new(None), slim: Mutex::new(Shape::Full), veil: Arc::default(), opts: Mutex::new(opts.clone()), measuring: Arc::default(), given: Mutex::new(None) });
             let h = a.handle();
             desk::apply(h, &opts);
             let l: Vec<PathBuf> = std::env::args_os().skip(1).filter(|a| !a.to_string_lossy().starts_with("--")).map(PathBuf::from).collect();
@@ -571,7 +590,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![start, save, options, now, progress, zoom, veil, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, add_wall, drop_wall, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .invoke_handler(tauri::generate_handler![start, save, options, now, progress, zoom, veil, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
         .run(tauri::generate_context!())
         .expect("Nocturne couldn't start");
 }

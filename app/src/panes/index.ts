@@ -2,6 +2,7 @@ import { booklet } from './booklet'
 import { browse, cascade, tempo, wall } from './browse'
 import { eqPane } from './equalizer'
 import { lists } from './lists'
+import { lunaris } from './lunaris'
 import { lyrics, play } from './playing'
 import { podsPane } from './podcasts'
 import { radioPane } from './radio'
@@ -24,6 +25,7 @@ export const PANES = {
   radio: { name: 'Radio', least: [340, 240], make: radioPane },
   pods: { name: 'Podcasts', least: [340, 240], make: podsPane },
   eq: { name: 'Equalizer', least: [380, 260], make: eqPane },
+  lunaris: { name: 'Lunaris', least: [300, 260], make: lunaris },
   play: { name: 'Now playing', least: [300, 140], make: play },
   lyrics: { name: 'Lyrics', least: [170, 110], make: lyrics },
 } satisfies Record<string, { name: string; least: [number, number]; make(box: HTMLElement): View }>

@@ -14,6 +14,7 @@ import { float } from './float'
 import { flip, nextPreset, toggleEq } from './eqedit'
 import { ACTS, pressed } from './keys'
 import { column, ignoreWords, lib, type SortKey } from './library'
+import { luna } from './lunaris'
 import { menus, onMenu, type Do, type Item } from './menu'
 import { mini } from './mini'
 import { nextRepeat } from './mix'
@@ -44,7 +45,7 @@ const apply: Partial<Record<keyof Prefs, () => void>> = {
   zoom() { backend.zoom(size === 'full' ? store.prefs.zoom : 1) },
 }
 apply.rays = apply.corners = apply.scene
-apply.wall = apply.wallBlur = apply.wallDim = apply.wallFit = apply.wallAt = () => stage.paper()
+apply.wall = apply.wallBlur = apply.wallDim = apply.wallFit = apply.wallAt = apply.wallCrops = () => stage.paper()
 apply.ignore!(); apply.glide!()
 wear((saved['ui.look'] ?? 'hologram') as LookId, read<Changes>(saved['ui.colors'] ?? saved['ui.colours'], {}))
 const [sort, down] = read<[SortKey, boolean]>(saved['ui.sort'], ['album', false])
@@ -55,6 +56,7 @@ radio.start(from.stations, saved['ui.heard'])
 player.restore(saved, from.shows, from.waiting)
 pods.start(from.shows, from.waiting)
 words.lookup = saved['ui.lookup'] === 'on'
+luna.start(saved['ui.notes'], saved['ui.cloud'] === 'on')
 player.listen()
 
 app.append(
@@ -103,6 +105,7 @@ const spin = wheel(app, () => ({
 $('[data-do=settings]').onclick = () => set.open(); $('[data-do=small]').onclick = small
 for (const b of $$('[data-w]')) b.onclick = () => backend.window(b.dataset.w as 'min' | 'max' | 'close')
 pods.bring = () => { if (size !== 'full') resize('full'); if (!stage.has('pods')) stage.arrange('Podcasts') }
+luna.settings = () => set.open('lunaris')
 words.settings = () => set.open('lyrics', 'Look up missing lyrics online')
 menus(app, () => stage.tail())
 native()
@@ -154,6 +157,7 @@ act('Playing', {
   toggle: ['Play or pause', 'Space', () => player.toggle()], next: ['Next song', 'Ctrl+ArrowRight', () => player.go(1)], prev: ['Previous song', 'Ctrl+ArrowLeft', () => player.go(-1)],
   ahead: ['Seek forward', 'Shift+ArrowRight', () => player.seek(player.t + P().skip)], back: ['Seek back', 'Shift+ArrowLeft', () => player.seek(player.t - P().skip)],
   radio: ['Toggle radio', 'KeyR', () => { if (!radio.swap()) { resize('full'); stage.arrange('Radio') } }],
+  lunaris: ['Lunaris', 'KeyT', () => { if (size !== 'full') resize('full'); if (!stage.has('lunaris')) stage.arrange('Lunaris'); setTimeout(() => $('.mp:not([hidden]) .lu textarea')?.focus(), 60) }],
   pods: ['Toggle podcast', 'KeyP', () => { if (!pods.swap()) pods.bring() }], faster: ['Podcast faster', 'BracketRight', () => pods.step(1)], slower: ['Podcast slower', 'BracketLeft', () => pods.step(-1)],
   shuffle: ['Shuffle', '', () => player.setShuffle(!player.shuffle)], repeat: ['Repeat', '', nextRepeat], last: ['Stop after this song', '', () => player.stopAfter(!player.last)],
 })
@@ -165,7 +169,7 @@ backend.on('press', (what) => (what === 'play' ? !player.on && player.toggle() :
 addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement
   if (spin.open || document.querySelector('dialog[open]')) return
-  const typing = t.closest('input:not([type=range]), select'), plain = !e.ctrlKey && !e.altKey && !e.metaKey
+  const typing = t.closest('input:not([type=range]), select, textarea'), plain = !e.ctrlKey && !e.altKey && !e.metaKey
   // Buttons have their own use for these, and so does a place to type for everything but Ctrl and Alt.
   if ((typing && plain) || (plain && (e.key === ' ' || e.key === 'Enter') && t.closest('button'))) return
   if (pressed(e) || (plain && e.key === '/' && (find(), true))) e.preventDefault()

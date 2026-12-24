@@ -100,7 +100,7 @@ export function wheel(root: HTMLElement, more: () => { looks: Kid[]; sets: Kid[]
   addEventListener('keydown', (e) => {
     const q = combo(e) === keyOf('wheel')
     if (!open) {
-      if (!q || e.repeat || !able() || (e.target as Element).closest('input:not([type=range]), select') || document.querySelector('dialog[open]')) return
+      if (!q || e.repeat || !able() || (e.target as Element).closest('input:not([type=range]), select, textarea') || document.querySelector('dialog[open]')) return
       show(mouse.x, mouse.y); held = performance.now(); start = mouse
       return
     }

@@ -75,6 +75,10 @@ export const PARTS = {
   'lyric-now': ['Current word', accent, 'Lyrics'],
   'lyric-sung': ['Sung words', text, 'Lyrics'],
 
+  lunaris: ['Lunaris', '#ff5f7e', 'Lunaris'],
+  'lunaris-says': ['Her messages', mix('var(--lunaris)', 13, 'var(--sunk)'), 'Lunaris'],
+  'you-say': ['Your messages', mix(accent, 20, 'var(--sunk)'), 'Lunaris'],
+
   'wave-played': ['Waveform, played', text, 'Visuals'],
   'wave-left': ['Waveform, remaining', mix(accent, 48), 'Visuals'],
   'wave-head': ['Playhead', spark, 'Visuals'],

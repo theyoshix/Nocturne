@@ -3,7 +3,7 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: var(--back); }
 body { font: 400 16px/1.25 'Saira Semi Condensed', sans-serif; color: var(--text); user-select: none; }
-button, input, select { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; }
+button, input, select, textarea { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; }
 button { cursor: pointer; } button:disabled { opacity: .45; cursor: default; }
 img { display: block; object-fit: cover; -webkit-user-drag: none; } svg { fill: currentColor; display: block; }
 h1, h2 { font-family: var(--shape-display), sans-serif; } [hidden] { display: none !important; }

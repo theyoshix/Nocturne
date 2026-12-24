@@ -1,0 +1,15 @@
+/* Cropping a background: see crop.ts. Its frame and buttons are .smart's, like the tag editor's. */
+.smart.cropper { width: min(1080px, 95vw); height: min(780px, 92vh); max-height: none; padding-bottom: 14px; gap: 14px; overflow: hidden;
+  header { align-items: center; h2 { font: 600 20px/1.2 var(--shape-display); } output { flex: 1; padding: 0 6px; opacity: .85; font-variant-numeric: tabular-nums; } .yes { box-shadow: inset 0 0 0 1.5px var(--on-accent); } }
+  .table { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+  .photo { position: relative; overflow: hidden; touch-action: none; cursor: crosshair; img { width: 100%; height: 100%; pointer-events: none; } }
+  /* What's left out is dimmed by the frame's own shadow. */
+  .cut { position: absolute; cursor: move; box-shadow: 0 0 0 9999px var(--shade); outline: 2px solid var(--accent); outline-offset: -1px; &:focus-visible { outline: 3px solid var(--accent); }
+    i { position: absolute; inset: 0; opacity: .5; pointer-events: none; background: linear-gradient(90deg, transparent calc(33.33% - .5px), var(--accent) 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), var(--accent) 0 calc(66.66% + .5px), transparent 0), linear-gradient(transparent calc(33.33% - .5px), var(--accent) 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), var(--accent) 0 calc(66.66% + .5px), transparent 0); } }
+  /* Corners are brackets and sides are bars, drawn just inside so they can be reached at the very edge of the picture. */
+  u { position: absolute; width: 26px; height: 26px; border: 0 solid var(--accent); &::after { content: ''; position: absolute; }
+    &.nw { left: 0; top: 0; border-width: 5px 0 0 5px; cursor: nwse-resize; } &.ne { right: 0; top: 0; border-width: 5px 5px 0 0; cursor: nesw-resize; } &.sw { left: 0; bottom: 0; border-width: 0 0 5px 5px; cursor: nesw-resize; } &.se { right: 0; bottom: 0; border-width: 0 5px 5px 0; cursor: nwse-resize; }
+    &.n, &.s { left: 26px; right: 26px; width: auto; height: 14px; cursor: ns-resize; &::after { left: calc(50% - 18px); width: 36px; height: 5px; background: var(--accent); } } &.n { top: 0; } &.s { bottom: 0; &::after { bottom: 0; } }
+    &.w, &.e { top: 26px; bottom: 26px; height: auto; width: 14px; cursor: ew-resize; &::after { top: calc(50% - 18px); height: 36px; width: 5px; background: var(--accent); } } &.w { left: 0; } &.e { right: 0; &::after { right: 0; } } }
+  footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; } button:disabled { opacity: .45; }
+  .shapes { display: flex; flex-wrap: wrap; gap: 6px; button { padding: 0 14px; &[aria-checked=true] { background: var(--accent); color: var(--on-accent); } } } }

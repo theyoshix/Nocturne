@@ -6,7 +6,8 @@ import { $$, clamp, el } from './dom'
 import { lift, type Item } from './menu'
 
 type Field = HTMLInputElement
-export const isField = (e: Element): e is Field => e instanceof HTMLInputElement && !['range', 'checkbox', 'button'].includes(e.type)
+const tall = (e: Element) => e instanceof HTMLTextAreaElement
+export const isField = (e: Element): e is Field => tall(e) || e instanceof HTMLInputElement && !['range', 'checkbox', 'button'].includes(e.type)
 
 /** What right-clicking a text box offers. */
 export function fieldMenu(f: Field): Item[] {
@@ -14,7 +15,7 @@ export function fieldMenu(f: Field): Item[] {
   const some = f.type === 'number' || f.selectionStart !== f.selectionEnd, run = (what: string, v?: string) => { f.focus(); document.execCommand(what, false, v) }
   return [
     { say: 'Cut', note: 'Ctrl X', off: !some, run: () => run('cut') }, { say: 'Copy', note: 'Ctrl C', off: !some, run: () => run('copy') },
-    { say: 'Paste', note: 'Ctrl V', run: () => void backend.clipboard().then((t) => { if (t) run('insertText', t.replace(/[\r\n]+/g, ' ')) }, () => {}) }, '-',
+    { say: 'Paste', note: 'Ctrl V', run: () => void backend.clipboard().then((t) => { if (t) run('insertText', tall(f) ? t : t.replace(/[\r\n]+/g, ' ')) }, () => {}) }, '-',
     { say: 'Select all', note: 'Ctrl A', off: !f.value, run: () => { f.focus(); f.select() } },
   ]
 }

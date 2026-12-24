@@ -27,6 +27,7 @@ export const SETS: Record<string, { tall: Plan; wide: Plan }> = {
   Cascade: { tall: { songs: [0, 0.38, 1, 0.82], cascade: [0, 0, 1, 0.38], ...play }, wide: { songs: [0.48, 0, 1, 0.82], cascade: [0, 0, 0.48, 0.82], ...play } },
   Radio: { tall: { radio: [0, 0, 1, 0.52], songs: [0, 0.52, 1, 0.82], ...play }, wide: { radio: [0, 0, 0.66, 0.82], wall: [0.66, 0, 1, 0.38], songs: [0.66, 0.38, 1, 0.82], ...play } },
   Podcasts: { tall: { pods: [0, 0, 1, 0.82], ...play }, wide: { pods: [0, 0, 1, 0.82], ...play } },
+  Lunaris: { tall: { lunaris: [0, 0, 1, 0.52], songs: [0, 0.52, 1, 0.82], ...play }, wide: { lunaris: [0.6, 0, 1, 0.82], songs: [0, 0.4, 0.6, 0.82], browse: [0, 0, 0.6, 0.4], ...play } },
   Playlists: { tall: { songs: [0, 0.38, 1, 0.82], lists: [0, 0, 1, 0.38], ...play }, wide: { songs: [0.34, 0, 1, 0.82], lists: [0, 0, 0.34, 0.82], ...play } },
 }
 

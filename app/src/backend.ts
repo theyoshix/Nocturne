@@ -48,6 +48,10 @@ export interface Peek { id: number | null; url: string; name: string; by: string
 export interface Fetch { id: number; state: 'waiting' | 'coming' | 'here' | 'off' | 'failed'; done: number; of: number; note: string; e: Episode | null }
 /** An episode that's on goes by its own number and this, so it can't be mistaken for a song. */
 export const EPISODE = 2 ** 40
+/** How a model server wants to be spoken to. */
+export type Kind = 'openai' | 'claude'
+export interface Model { id: string; name: string }
+export interface Server { name: string; url: string; models: Model[] }
 export interface Start { shelf: Shelf; folders: string[]; saved: Record<string, string>; covers: string; audio: Audio; options: Options; lists: RawList[]; stations: Station[]; shows: Show[]; waiting: Episode[]; given: Given | null; version: string; data: string }
 export interface Heard {
   song: { id: number; i: number; at: number }; at: number; ended: null; stopped: string; unplayable: [number, string]; route: Route; played: number
@@ -180,12 +184,24 @@ export interface Backend {
   addWall(): Promise<string | null>
   dropWall(name: string): Promise<void>
   wall(name: string, small?: boolean): string
+  /** Whether Lunaris may use models that aren't on this PC or your own network. */
+  cloud(on: boolean): Promise<void>
+  /** What's known about a model server, without asking it anything. */
+  aiPlace(url: string): Promise<{ host: string; local: boolean; key: boolean }>
+  /** Saves a server's API key in Windows, or takes it away. There's no way to read one back. */
+  aiKey(url: string, key: string | null): Promise<void>
+  /** Programs with models that are running on this PC. */
+  aiAround(): Promise<Server[]>
+  aiModels(way: Kind, url: string): Promise<Model[]>
+  /** Asks a model, and hears its answer a piece at a time. Done once it's all been heard. */
+  aiAsk(id: number, way: Kind, url: string, body: string, say: (d: string) => void): Promise<void>
+  aiStop(id: number): void
   /** The words on the clipboard. */
   clipboard(): Promise<string>
 }
 
 async function tauri(): Promise<Backend> {
-  const [{ invoke, convertFileSrc }, { listen }, { open, save }, { getCurrentWindow }] = await Promise.all([import('@tauri-apps/api/core'), import('@tauri-apps/api/event'), import('@tauri-apps/plugin-dialog'), import('@tauri-apps/api/window')])
+  const [{ invoke, convertFileSrc, Channel }, { listen }, { open, save }, { getCurrentWindow }] = await Promise.all([import('@tauri-apps/api/core'), import('@tauri-apps/api/event'), import('@tauri-apps/plugin-dialog'), import('@tauri-apps/api/window')])
   const { tell } = await import('./dom')
   const send = (cmd: string, args?: Record<string, unknown>) => void invoke(cmd, args).catch((e) => tell(String(e)))
   let covers = '', data = ''
@@ -214,6 +230,9 @@ async function tauri(): Promise<Backend> {
     async writeText(name, text) { const path = await save({ title: 'Save equalizer setting as', defaultPath: name.replace(/[\\/:*?"<>|]/g, '-'), filters: [{ name: 'Equalizer settings', extensions: ['txt'] }] }); if (path) await invoke('write_text', { path, text }); return !!path },
     async addWall() { const path = await open({ title: 'Choose a background', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? invoke('add_wall', { path }) : null },
     dropWall: (name) => invoke('drop_wall', { name }), wall: (name, small) => convertFileSrc(`${data}\\walls\\${name}${small ? '-s' : ''}.jpg`),
+    cloud: (on) => invoke('save', { key: 'cloud', value: on ? 'on' : 'off' }), aiPlace: (url) => invoke('ai_place', { url }), aiKey: (url, key) => invoke('ai_key', { url, key }), aiAround: () => invoke('ai_around'), aiModels: (kind, url) => invoke('ai_models', { kind, url }), aiStop: (id) => send('ai_stop', { id }),
+    // The answer comes by another road than the news that it's over, so the last piece says so itself.
+    aiAsk: (id, kind, url, body, say) => new Promise((done, no) => { const on = new Channel<string>((d) => (d === '[END]' ? done() : say(d))); invoke('ai_ask', { id, kind, url, body, on }).catch(no) }),
     dropCover: (album) => invoke('set_cover', { album, path: null }),
     lyrics: (id) => invoke('lyrics', { id }), findLyrics: (id, again) => invoke('find_lyrics', { id, again }), searchLyrics: (q) => invoke('search_lyrics', { q }), pickLyrics: (id, pick) => invoke('pick_lyrics', { id, pick }), hideLyrics: (id, hide) => invoke('hide_lyrics', { id, hide }),
     shiftLyrics: (id, shift) => invoke('shift_lyrics', { id, shift }),
