@@ -1,0 +1,770 @@
+//! Checks on the sound itself, without a sound device: what goes in has to be exactly what comes out.
+use super::{decode::Source, dsp::*, engine::*, format::*};
+use std::{path::{Path, PathBuf}, sync::mpsc::{Receiver, channel}};
+
+fn at(name: &str) -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("tests-data").join(name) }
+fn all(s: &mut Source) -> Vec<f32> { let mut v = vec![]; while let Some(b) = s.next().unwrap() { v.extend(b) } v }
+fn read(name: &str) -> Vec<f32> { all(&mut Source::open(&at(name)).unwrap()) }
+fn raw16() -> Vec<u8> { let b = std::fs::read(at("whole.wav")).unwrap(); b[b.len() - 132300 * 4..].to_vec() }
+fn bytes(k: Kind, v: &[f32]) -> Vec<u8> { let mut o = vec![]; pack(k, v, &mut o, &mut 7); o }
+
+struct Rig { f: Feeder, sh: std::sync::Arc<Shared>, ev: Receiver<Event> }
+fn rig(rate: Option<u32>, set: AudioSettings) -> Rig {
+    let sh = Shared::new(set);
+    let (tx, ev) = channel();
+    Rig { f: Feeder::new(sh.clone(), tx, Box::new(move |_, r, _| Ok(OutFormat { rate: rate.unwrap_or(r), ch: 2, kind: Kind::F32, exclusive: false }))), sh, ev }
+}
+fn items(l: &[&str]) -> Vec<Item> { l.iter().enumerate().map(|(i, n)| Item { id: i as i64 + 1, path: at(n), ..Default::default() }).collect() }
+impl Rig {
+    fn queue(&mut self, l: Vec<Item>, i: usize, at: Option<f64>) { self.f.act(Cmd::Queue { items: l, i, at, play: true }) }
+    fn finish(&mut self) -> Vec<f32> { for _ in 0..100_000 { if self.sh.lock().over { break } self.f.step() } self.sh.lock().blocks.iter().flat_map(|b| b.data.clone()).collect() }
+}
+
+#[test]
+fn lossless_is_exact() {
+    let raw = raw16();
+    for f in ["whole.wav", "whole.flac", "whole.m4a"] { assert!(bytes(Kind::I16, &read(f)) == raw, "{f}") }
+    assert!(bytes(Kind::I24In32, &read("hi.flac")) == std::fs::read(at("hi.s32")).unwrap());
+    assert!(bytes(Kind::I32, &read("hi.flac")) == std::fs::read(at("hi.s32")).unwrap());
+}
+
+#[test]
+fn lossy_files_keep_their_length() {
+    // AAC keeps up to two packets of padding: the library reading it doesn't trim them yet.
+    for f in ["whole.mp3", "whole.ogg", "aac.m4a"] {
+        let n = read(f).len() / 2;
+        println!("{f}: {n}");
+        assert!((n as i64 - 132300).abs() <= if f == "aac.m4a" { 2048 } else { 0 }, "{f} {n}");
+    }
+}
+
+#[test]
+fn no_gap_between_songs() {
+    let mut r = rig(None, AudioSettings::default());
+    r.queue(items(&["one.flac", "two.flac"]), 0, Some(0.0));
+    assert!(bytes(Kind::I16, &r.finish()) == raw16());
+}
+
+#[test]
+fn no_gap_when_the_rate_changes_too() {
+    let mut a = rig(Some(48000), AudioSettings::default());
+    a.queue(items(&["one.flac", "two.flac"]), 0, Some(0.0));
+    let mut b = rig(Some(48000), AudioSettings::default());
+    b.queue(items(&["whole.flac"]), 0, Some(0.0));
+    let (a, b) = (a.finish(), b.finish());
+    assert_eq!(a.len(), b.len());
+    assert_eq!(a.len() / 2, 144000);
+    assert!(a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-6));
+}
+
+#[test]
+fn changing_the_rate_keeps_the_tone_and_the_timing() {
+    // A plain 1 kHz tone, checked against the same tone made at the new rate.
+    let tone = |r: f64, n: usize| (0..n).flat_map(|i| { let v = (0.5 * (i as f64 / r * 1000.0 * std::f64::consts::TAU).sin()) as f32; [v, v] }).collect::<Vec<_>>();
+    for (from, to) in [(44100, 48000), (96000, 48000), (44100, 192000), (192000, 44100)] {
+        let mut c = Rate::new(from, to, 2).unwrap();
+        let mut out = c.push(&tone(from as f64, from as usize)).unwrap();
+        out.extend(c.finish().unwrap());
+        let want = tone(to as f64, to as usize);
+        assert_eq!(out.len(), want.len());
+        let edge = to as usize / 10;
+        let worst = out.iter().zip(&want).skip(edge).take(want.len() - edge * 2).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        println!("{from} to {to}: off by at most {:.0} dB", 20.0 * worst.max(1e-9).log10());
+        assert!(worst < 1e-4, "{from} {to} {worst}");
+    }
+}
+
+#[test]
+fn jumping_lands_exactly() {
+    let whole = read("whole.flac");
+    for t in [0.0, 0.5, 1.2345, 2.9] {
+        let mut s = Source::open(&at("whole.flac")).unwrap();
+        s.seek(t).unwrap();
+        let got = all(&mut s);
+        let from = whole.len() - got.len();
+        assert!((from as f64 / 2.0 - t * 44100.0).abs() <= 1.0, "{t} {from}");
+        assert!(got == whole[from..]);
+    }
+    for f in ["whole.mp3", "whole.ogg", "whole.m4a", "aac.m4a"] {
+        let whole = read(f);
+        let mut s = Source::open(&at(f)).unwrap();
+        s.seek(1.5).unwrap();
+        let got = all(&mut s);
+        let from = 66150 * 2;
+        // Lossy formats need a moment to settle after a jump, so compare a little later on.
+        let near = |d: i64| (0..4000).map(|i| (got[20000 + i] - whole[(from as i64 + 20000 + i as i64 + d * 2) as usize]).abs()).sum::<f32>();
+        println!("{f}: off by {}", near(0));
+        // AAC fills noisy parts with noise it makes up as it goes, so only the timing can be compared.
+        if f == "aac.m4a" { assert!((-300..300).all(|d| near(d) >= near(0))) } else { assert!(near(0) < 1e-3, "{f}") }
+    }
+}
+
+#[test]
+fn changing_what_comes_next_keeps_this_song() {
+    let mut r = rig(None, AudioSettings::default());
+    r.queue(items(&["one.flac", "mono.flac"]), 0, Some(0.0));
+    r.finish(); // both decoded already
+    let mut l = items(&["one.flac", "two.flac"]);
+    l[1].id = 9;
+    r.queue(l, 0, None);
+    assert!(bytes(Kind::I16, &r.finish()) == raw16());
+    let q = r.sh.lock();
+    assert_eq!(q.blocks.iter().map(|b| b.data.len() / 2).sum::<usize>(), q.queued);
+}
+
+#[test]
+fn bad_files_are_skipped_and_nothing_loops_forever() {
+    std::fs::write(std::env::temp_dir().join("nocturne-bad.flac"), b"not music").unwrap();
+    let mut r = rig(None, AudioSettings::default());
+    let mut l = items(&["one.flac", "missing.flac", "two.flac"]);
+    l.insert(1, Item { id: 50, path: std::env::temp_dir().join("nocturne-bad.flac"), ..Default::default() });
+    r.queue(l, 0, Some(0.0));
+    assert!(bytes(Kind::I16, &r.finish()) == raw16());
+    assert_eq!(r.ev.try_iter().filter(|e| matches!(e, Event::Unplayable(..))).count(), 2);
+    r.f.act(Cmd::Repeat(Repeat::All));
+    r.queue(items(&["missing.flac", "missing2.flac"]), 0, Some(0.0));
+    assert!(r.finish().is_empty());
+}
+
+#[test]
+fn levelling_follows_the_tags() {
+    let set = AudioSettings { level: Level::Track, preamp: 0.0, ..Default::default() };
+    let mut r = rig(None, set);
+    let mut l = items(&["whole.flac"]);
+    l[0].gain = Some(-6.0206);
+    r.queue(l.clone(), 0, Some(0.0));
+    let (a, b) = (r.finish(), read("whole.flac"));
+    assert!(a.iter().zip(&b).all(|(x, y)| (x * 2.0 - y).abs() < 1e-5));
+    // Turning it up stops where it would start to distort.
+    let mut r = rig(None, AudioSettings { level: Level::Track, ..Default::default() });
+    l[0].gain = Some(20.0);
+    l[0].peak = Some(0.5);
+    r.queue(l, 0, Some(0.0));
+    let a = r.finish();
+    assert!(a.iter().zip(&b).all(|(x, y)| (x - y * 2.0).abs() < 1e-5));
+}
+
+#[test]
+fn channels() {
+    assert_eq!(remix(vec![0.5, 0.25], 1, 2), [0.5, 0.5, 0.25, 0.25]);
+    for n in 3..=8 { let v = remix(vec![1.0; n], n, 2); assert!(v.len() == 2 && v.iter().all(|s| *s > 0.5 && *s <= 1.0001), "{n} {v:?}") }
+    assert_eq!(read("mono.flac").len(), 22050);
+}
+
+// ---- where songs meet, on songs made up here: 48 kHz, two channels
+/// Holds one value on both sides, with a different one at either end if asked.
+fn flat(name: &str, parts: &[(f64, f32)]) -> Item {
+    let p = std::env::temp_dir().join(format!("nocturne-{}-{name}.wav", std::process::id()));
+    let v: Vec<f32> = parts.iter().flat_map(|&(secs, v)| vec![v; (secs * 48000.0) as usize * 2]).collect();
+    write(&p, &v);
+    Item { id: 7, path: p, secs: v.len() as f64 / 96000.0, ..Default::default() }
+}
+fn write(p: &Path, v: &[f32]) {
+    let n = v.len() as u32 * 4;
+    let mut b = [&b"RIFF"[..], &(36 + n).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &3u16.to_le_bytes(), &2u16.to_le_bytes(), &48000u32.to_le_bytes(), &384000u32.to_le_bytes(), &8u16.to_le_bytes(), &32u16.to_le_bytes(), b"data", &n.to_le_bytes()].concat();
+    b.extend(v.iter().flat_map(|s| s.to_le_bytes()));
+    std::fs::write(p, b).unwrap();
+}
+fn two(name: &str, albums: [i64; 2]) -> Vec<Item> {
+    let mut l = vec![flat(&format!("{name}a"), &[(3.0, 0.5)]), flat(&format!("{name}b"), &[(3.0, 0.25)])];
+    for (i, a) in albums.into_iter().enumerate() { l[i].id = i as i64 + 1; l[i].album = a }
+    l
+}
+fn left(v: &[f32]) -> Vec<f32> { v.iter().step_by(2).copied().collect() }
+
+#[test]
+fn crossfades_overlap_and_albums_dont() {
+    let set = AudioSettings { between: Between::Cross, cross: 1.0, ..Default::default() };
+    let mut r = rig(None, set.clone());
+    r.queue(two("x", [1, 2]), 0, Some(0.0));
+    let v = left(&r.finish());
+    assert_eq!(v.len(), 5 * 48000);
+    let (h, at) = (std::f32::consts::FRAC_1_SQRT_2, |s: f64| v[(s * 48000.0) as usize]);
+    assert!((at(1.99) - 0.5).abs() < 1e-6 && (at(2.5) - 0.75 * h).abs() < 1e-3 && (at(3.01) - 0.25).abs() < 1e-6, "{} {} {}", at(1.99), at(2.5), at(3.01));
+    // It counts as the new song from where that starts to come in, at its own nought.
+    let q = r.sh.lock();
+    let b = q.blocks.iter().find(|b| b.song == 2).unwrap();
+    assert_eq!(b.at, 0.0);
+    assert_eq!(q.blocks.iter().filter(|b| b.song == 1).map(|b| b.data.len()).sum::<usize>(), 2 * 96000);
+    drop(q);
+    let mut r = rig(None, set.clone());
+    r.queue(two("y", [1, 1]), 0, Some(0.0));
+    assert_eq!(r.finish().len(), 6 * 96000);
+    let mut r = rig(None, AudioSettings { cross_album: true, ..set.clone() });
+    r.queue(two("z", [1, 1]), 0, Some(0.0));
+    assert_eq!(r.finish().len(), 5 * 96000);
+    // A long fade between short songs takes half of the next one at most.
+    let mut r = rig(None, AudioSettings { cross: 12.0, ..set });
+    r.queue(two("w", [1, 2]), 0, Some(0.0));
+    assert_eq!(r.finish().len(), 9 * 48000);
+}
+
+#[test]
+fn pauses_and_silence_between_songs() {
+    let mut r = rig(None, AudioSettings { between: Between::Gap, gap: 1.5, ..Default::default() });
+    r.queue(two("g", [1, 2]), 0, Some(0.0));
+    let v = left(&r.finish());
+    assert_eq!(v.len(), (7.5 * 48000.0) as usize);
+    assert!(v[144000..216000].iter().all(|s| *s == 0.0) && v[143999] == 0.5 && v[216000] == 0.25);
+    // Silence at either end goes, and the times still match the file.
+    let quiet = || { let mut l = vec![flat("qa", &[(1.0, 0.0), (2.0, 0.5), (1.0, 0.0)]), flat("qb", &[(0.5, 0.0005), (2.0, 0.25)])]; (l[0].id, l[0].album, l[1].id, l[1].album) = (1, 1, 2, 2); l };
+    let mut r = rig(None, AudioSettings { trim: true, ..Default::default() });
+    r.queue(quiet(), 0, Some(0.0));
+    let v = left(&r.finish());
+    assert_eq!(v.len(), 4 * 48000);
+    assert!(v[0] == 0.5 && v[95999] == 0.5 && v[96000] == 0.25);
+    let q = r.sh.lock();
+    assert!((q.blocks[0].at - 1.0).abs() < 1e-9 && (q.blocks.iter().find(|b| b.song == 2).unwrap().at - 0.5).abs() < 1e-9);
+    drop(q);
+    // Inside an album it's part of the music.
+    let mut l = quiet();
+    l[1].album = 1;
+    let mut r = rig(None, AudioSettings { trim: true, ..Default::default() });
+    r.queue(l, 0, Some(0.0));
+    assert_eq!(left(&r.finish()).len(), (5.5 * 48000.0) as usize);
+}
+
+#[test]
+fn stopping_after_this_song() {
+    let mut r = rig(Some(48000), AudioSettings::default());
+    r.queue(items(&["one.flac", "two.flac"]), 0, Some(0.0));
+    let one = { let mut a = rig(Some(48000), AudioSettings::default()); a.queue(items(&["one.flac"]), 0, Some(0.0)); a.finish() };
+    let both = r.finish();
+    // The next song is decoded by now, and has to go again.
+    r.f.act(Cmd::Last(true));
+    let v = r.finish();
+    assert_eq!(v.len(), one.len());
+    assert!(v.iter().zip(&one).skip(2000).take(one.len() - 4000).all(|(a, b)| (a - b).abs() < 1e-3));
+    // Changing your mind brings it back.
+    r.f.act(Cmd::Last(false));
+    let v = r.finish();
+    assert_eq!(v.len(), both.len());
+    let worst = v.iter().zip(&both).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    println!("picked up again: off by at most {:.0} dB", 20.0 * worst.max(1e-9).log10());
+    assert!(worst < 1e-3, "{worst}");
+}
+
+/// Picking a song up again in the middle can't be heard: it's the same samples as if nothing had happened.
+#[test]
+fn carrying_on_has_no_seam() {
+    for (rate, set) in [(None, AudioSettings::default()), (Some(48000), AudioSettings::default()), (None, AudioSettings { between: Between::Cross, cross: 0.5, ..Default::default() })] {
+        let mut l = items(&["one.flac", "two.flac"]);
+        (l[0].album, l[1].album) = (1, 2);
+        let mut r = rig(rate, set);
+        r.queue(l.clone(), 0, Some(0.0));
+        let whole = r.finish();
+        let mut l2 = l.clone();
+        l2[1] = Item { id: 3, ..items(&["mono.flac"])[0].clone() };
+        r.queue(l2, 0, None);
+        r.finish();
+        r.queue(l, 0, None);
+        let v = r.finish();
+        assert_eq!(v.len(), whole.len());
+        let worst = v.iter().zip(&whole).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(worst < 1e-3, "{worst}");
+    }
+}
+
+#[test]
+fn skipping_can_crossfade_too() {
+    let mut r = rig(None, AudioSettings { between: Between::Cross, cross: 1.0, cross_skip: true, ..Default::default() });
+    r.queue(two("s", [1, 2]), 0, Some(0.0));
+    for _ in 0..100 { r.f.step() }
+    r.f.act(Cmd::Jump(1));
+    let v = left(&r.finish());
+    // A moment of the old one, then a second of both, then the new one alone: 0.15 s and 3 s.
+    assert_eq!(v.len(), (3.15 * 48000.0) as usize);
+    assert!(v[7199] == 0.5 && (v[7200 + 24000] - 0.75 * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3 && (v[7200 + 48100] - 0.25).abs() < 1e-6);
+    // Paused, the old one isn't brought back.
+    r.queue(two("s", [1, 2]), 0, Some(0.0));
+    for _ in 0..100 { r.f.step() }
+    r.sh.pause();
+    r.f.act(Cmd::Jump(1));
+    assert_eq!(left(&r.finish()).len(), 3 * 48000);
+}
+
+#[test]
+fn smart_levelling_keeps_albums() {
+    let l = |a: [i64; 2]| { let mut l = two("v", a); for i in &mut l { (i.gain, i.album_gain, i.peak) = (Some(-20.0), Some(-6.0206), Some(1.0)) } l };
+    for (a, want) in [([1, 1], 0.25), ([1, 2], 0.05)] {
+        let mut r = rig(None, AudioSettings { level: Level::Smart, ..Default::default() });
+        r.queue(l(a), 0, Some(0.0));
+        assert!((r.finish()[0] - want).abs() < 1e-5);
+    }
+    // One that doesn't say gets turned down by what you chose.
+    let mut r = rig(None, AudioSettings { level: Level::Track, unknown: -6.0206, ..Default::default() });
+    r.queue(two("u", [1, 2]), 0, Some(0.0));
+    assert!((r.finish()[0] - 0.25).abs() < 1e-5);
+}
+
+#[test]
+fn a_missing_drive_stops_instead_of_racing_through() {
+    let mut r = rig(None, AudioSettings::default());
+    r.queue((0..20000).map(|i| Item { id: i, path: "Z:/nowhere/x.flac".into(), ..Default::default() }).collect(), 0, Some(0.0));
+    let l: Vec<_> = r.ev.try_iter().collect();
+    assert_eq!(l.iter().filter(|e| matches!(e, Event::Unplayable(..))).count(), 25);
+    assert!(matches!(l.last(), Some(Event::Trouble(_))) && !r.sh.lock().playing);
+}
+
+// ---- shaping
+fn wave(hz: f64, rate: u32, secs: f64, loud: f64) -> Vec<f32> { (0..(secs * rate as f64) as usize).flat_map(|i| [(loud * (i as f64 / rate as f64 * hz * std::f64::consts::TAU).sin()) as f32; 2]).collect() }
+fn size(v: &[f32]) -> f64 { (v.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / v.len() as f64).sqrt() }
+fn db(k: f64) -> f64 { 20.0 * k.log10() }
+
+#[test]
+fn the_equalizer_does_what_it_says() {
+    let set = |i: usize, v: f32| { let mut s = AudioSettings { eq_on: true, eq_room: false, ..Default::default() }; let mut eq = [0.0; 10]; eq[i] = v; s.bands = ten(eq); s };
+    for rate in [44100, 48000, 96000, 192000] {
+        for (i, hz) in TEN.into_iter().enumerate() {
+            for lift in [6.0, -12.0] {
+                let t = Tone::new(&set(i, lift), rate);
+                let mut s = Shaper::new(rate, 2, t);
+                let (a, mut b) = (wave(hz, rate, 0.6, 0.1), wave(hz, rate, 0.6, 0.1));
+                s.run(&mut b, &t);
+                let half = a.len() / 2;
+                let got = db(size(&b[half..]) / size(&a[half..]));
+                assert!((got - lift as f64).abs() < 0.1, "{hz} at {rate}: {got}");
+            }
+        }
+    }
+    // Room for the boost: at its highest point the sound comes out just as loud as it went in.
+    let t = Tone::new(&AudioSettings { eq_room: true, ..set(5, 9.0) }, 48000);
+    let mut b = wave(1000.0, 48000, 0.6, 0.5);
+    Shaper::new(48000, 2, t).run(&mut b, &t);
+    assert!(db(size(&b[24000..]) / size(&wave(1000.0, 48000, 0.6, 0.5)[24000..])).abs() < 0.1);
+}
+
+#[test]
+fn off_means_untouched_and_changes_dont_click() {
+    let a = read("whole.flac");
+    let mut b = a.clone();
+    let off = Tone::new(&AudioSettings { bands: ten([9.0; 10]), eq_pre: 3.0, ..Default::default() }, 44100);
+    let mut s = Shaper::new(44100, 2, off);
+    s.run(&mut b, &off);
+    Limit::new().run(&mut b, 2, 44100);
+    assert!(a == b);
+    // Everything thrown over at once, in the middle of a low note: no step bigger than the note's own.
+    let on = Tone::new(&AudioSettings { eq_on: true, bands: ten([12.0; 10]), eq_room: false, eq_pre: -12.0, balance: 0.7, mono: true, ..Default::default() }, 48000);
+    let mut v = wave(50.0, 48000, 1.0, 0.3);
+    let mut s = Shaper::new(48000, 2, off);
+    s.run(&mut v[..48000], &off);
+    s.run(&mut v[48000..], &on);
+    let steps = |v: &[f32]| v.chunks_exact(2).collect::<Vec<_>>().windows(2).map(|w| (w[1][0] - w[0][0]).abs().max((w[1][1] - w[0][1]).abs())).fold(0.0, f32::max);
+    let settled = steps(&v[72000..]);
+    println!("biggest step {} against {settled}", steps(&v));
+    assert!(steps(&v) < settled * 2.0);
+    // And back to exactly untouched once it's off again.
+    let quiet = vec![0.25; 48000];
+    let mut v = quiet.clone();
+    s.run(&mut v, &off);
+    let mut v = quiet.clone();
+    s.run(&mut v, &off);
+    assert!(v == quiet);
+}
+
+const TYPES: [Type; 7] = [Type::Bell, Type::Lowshelf, Type::Highshelf, Type::Highpass, Type::Lowpass, Type::Notch, Type::Bandpass];
+fn made(kind: Type, hz: f32, db: f32, q: f32) -> Band { Band { kind, hz, db, q, ..Default::default() } }
+
+#[test]
+fn every_kind_of_band() {
+    let at = |b: Band, hz: f64| lift(&[b], Side::Left, hz, 48000.0);
+    let near = |a: f64, b: f64, by: f64| assert!((a - b).abs() < by, "{a} should be {b}");
+    // Shelves: all of it on one side, half of it at the pitch itself, none on the other side.
+    let (l, h) = (made(Type::Lowshelf, 200.0, 8.0, 0.7071), made(Type::Highshelf, 2000.0, -6.0, 0.7071));
+    near(at(l, 10.0), 8.0, 0.05); near(at(l, 200.0), 4.0, 0.05); near(at(l, 6000.0), 0.0, 0.05);
+    near(at(h, 20000.0), -6.0, 0.05); near(at(h, 2000.0), -3.0, 0.05); near(at(h, 50.0), 0.0, 0.05);
+    // Passes: 3 dB down at the pitch however steep, then 12 dB an octave for each step.
+    for steep in 1..=4u8 {
+        let (hp, lp) = (Band { steep, ..made(Type::Highpass, 400.0, 0.0, std::f32::consts::FRAC_1_SQRT_2) }, Band { steep, ..made(Type::Lowpass, 400.0, 0.0, std::f32::consts::FRAC_1_SQRT_2) });
+        near(at(hp, 400.0), -3.01, 0.05); near(at(lp, 400.0), -3.01, 0.05);
+        near(at(hp, 50.0) - at(hp, 25.0), 12.04 * steep as f64, 0.2); near(at(hp, 8000.0), 0.0, 0.05); near(at(lp, 20.0), 0.0, 0.05);
+        near(at(lp, 1600.0) - at(lp, 3200.0), 12.04 * steep as f64, 0.9);
+    }
+    assert!(at(made(Type::Notch, 1000.0, 0.0, 4.0), 1000.0) < -60.0);
+    near(at(made(Type::Bandpass, 1000.0, 0.0, 2.0), 1000.0), 0.0, 0.01);
+    // The sound does what the sums say, at every rate, on the side it's meant for and only there.
+    for rate in [44100, 96000] {
+        for kind in TYPES {
+            for side in [Side::Both, Side::Left, Side::Right] {
+                let bands = vec![Band { side, steep: 2, ..made(kind, 900.0, 7.0, 1.2) }];
+                let t = Tone::new(&AudioSettings { eq_on: true, eq_room: false, bands: bands.clone(), ..Default::default() }, rate);
+                for hz in [300.0, 900.0, 2500.0] {
+                    let (a, mut b) = (wave(hz, rate, 0.4, 0.05), wave(hz, rate, 0.4, 0.05));
+                    Shaper::new(rate, 2, t).run(&mut b, &t);
+                    for (c, s) in [(0, Side::Left), (1, Side::Right)] {
+                        let one = |v: &[f32]| size(&v[v.len() / 2..].iter().skip(c).step_by(2).copied().collect::<Vec<_>>());
+                        let (got, want) = (db(one(&b) / one(&a)), lift(&bands, s, hz, rate as f64));
+                        assert!((got - want).abs() < 0.1 || (got < -50.0 && want < -50.0), "{kind:?} {side:?} {hz} at {rate}: {got} not {want}");
+                    }
+                }
+            }
+        }
+    }
+    // Headroom finds the tip of a very narrow band, and the louder side.
+    let l = [Band { side: Side::Right, ..made(Type::Bell, 777.0, 12.0, 25.0) }];
+    assert!((highest(&l, 48000.0) - 12.0).abs() < 0.05);
+    assert_eq!(highest(&[made(Type::Bell, 777.0, -12.0, 1.0)], 48000.0), 0.0);
+}
+
+#[test]
+fn the_window_draws_what_is_heard() {
+    // These numbers came from src/eq.ts: 7 dB at 1 kHz, Q 1.2, slope 3, looked at in four places.
+    let drawn: [(Type, [f64; 4]); 7] = [
+        (Type::Bell, [0.019, 3.937, 7.0, 0.21]), (Type::Lowshelf, [7.017, 7.69, 3.5, -0.173]), (Type::Highshelf, [-0.017, -0.69, 3.5, 7.173]),
+        (Type::Lowpass, [0.003, 1.011, 1.584, -85.68]), (Type::Highpass, [-146.693, -17.616, 1.584, 0.03]), (Type::Notch, [-0.011, -3.622, -83.044, -0.12]), (Type::Bandpass, [-26.013, -2.474, 0.0, -15.658]),
+    ];
+    for (kind, want) in drawn {
+        for (hz, w) in [60.0, 700.0, 1000.0, 5000.0].into_iter().zip(want) {
+            let got = lift(&[Band { steep: 3, ..made(kind, 1000.0, 7.0, 1.2) }], Side::Both, hz, 48000.0);
+            // How deep a notch goes at its very bottom is down to rounding.
+            assert!((got - w).abs() < 0.01 || (got < -60.0 && w < -60.0), "{kind:?} at {hz}: {got} not {w}");
+        }
+    }
+}
+
+#[test]
+fn bands_can_change_into_anything_without_a_click() {
+    let set = |l: Vec<Band>| Tone::new(&AudioSettings { eq_on: true, eq_room: false, bands: l, ..Default::default() }, 48000);
+    let mut s = Shaper::new(48000, 2, set(vec![]));
+    let mut all = vec![];
+    // Every kind turns into every other, moves, narrows, changes sides, and there are more and fewer of them.
+    for (n, kind) in TYPES.into_iter().chain(TYPES.into_iter().rev()).enumerate() {
+        let side = [Side::Both, Side::Left, Side::Right][n % 3];
+        let t = set((0..1 + n % 3).map(|k| Band { side, steep: 1 + (n % 4) as u8, ..made(kind, [60.0, 900.0, 7000.0][(n + k) % 3], [6.0, -9.0][n % 2], [0.7, 3.0][n % 2]) }).collect());
+        let mut v = wave(50.0, 48000, 0.3, 0.05);
+        s.run(&mut v, &t);
+        all.extend(v);
+    }
+    assert!(all.iter().all(|v| v.is_finite() && v.abs() < 1.0));
+    let steps = all.chunks_exact(2).collect::<Vec<_>>().windows(2).map(|w| (w[1][0] - w[0][0]).abs().max((w[1][1] - w[0][1]).abs())).fold(0.0, f32::max);
+    // A click is a sudden bend. A 50 Hz note bends very little however loud it is, and half a percent of full scale can't be heard as one.
+    let bend = (0..2).map(|c| all[c..].iter().step_by(2).copied().collect::<Vec<_>>().windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs()).fold(0.0, f32::max)).fold(0.0, f32::max);
+    println!("biggest step {steps}, sharpest bend {bend}");
+    assert!(steps < 0.01 && bend < 0.0015, "{steps} {bend}");
+    // With nothing left on, it's exactly untouched again.
+    let quiet = vec![0.25; 48000];
+    let mut v = quiet.clone();
+    s.run(&mut v, &Tone::default());
+    let mut v = quiet.clone();
+    s.run(&mut v, &Tone::default());
+    assert!(v == quiet);
+}
+
+#[test]
+fn settings_from_before_still_work() {
+    let old = AudioSettings::read(Some(&r#"{"eq_on":true,"eq":[1,2,3,4,5,6,7,8,9,10],"eq_pre":-2}"#.to_string()));
+    assert!(old.eq_on && old.eq_pre == -2.0 && old.eq.is_none() && old.bands == ten([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]));
+    let new = serde_json::to_string(&AudioSettings { bands: vec![made(Type::Highshelf, 9000.0, 3.0, 0.7)], feed: 0.4, ..old }).unwrap();
+    let back = AudioSettings::read(Some(&new));
+    assert!(back.bands.len() == 1 && back.bands[0].kind == Type::Highshelf && back.feed == 0.4 && !new.contains("\"eq\":"));
+    // Nonsense can't get through to the sound.
+    let t = Tone::new(&AudioSettings { eq_on: true, bands: vec![made(Type::Bell, f32::NAN, 900.0, 0.0); 50], ..Default::default() }, 44100);
+    let mut v = wave(500.0, 44100, 0.2, 0.01);
+    Shaper::new(44100, 2, t).run(&mut v, &t);
+    assert!(v.iter().all(|s| s.is_finite()));
+}
+
+#[test]
+fn crossfeed_shares_the_bass_and_leaves_the_middle() {
+    let t = Tone::new(&AudioSettings { feed: 0.6, ..Default::default() }, 48000);
+    let run = |v: &[f32]| { let mut v = v.to_vec(); Shaper::new(48000, 2, t).run(&mut v, &t); v };
+    let both = wave(200.0, 48000, 0.3, 0.3);
+    assert!(run(&both) == both);
+    let one: Vec<f32> = both.chunks_exact(2).flat_map(|f| [f[0], 0.0]).collect();
+    let heard = |v: Vec<f32>| size(&v[v.len() / 2..].iter().skip(1).step_by(2).copied().collect::<Vec<_>>());
+    let high: Vec<f32> = wave(9000.0, 48000, 0.3, 0.3).chunks_exact(2).flat_map(|f| [f[0], 0.0]).collect();
+    assert!(heard(run(&one)) > 0.05 && heard(run(&high)) < 0.01);
+}
+
+#[test]
+fn the_picture_of_the_sound() {
+    for rate in [44100, 48000, 96000] {
+        for hz in [50.0, 1000.0, 12000.0] {
+            let mono: Vec<f32> = wave(hz, rate, 1.0, 0.5).chunks_exact(2).take(8192).map(|f| f[0]).collect();
+            let v = spectrum_of(&mono, rate, 120);
+            let at = v.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap().0;
+            let there = 20.0 * 1000f64.powf(at as f64 / 119.0);
+            let all: f32 = v.iter().map(|d| 10f32.powf(d / 10.0)).sum();
+            // Half as loud as can be is 6 dB under, wherever it is.
+            assert!((there / hz).log2().abs() < 0.2 && (10.0 * all.log10() + 6.02).abs() < 0.4, "{hz} at {rate}: {there}, {}", 10.0 * all.log10());
+        }
+    }
+    let s = Scope::default();
+    s.hear(&[1.0; 64], 2, 48000);
+    assert!(s.look(20).iter().all(|v| *v == -120.0) && s.ring.lock().unwrap().0.is_empty());
+    s.hear(&wave(1000.0, 48000, 0.3, 0.5), 2, 48000);
+    assert!(s.look(120).iter().any(|v| *v > -12.0));
+}
+
+#[test]
+fn balance_mono_and_peaks() {
+    let t = |balance, mono| Tone::new(&AudioSettings { balance, mono, ..Default::default() }, 48000);
+    let go = |t: Tone| { let mut v = vec![0.5, 0.25]; Shaper::new(48000, 2, t).run(&mut v, &t); v };
+    assert_eq!(go(t(1.0, false)), [0.0, 0.25]);
+    assert_eq!(go(t(-0.5, false)), [0.5, 0.125]);
+    assert_eq!(go(t(0.0, true)), [0.375, 0.375]);
+    let mut v = wave(440.0, 48000, 1.0, 1.8);
+    Limit::new().run(&mut v, 2, 48000);
+    assert!(v.iter().all(|s| s.abs() <= 1.0) && size(&v[48000..]) > 0.66);
+    // Once the loud part's over, it lets go completely.
+    let mut v = [wave(440.0, 48000, 0.2, 1.8), vec![0.5; 200000]].concat();
+    Limit::new().run(&mut v, 2, 48000);
+    assert_eq!(v.last(), Some(&0.5));
+}
+
+#[test]
+fn loudness_matches_the_standard() {
+    // From EBU Tech 3341: a 1 kHz tone at -23 dBFS on both sides is -23 LUFS, whatever quiet stretches surround it.
+    let tone = |db: f64, secs, rate| wave(1000.0, rate, secs, 10f64.powf(db / 20.0));
+    for rate in [44100, 48000, 96000] {
+        let mut m = Meter::new(rate, 2);
+        for v in [tone(-23.0, 5.0, rate)] { m.push(&v) }
+        let l = m.loudness().unwrap();
+        assert!((l + 23.0).abs() < 0.1, "{l}");
+        let mut m = Meter::new(rate, 2);
+        for v in [tone(-36.0, 10.0, rate), tone(-23.0, 60.0, rate), tone(-36.0, 10.0, rate)] { m.push(&v) }
+        let l = m.loudness().unwrap();
+        assert!((l + 23.0).abs() < 0.1, "{l}");
+    }
+    let mut m = Meter::new(48000, 1);
+    m.push(&wave(1000.0, 48000, 5.0, 10f64.powf(-23.0 / 20.0)).into_iter().step_by(2).collect::<Vec<_>>());
+    assert!((m.loudness().unwrap() + 23.0).abs() < 0.1);
+    let mut m = Meter::new(48000, 2);
+    m.push(&vec![0.0; 480000]);
+    assert!(m.loudness().is_none());
+}
+
+/// A jump past the end isn't an error: the next song starts.
+#[test]
+fn jumping_past_the_end_moves_on() {
+    for n in ["whole.flac", "whole.wav", "whole.mp3", "whole.ogg", "whole.m4a"] {
+        let mut s = Source::open(&at(n)).unwrap();
+        s.seek(900.0).unwrap();
+        assert!(s.next().unwrap().is_none(), "{n}");
+        s.seek(0.0).unwrap();
+        assert!(s.next().unwrap().is_some(), "{n}");
+    }
+}
+/// Every way of storing it whole gives back exactly what went in.
+#[test]
+fn lossless_ones_are_lossless() {
+    let (whole, hi) = (read("whole.wav"), read("hi.flac"));
+    // `hybrid` is a lossy file, made whole by the .wvc beside it.
+    for n in ["whole.wv", "hybrid.wv", "float.wv", "whole.ape", "lossless.wma"] { assert!(read(n) == whole, "{n}") }
+    for n in ["hi.wv", "hi.ape", "hi.wma"] { assert!(read(n) == hi, "{n}"); assert_eq!(Source::open(&at(n)).unwrap().bits, Some(24)); }
+    // Long folders, and names in any alphabet.
+    let dir = std::env::temp_dir().join(format!("nocturne-names-{}", std::process::id()));
+    let deep = (0..6).fold(dir.clone(), |d, _| d.join("Säg 雨 ".repeat(6).trim()));
+    let long = std::path::PathBuf::from(format!(r"\\?\{}", deep.display()));
+    std::fs::create_dir_all(&long).unwrap();
+    for n in ["whole.wv", "whole.ape", "lossless.wma"] { std::fs::copy(at(n), long.join(n)).unwrap(); assert!(all(&mut Source::open(&deep.join(n)).unwrap()) == whole, "{n}") }
+    std::fs::remove_dir_all(format!(r"\\?\{}", dir.display())).unwrap();
+}
+#[test]
+fn jumps_land_exactly_in_the_new_formats() {
+    for n in ["whole.wv", "hybrid.wv", "float.wv", "dsd.wv", "whole.ape", "std.wma", "pro.wma", "lossless.wma", "hi.wma", "whole.opus", "dsd64.dsf", "dsd64.dff", "dst.dff"] {
+        let mut s = Source::open(&at(n)).unwrap();
+        let v = all(&mut s);
+        let long = v.len() as f64 / s.ch as f64 / s.rate as f64;
+        for part in [0.83, 0.61, 0.123, 0.0] {
+            let to = long * part;
+            s.seek(to).unwrap();
+            let (b, w) = (all(&mut s), &v[(to * s.rate as f64).round() as usize * s.ch..]);
+            assert_eq!(b.len(), w.len(), "{n} at {to}");
+            // Opus is always a hair different after a jump: each moment leans on the ones before it.
+            let most = if n.ends_with("opus") { 2e-3 } else { 0.0 };
+            assert!(b.iter().zip(w).all(|(a, b)| (a - b).abs() <= most), "{n} at {to}");
+        }
+        s.seek(999.0).unwrap();
+        assert!(s.next().unwrap().is_none(), "{n}");
+        s.seek(0.0).unwrap();
+        assert!(s.next().unwrap().is_some(), "{n}");
+    }
+}
+/// The lossy ones are the right length, in the right place, and sound like the original.
+#[test]
+fn lossy_ones_line_up() {
+    let whole = read("whole.wav");
+    for (n, len) in [("std.wma", 262144), ("pro.wma", 264600)] {
+        let v = read(n);
+        assert_eq!(v.len(), len, "{n}");
+        let (mut e, mut p) = (0f64, 0f64);
+        for (a, b) in v.iter().zip(&whole) { e += ((a - b) as f64).powi(2); p += (*b as f64).powi(2) }
+        assert!(e / p < 0.1, "{n}: {}", e / p);
+    }
+    let s = Source::open(&at("whole.opus")).unwrap();
+    assert_eq!((s.rate, s.ch), (48000, 2));
+    assert_eq!(read("whole.opus").len(), 288000);
+}
+/// 1 kHz on the left and 3 kHz on the right, each 0.4 loud.
+#[test]
+fn dsd_sounds_right() {
+    for n in ["dsd64.dsf", "dsd64.dff", "dst.dff", "dsd.wv"] {
+        let s = Source::open(&at(n)).unwrap();
+        assert_eq!((s.rate, s.ch, s.bits), (88200, 2, Some(1)), "{n}");
+        let v = read(n);
+        for (c, hz) in [(0, 1000.0), (1, 3000.0)] {
+            let part: Vec<f64> = v.iter().skip(c).step_by(2).skip(8820).take(26460).map(|&x| x as f64).collect();
+            let turn = |i: usize| (i + 8820) as f64 / 88200.0 * hz * std::f64::consts::TAU;
+            let (a, b) = part.iter().enumerate().fold((0.0, 0.0), |(a, b), (i, x)| (a + x * turn(i).sin(), b + x * turn(i).cos()));
+            let k = 2.0 / part.len() as f64;
+            // All of it in step with the tone, none of it early or late.
+            assert!((a * k - 0.4).abs() < 1e-3 && (b * k).abs() < 6e-3, "{n}: {} {}", a * k, b * k);
+        }
+    }
+}
+/// Damaged and cut-off files end, or say so. They never take the player down.
+#[test]
+fn damage_is_survived() {
+    let dir = std::env::temp_dir().join(format!("nocturne-damage-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in ["whole.wv", "whole.ape", "lossless.wma", "std.wma", "whole.opus", "dsd64.dsf", "dst.dff"] {
+        let good = std::fs::read(at(n)).unwrap();
+        let mut bad = good.clone();
+        for i in (good.len() / 3..good.len()).step_by(997) { bad[i] ^= 0x5a }
+        for (k, b) in [&good[..good.len() / 2], &bad, &good[..40], b"nothing here"].into_iter().enumerate() {
+            let p = dir.join(format!("{k}{n}"));
+            std::fs::write(&p, b).unwrap();
+            let Ok(mut s) = Source::open(&p) else { continue };
+            let mut got = 0;
+            while let Ok(Some(b)) = s.next() { got += b.len(); assert!(got < 10_000_000, "{n} never ends") }
+            let _ = s.seek(0.2);
+            let _ = s.next();
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A voice, near enough: a low note with overtones that comes and goes in syllables.
+fn voice(rate: u32, secs: f64) -> Vec<f32> {
+    (0..(rate as f64 * secs) as usize).flat_map(|i| {
+        let t = i as f64 / rate as f64;
+        let v = (1..12).map(|k| (t * 130.0 * k as f64 * std::f64::consts::TAU).sin() / k as f64).sum::<f64>() * (0.6 + 0.4 * (t * 3.0 * std::f64::consts::TAU).sin()) * 0.25;
+        [v as f32, v as f32 * 0.5]
+    }).collect()
+}
+/// How strong one note is, a third of a second at a time.
+fn note(v: &[f32], rate: u32, hz: f64) -> f64 {
+    let l: Vec<f64> = v.chunks_exact(rate as usize / 3 * 2).map(|v| {
+        let (mut a, mut b) = (0.0, 0.0);
+        for (i, f) in v.chunks_exact(2).enumerate() { let (s, c) = (i as f64 / rate as f64 * hz * std::f64::consts::TAU).sin_cos(); a += f[0] as f64 * s; b += f[0] as f64 * c }
+        2.0 * a.hypot(b) / (v.len() / 2) as f64
+    }).collect();
+    l.iter().sum::<f64>() / l.len() as f64
+}
+
+#[test]
+fn speed_keeps_the_pitch() {
+    use super::stretch::Stretch;
+    for rate in [22050, 44100, 48000] {
+        let v = voice(rate, 6.0);
+        for speed in [0.5, 0.8, 1.1, 1.25, 1.5, 2.0, 3.0] {
+            // In uneven pieces, the way a file comes.
+            let (mut s, mut out, mut at, mut n) = (Stretch::new(rate, 2, speed), vec![], 0, 700);
+            while at < v.len() { let to = (at + n * 2).min(v.len()); out.extend(s.push(&v[at..to])); at = to; n = n * 7 % 2311 + 1 }
+            out.extend(s.finish());
+            assert_eq!(out.len() / 2, ((v.len() / 2) as f64 / speed as f64).round() as usize, "{rate} {speed}");
+                        // Played like a fast tape, the note would have moved. At twice the speed an overtone's already there.
+            let (was, is, off) = (note(&v, rate, 130.0), note(&out, rate, 130.0), if speed.fract() == 0.0 { 0.0 } else { note(&out, rate, 130.0 * speed as f64) });
+            println!("{rate} at {speed}: {was:.3} became {is:.3}, elsewhere {off:.3}");
+            assert!(is > was * 0.9 && off < was * 0.12, "{rate} {speed} {is} {off}");
+            // No clicks, both sides kept as they were, and it starts with the very first sound.
+            let step = |v: &[f32]| v.chunks_exact(2).map(|f| f[0]).collect::<Vec<_>>().windows(2).map(|w| (w[0] - w[1]).abs()).fold(0.0, f32::max);
+            assert!(step(&out) < step(&v) * 1.1, "{rate} {speed} {} {}", step(&out), step(&v));
+            assert!(out.chunks_exact(2).all(|f| (f[0] * 0.5 - f[1]).abs() < 1e-4));
+            assert!(out[..400] == v[..400]);
+        }
+    }
+}
+
+fn wav(name: &str, rate: u32, v: &[f32]) -> PathBuf {
+    let p = std::env::temp_dir().join(name);
+    let mut b = [b"RIFF".as_slice(), &(36 + v.len() as u32 * 2).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &2u16.to_le_bytes(), &rate.to_le_bytes(), &(rate * 4).to_le_bytes(), &4u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &(v.len() as u32 * 2).to_le_bytes()].concat();
+    b.extend(v.iter().flat_map(|s| ((s * 32767.0) as i16).to_le_bytes()));
+    std::fs::write(&p, b).unwrap();
+    p
+}
+
+#[test]
+fn an_episode_plays_at_its_speed_and_knows_where_it_is() {
+    let p = wav("nocturne-speed.wav", 44100, &voice(44100, 20.0));
+    let it = |talk| Item { id: 1 << 40, talk, path: p.clone(), ..Default::default() };
+    // Repeat and a crossfade are for songs. An episode ends once, when it's over.
+    let mut r = rig(Some(48000), AudioSettings { between: Between::Cross, trim: true, ..Default::default() });
+    r.f.act(Cmd::Repeat(Repeat::All));
+    r.queue(vec![it(Some(2.0)), it(Some(2.0))], 0, Some(4.0));
+    let n = r.finish().len() / 2;
+    assert!((n as i64 - 48000 * 8).abs() < 480, "{n}");
+    for b in &r.sh.lock().blocks { assert_eq!((b.speed, b.fmt.rate), (2.0, 48000)) }
+    // Every block says where in the recording it's from.
+    let (mut at, l) = (4.0, r.sh.lock().blocks.iter().map(|b| (b.at, b.data.len() / 2)).collect::<Vec<_>>());
+    for (b, n) in l { assert!((b - at).abs() < 0.01, "{b} {at}"); at += n as f64 / 48000.0 * 2.0 }
+    // Another speed carries on from what's been heard, not from what's ready, and stays paused if it was.
+    let mut r = rig(None, AudioSettings::default());
+    r.queue(vec![it(Some(1.0))], 0, Some(0.0));
+    for _ in 0..200 { r.f.step() }
+    { let mut q = r.sh.lock(); let b = q.blocks.pop_front().unwrap(); q.taken = (b.song, 3.0); q.playing = false; }
+    r.f.act(Cmd::Speed(1.5));
+    r.queue(vec![], 0, None);
+    let n = r.finish().len() / 2;
+    assert!((n as f64 / 44100.0 - 17.0 / 1.5).abs() < 0.01, "{n}");
+    assert!(!r.sh.lock().playing);
+    // At its own speed nothing's touched, and songs don't have one.
+    let mut r = rig(None, AudioSettings::default());
+    r.queue(vec![it(Some(1.0))], 0, Some(0.0));
+    assert!(r.finish() == all(&mut Source::open(&p).unwrap()));
+    r.queue(items(&["whole.wav"]), 0, Some(0.0));
+    r.f.act(Cmd::Speed(2.0));
+    assert!(bytes(Kind::I16, &r.finish()) == raw16());
+}
+
+#[test]
+fn mp3s_stuck_together_play_to_the_end() {
+    // The first says how long it is and nothing about the others. The third is mono, and the fourth at another rate as well.
+    let p = std::env::temp_dir().join("nocturne-stuck.mp3");
+    std::fs::write(&p, ["whole.mp3", "whole.mp3", "mono.mp3", "slow.mp3"].map(|f| std::fs::read(at(f)).unwrap()).concat()).unwrap();
+    let mut s = Source::open(&p).unwrap();
+    assert_eq!((s.rate, s.ch), (44100, 2));
+    let whole = all(&mut s);
+    let secs = whole.len() as f64 / 88200.0;
+    assert!((secs - 12.0).abs() < 0.5, "{secs}");
+    let loud = |v: &[f32]| (v.iter().map(|s| s * s).sum::<f32>() / v.len() as f32).sqrt();
+    for t in [1.0, 4.0, 7.5, 10.5] { let i = (t * 44100.0) as usize * 2; assert!(loud(&whole[i..i + 20000]) > 0.02, "{t}") }
+    for t in [1.0, 4.5, 7.0] {
+        s.seek(t).unwrap();
+        let got = all(&mut s);
+        assert!(((whole.len() - got.len()) as f64 / 88200.0 - t).abs() < 0.1, "{t} {}", (whole.len() - got.len()) as f64 / 88200.0);
+    }
+    s.seek(500.0).unwrap();
+    assert!(s.next().unwrap().is_none());
+}
+
+#[test]
+fn a_huge_cover_doesnt_hide_the_sound() {
+    // Two tags in front, one of them three megabytes, as podcasts' own covers can be.
+    let tag = |n: usize| [b"ID3\x04\0\0".to_vec(), [21, 14, 7, 0].map(|b| (n >> b & 0x7f) as u8).to_vec(), vec![0x55; n]].concat();
+    let p = std::env::temp_dir().join("nocturne-cover.mp3");
+    std::fs::write(&p, [tag(3 << 20), tag(300), std::fs::read(at("whole.mp3")).unwrap()].concat()).unwrap();
+    let (mut s, mut plain) = (Source::open(&p).unwrap(), Source::open(&at("whole.mp3")).unwrap());
+    assert!(all(&mut s) == all(&mut plain));
+    s.seek(1.0).unwrap();
+    plain.seek(1.0).unwrap();
+    assert!(all(&mut s) == all(&mut plain));
+}
+
+/// cargo test --release --lib long_files -- --ignored --nocapture, with NOCTURNE_LONG set to a long file.
+#[test]
+#[ignore]
+fn long_files_are_quick_to_jump_in() {
+    let p = PathBuf::from(std::env::var("NOCTURNE_LONG").unwrap());
+    let mut s = Source::open(&p).unwrap();
+    for t in [10000.0, 5000.0, 60.0] { let b = std::time::Instant::now(); s.seek(t).unwrap(); s.next().unwrap(); println!("jump to {t}: {:?}", b.elapsed()) }
+    s.seek(0.0).unwrap();
+    let (b, mut n, mut st, mut out) = (std::time::Instant::now(), 0, super::stretch::Stretch::new(s.rate, s.ch, 1.5), 0);
+    while n < 600 * s.rate as usize * s.ch { let v = s.next().unwrap().unwrap(); n += v.len(); out += v.len() }
+    let plain = b.elapsed();
+    let v = voice(44100, 60.0);
+    let b = std::time::Instant::now();
+    for c in v.chunks(2304) { out += st.push(c).len() }
+    println!("ten minutes to decode: {plain:?}; a minute to speed up: {:?} ({out})", b.elapsed());
+}

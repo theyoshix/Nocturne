@@ -1,0 +1,399 @@
+// Every setting: what it's called, what it does, and how you change it. The window puts these on its pages, and searches through them.
+import { listMenu, readList, sleeping } from '../actions'
+import { sure } from '../ask'
+import { backend, type Audio, type Device, type Options } from '../backend'
+import { $, $$, el, html, many, PATHS, tell } from '../dom'
+import { PRESETS, room, small } from '../eq'
+import { preset, presets, savePreset, setEq, wearPreset } from '../eqedit'
+import { framePictures, FRAMES } from '../experiments/frames'
+import { ACTS, alone, assign, combo, keyOf, sayKeys } from '../keys'
+import { lib } from '../library'
+import { openMenu } from '../menu'
+import { player } from '../player'
+import { pods, times } from '../podcasts'
+import { shaping, untouched } from '../route'
+import { AUDIO, OPTIONS, PREFS, setAudio, setOptions, setPrefs, store, type Prefs } from '../store'
+import { changes, current, ink, KEYS, LOOKS, PARTS, recolor, reset, toHex, wear, type LookId, type Token } from '../theme'
+import { undoTags } from '../tagedit'
+import { pickColor } from '../theme/picker'
+import { setLookup, words } from '../words'
+import { button, buttons, choice, list, slider, text, toggle, type Bind, type Control } from './controls'
+import * as stage from './stages'
+
+export interface Row {
+  name: string; note?: string | (() => string)
+  /** Other words someone might look for. */
+  also?: string
+  /** The control goes below the words instead of beside them. */
+  under?: boolean
+  /** Whether it matters now. */
+  when?(): boolean
+  make(): Control
+  /** Whether it's been changed, and putting it back. */
+  undo?: { changed(): boolean; back(): void }
+}
+export interface Card { title: string; rows: Row[]; /** Takes the whole width. */ wide?: boolean }
+export interface Page { id: string; name: string; icon: keyof typeof PATHS; /** How things stand, in a few words. */ say(): string; stage(): Control; cards: Card[] }
+/** What the pages need from the window. */
+export interface Win { folders: string[]; podsFolder: string; version: string; data: string; devices: Device[]; scanning: string; measuring: [number, number]; go(page: string, row?: string): void; refresh(): void; addFolder(): void }
+
+const oops = (e: unknown) => tell(`Couldn’t do that: ${e}.`)
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const aud = <K extends keyof Audio>(k: K): Bind<Audio[K]> => ({ get: () => store.audio[k], set: (v, keep) => setAudio({ [k]: v }, keep), first: AUDIO[k] })
+const opt = <K extends keyof Options>(k: K): Bind<Options[K]> => ({ get: () => store.options[k], set: (v, keep) => void setOptions({ [k]: v }, keep), first: OPTIONS[k] })
+const pref = <K extends keyof Prefs>(k: K): Bind<Prefs[K]> => ({ get: () => store.prefs[k], set: (v, keep) => setPrefs({ [k]: v }, keep), first: PREFS[k] })
+/** A setting with a control of its own. */
+const row = <T>(name: string, note: Row['note'], b: Bind<T>, make: (b: Bind<T>) => Control, more: Partial<Row> = {}): Row => ({ name, note, make: () => make(b), undo: { changed: () => !same(b.get(), b.first), back: () => b.set(b.first, true) }, ...more })
+/** Something to press. */
+const doing = (name: string, note: Row['note'], make: () => Control, more: Partial<Row> = {}): Row => ({ name, note, make, ...more })
+const secs = (v: number) => `${v} s`, db = (v: number) => (v ? `${v > 0 ? '+' : '−'}${Math.abs(v)} dB` : '0 dB')
+
+export function pages(win: Win): Page[] {
+  let last: Awaited<ReturnType<typeof backend.lastEdit>> = null
+  const lookBack = () => void backend.lastEdit().then((l) => { if (!same(l, last)) { last = l; win.refresh() } }, () => {})
+  backend.on('scanned', lookBack); setTimeout(lookBack)
+  // ---- library
+  const folders = (): Control => {
+    const e = el`<div class="fl"></div>`
+    let had = ''
+    return { e, read() {
+      const key = JSON.stringify([win.folders, lib.all.length])
+      if (key === had) return
+      had = key
+      e.replaceChildren(...(win.folders.length ? win.folders.map((f) => { const r = el`<div><b>${f}</b><button class="bt">Remove</button></div>`; $('button', r).onclick = () => void sure(`Remove ${f}?`, 'Its songs leave the library. Files and play counts are kept.', 'Remove', false).then((yes) => { if (yes) void backend.dropFolder(f).then(async (l) => { win.folders = l; lib.fill(await backend.shelf()); player.refresh(); win.refresh() }, oops) }); return r }) : [el`<p>No folders yet. Files only change when you edit their tags.</p>`]))
+    } }
+  }
+  const library: Page = {
+    id: 'library', name: 'Library', icon: 'albums', say: () => win.scanning || (lib.all.length ? many(lib.all.length, 'song') : 'No music yet'), stage: stage.library, cards: [
+      { title: 'Music folders', wide: true, rows: [
+        doing('Folders', () => win.scanning || 'Or drop one on the window.', folders, { under: true, also: 'music path add remove directory' }),
+        doing('Update library', 'A full rescan re-reads every tag. Ratings and play counts are kept.', () => buttons(button('Add folder…', win.addFolder, () => false, true), button('Rescan', () => backend.rescan(), () => !win.folders.length), button('Full rescan', () => backend.rescan(true), () => !win.folders.length)), { under: true, also: 'rescan refresh update tags' }),
+      ] },
+      { title: 'Scanning', rows: [
+        row('Scan on startup', '', opt('look'), toggle, { also: 'startup scan rescan' }),
+        row('Watch folders', 'Picks up changes within seconds.', opt('watch'), toggle, { also: 'watch monitor folder automatic' }),
+        row('Minimum length', 'Hides samples and sound effects.', opt('short'), (b) => slider({ ...b, set: (short, keep) => void setOptions({ short }, keep).then(async () => { if (keep) { lib.fill(await backend.shelf()); player.refresh() } }).catch(oops) }, { min: 0, max: 120, step: 5, say: (v) => (v ? `${v} s` : 'Off') }), { under: true, also: 'ignore length minimum duration' }),
+      ] },
+      { title: 'Sorting and play counts', rows: [
+        row('Ignored words', '“The Quiet Arcade” sorts under Q.', pref('ignore'), (b) => text(b, 'None'), { under: true, also: 'ignore the a an articles prefix' }),
+        row('Count as played at', '', opt('count_part'), (b) => slider(b, { min: 0.1, max: 1, step: 0.05, say: (v) => `${Math.round(v * 100)}%` }), { under: true, also: 'play count' }),
+        row('Or after', 'Whichever comes first. Leaving within 20 s counts as a skip.', opt('count_secs'), (b) => slider(b, { min: 30, max: 900, step: 30, say: (v) => `${v / 60} min` }), { under: true, also: 'play count skip' }),
+      ] },
+      { title: 'Playlists', rows: [
+        doing('Import', 'M3U or M3U8.', () => button('Choose file…', () => void readList()), { also: 'import m3u playlist' }),
+        doing('Export', '', () => { const b = button('Choose playlist…', () => { const l = lib.lists.filter((x) => lib.songs(x).length); openMenu({ items: l.map((x) => ({ say: x.name, note: String(lib.songs(x).length), run: () => { const m = listMenu(x).items.find((i) => typeof i === 'object' && 'say' in i && i.say === 'Save as a file…'); if (m && typeof m === 'object' && 'run' in m) m.run() } })) }, b.e) }); return b }, { also: 'export m3u playlist' }),
+      ] },
+      { title: 'Backup', rows: [
+        doing('Undo tag edit', () => (last ? `${many(last.songs, 'song')}, ${new Date(last.at * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : 'Nothing to undo.'), () => button('Undo', () => undoTags(), () => !last), { also: 'tags tag editor revert restore files' }),
+        row('Weekly backup', 'Keeps the last four.', opt('copies'), toggle, { also: 'backup back up automatic' }),
+        doing('Manual backup', 'Ratings, play counts, playlists, custom covers and settings. No music.', () => buttons(button('Back up…', () => void backend.backUp().then((ok) => ok && tell('Backup saved.', false), oops)), button('Restore…', () => void sure('Restore a backup?', 'It replaces your current ratings, playlists, play counts and settings. Those are saved beside your library first.', 'Choose backup…', false).then((yes) => { if (yes) void backend.restore().then((ok) => { if (ok) location.reload() }, oops) }))), { under: true, also: 'backup restore export import' }),
+      ] },
+    ],
+  }
+
+  // ---- playing
+  const a = () => store.audio
+  const playing: Page = {
+    id: 'playing', name: 'Playback', icon: 'play', say: () => ({ straight: 'Gapless', cross: `${a().cross} s crossfade`, gap: `${a().gap} s gap` })[a().between], stage: stage.joining, cards: [
+      { title: 'Transitions', rows: [
+        row('Between songs', '', aud('between'), (b) => choice(b, [['straight', 'Gapless'], ['cross', 'Crossfade'], ['gap', 'Gap']]), { under: true, also: 'gapless crossfade silence gap transition' }),
+        row('Crossfade length', '', aud('cross'), (b) => slider(b, { min: 1, max: 15, step: 0.5, say: secs }), { under: true, when: () => a().between === 'cross', also: 'crossfade seconds' }),
+        row('Gap length', '', aud('gap'), (b) => slider(b, { min: 0.5, max: 15, step: 0.5, say: secs }), { under: true, when: () => a().between === 'gap', also: 'silence gap seconds' }),
+        row('Apply within albums', 'Off keeps albums as recorded.', aud('cross_album'), toggle, { when: () => a().between !== 'straight', also: 'crossfade album gapless' }),
+        row('Crossfade on skip', '', aud('cross_skip'), toggle, { when: () => a().between === 'cross', also: 'crossfade manual next' }),
+        row('Trim silence', 'At the start and end of songs.', aud('trim'), toggle, { also: 'trim remove silence' }),
+      ] },
+      { title: 'Start and stop', rows: [
+        row('On startup', '', pref('start'), (b) => choice(b, [['pause', 'Resume paused'], ['play', 'Resume playing'], ['empty', 'Empty queue']]), { under: true, also: 'startup resume autoplay radio station' }),
+        row('Pause fade', '', aud('fade_ms'), (b) => slider(b, { min: 0, max: 2000, step: 50, say: (v) => (v ? `${v} ms` : 'Off') }), { under: true, also: 'smooth fade stop pause' }),
+        doing('Sleep timer', () => (player.last ? 'After this song.' : player.sleepAt ? `In ${Math.max(1, Math.round((player.sleepAt - Date.now()) / 60000))} minutes.` : 'Fades out over the last minute.'), () => { const b = button('Set…', () => openMenu({ items: sleeping() }, b.e)); return b }, { also: 'sleep timer stop after current' }),
+      ] },
+      { title: 'Song clicks', rows: [
+        row('Click', '', pref('taps'), (b) => choice(b, [[1, 'Single'], [2, 'Double']]), { under: true, also: 'double click single' }),
+        row('Action', '', pref('click'), (b) => choice(b, [['play', 'Play from here'], ['only', 'Play only this'], ['next', 'Play next'], ['end', 'Add to queue']]), { under: true, also: 'double click action queue play now' }),
+      ] },
+      { title: 'Shuffle', rows: [
+        row('Shuffle by', '', pref('shuffle'), (b) => choice(b, [['songs', 'Songs'], ['albums', 'Albums']]), { under: true, also: 'random shuffle album' }),
+        row('Prefer', '', pref('favor'), (b) => choice(b, [['none', 'No preference'], ['rated', 'Top rated'], ['fresh', 'Not played lately']]), { under: true, when: () => store.prefs.shuffle === 'songs', also: 'random weighted rating' }),
+        row('Spread artists', 'Avoids the same artist twice in a row.', pref('spread'), toggle, { when: () => store.prefs.shuffle === 'songs', also: 'random spread' }),
+      ] },
+      { title: 'Autoplay', rows: [
+        row('When the queue ends', () => ({ off: '', like: 'By genre, artist, era and tempo.', loved: 'Hearts, and four stars or more.', any: '' })[store.prefs.dj], pref('dj'), (b) => choice(b, [['off', 'Stop'], ['like', 'Similar'], ['loved', 'Favorites'], ['any', 'Anything']]), { under: true, also: 'auto dj autodj radio endless' }),
+      ] },
+      { title: 'Radio', rows: [
+        row('Buffer', 'Raise it if stations stutter.', aud('radio'), (b) => slider(b, { min: 0.5, max: 10, step: 0.5, say: secs }), { under: true, also: 'radio buffer stream station stutter internet' }),
+        row('Report plays to Radio Browser', 'Tells the directory which station you play, for its rankings. It also sees your IP address.', opt('tell'), toggle, { also: 'radio station directory privacy click vote' }),
+      ] },
+      { title: 'Volume and seeking', rows: [
+        row('Volume curve', '', pref('curve'), (b) => choice(b, [['ear', 'Natural'], ['line', 'Linear']]), { under: true, also: 'logarithmic linear volume curve' }),
+        row('Volume step', 'Mouse wheel and keys.', pref('step'), (b) => slider(b, { min: 1, max: 10, step: 1, say: String }), { under: true, also: 'mouse wheel scroll' }),
+        row('Seek step', '', pref('skip'), (b) => slider(b, { min: 5, max: 60, step: 5, say: secs }), { under: true, also: 'seek forward back seconds' }),
+      ] },
+    ],
+  }
+
+  // ---- podcasts
+  const put_ = (p: Promise<string | null>) => void p.then((f) => { if (f) { win.podsFolder = f; win.refresh() } }, oops)
+  const podcasts: Page = {
+    id: 'podcasts', name: 'Podcasts', icon: 'pods', say: () => (pods.shows.length ? many(pods.shows.length, 'podcast') : 'None yet'), stage: stage.shows, cards: [
+      { title: 'Playback', rows: [
+        row('Speed', 'For one show only, click the speed next to its name.', pref('podSpeed'), (b) => slider(b, { min: 0.5, max: 3, step: 0.1, say: times, mark: 1 }), { under: true, also: 'podcast faster slower playback rate tempo' }),
+        row('Skip back', '', pref('podBack'), (b) => slider(b, { min: 5, max: 60, step: 5, say: secs }), { under: true, also: 'podcast skip rewind seconds' }),
+        row('Skip forward', '', pref('podAhead'), (b) => slider(b, { min: 5, max: 120, step: 5, say: secs }), { under: true, also: 'podcast skip forward seconds advert' }),
+        row('When an episode ends', () => ({ stop: '', next: 'Plays downloaded episodes, oldest first.', songs: 'Picks up your queue where you left it.' })[store.prefs.podAfter], pref('podAfter'), (b) => choice(b, [['stop', 'Stop'], ['next', 'Next episode'], ['songs', 'Resume music']]), { under: true, also: 'podcast continue autoplay' }),
+      ] },
+      { title: 'New episodes', rows: [
+        row('Check automatically', 'Every six hours, from each show’s own site. Nothing downloads by itself.', pref('podLook'), toggle, { also: 'podcast automatic check refresh internet privacy' }),
+        doing('Check now', () => (pods.looking ? `${pods.looking[0]} of ${pods.looking[1]}…` : ''), () => button('Check', () => void pods.look(), () => !pods.shows.length || !!pods.looking), { also: 'podcast refresh update check' }),
+      ] },
+      { title: 'Downloads', rows: [
+        doing('Folder', () => win.podsFolder, () => buttons(button('Change…', () => put_(backend.pickPodsFolder())), button('Use default', () => put_(backend.usualPodsFolder()))), { under: true, also: 'podcast download folder location path' }),
+        row('Delete after listening', '', pref('podTidy'), toggle, { also: 'podcast remove clean space disk' }),
+      ] },
+      { title: 'Import and export', rows: [
+        doing('Subscriptions', 'OPML, which most podcast apps use.', () => buttons(button('Import…', () => void pods.read()), button('Export…', () => void pods.write(), () => !pods.shows.length)), { under: true, also: 'podcast import export opml backup' }),
+      ] },
+    ],
+  }
+
+  // ---- sound
+/** Windows says “Speakers (Schiit Modi+)”. Where there’s little room, the part in brackets is the one that tells them apart. */
+const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
+  const device = () => win.devices.find((d) => (a().device ? d.id === a().device : d.default))
+  const measure = (): Control => {
+    const e = el`<div class="ms"><button class="bt"></button><span><i></i></span></div>`, b = $('button', e) as HTMLButtonElement, i = $('i', e)
+    b.onclick = () => backend.measure(!win.measuring[1])
+    return { e, read() { const [n, of] = win.measuring; b.textContent = of ? 'Stop' : 'Measure'; b.disabled = !of && lib.all.every((t) => t.level); i.parentElement!.hidden = !of; i.style.transform = `scaleX(${of ? n / of : 0})` } }
+  }
+  const sound: Page = {
+    id: 'sound', name: 'Sound', icon: 'sound', say: () => (untouched() ? 'Exclusive, bit-perfect' : `${a().mode === 'exclusive' ? 'Exclusive' : 'Shared'}${device() ? `, ${short(device()!.name)}` : ''}`), stage: () => stage.path(win.go), cards: [
+      { title: 'Output', rows: [
+        row('Device', () => (a().device && win.devices.length && !device() ? 'Not connected.' : ''), aud('device') as Bind<string | null>, (b) => list({ get: () => b.get() ?? '', set: (v, keep) => b.set(v || null, keep), first: '' }, () => { const usual = win.devices.find((d) => d.default); return [['', `Windows default${usual ? ` (${usual.name})` : ''}`], ...win.devices.map((d): [string, string] => [d.id, d.name]), ...(a().device && !device() ? [[a().device!, 'Not connected'] as [string, string]] : [])] }), { under: true, also: 'output speakers headphones dac wasapi' }),
+        row('Mode', () => (a().mode === 'exclusive' ? 'Direct to the device. Silences every other app on it while music plays, games and calls included.' : 'Plays alongside other apps through the Windows mixer.'), aud('mode'), (b) => choice(b, [['shared', 'Shared'], ['exclusive', 'Exclusive']]), { under: true, also: 'wasapi exclusive shared bit perfect' }),
+        row('Sample rate', 'Uses the nearest rate the device supports.', aud('rate') as Bind<number | null>, (b) => list({ get: () => String(b.get() ?? ''), set: (v, keep) => b.set(Number(v) || null, keep), first: '' }, () => [['', 'Match the song'], ...[44100, 48000, 88200, 96000, 176400, 192000].map((r): [string, string] => [String(r), `${r / 1000} kHz`])]), { under: true, when: () => a().mode === 'exclusive', also: 'resample sample rate khz' }),
+        row('Buffer', 'Raise it if playback stutters.', aud('buffer_ms'), (b) => slider(b, { min: 20, max: 1000, step: 10, say: (v) => `${v} ms` }), { under: true, also: 'latency stutter' }),
+        row('Timing', 'Try Timer if a USB device stutters in exclusive mode.', aud('timing'), (b) => choice(b, [['event', 'Event'], ['poll', 'Timer']]), { under: true, also: 'event poll driver stutter' }),
+      ] },
+      { title: 'Volume leveling', rows: [
+        row('Leveling', () => ({ off: '', smart: 'By album when one plays in order, by song otherwise.', track: 'Matches every song.', album: 'Matches albums, and keeps their quiet songs quiet.' })[a().level], aud('level'), (b) => choice(b, [['off', 'Off'], ['smart', 'Smart'], ['track', 'Song'], ['album', 'Album']]), { under: true, also: 'replaygain normalise normalize volume level' }),
+        row('Preamp', '', aud('preamp'), (b) => slider(b, { min: -12, max: 12, step: 0.5, say: db, mark: 0 }), { under: true, when: () => a().level !== 'off', also: 'preamp gain replaygain' }),
+        row('Unmeasured songs', 'Level for songs with no loudness data.', aud('unknown'), (b) => slider(b, { min: -15, max: 0, step: 0.5, say: db }), { under: true, when: () => a().level !== 'off', also: 'replaygain missing fallback' }),
+        row('Prevent clipping', '', aud('no_clip'), toggle, { when: () => a().level !== 'off', also: 'clipping prevent peak' }),
+        doing('Measure loudness', () => { const [n, of] = win.measuring, left = lib.all.filter((t) => !t.level).length; return of ? `Song ${n.toLocaleString()} of ${of.toLocaleString()}` : left ? `${many(left, 'song')} left. Your files aren’t changed.` : 'All songs measured.' }, measure, { under: true, also: 'replaygain analyse analyze scan volume' }),
+      ] },
+    ],
+  }
+
+  // ---- equalizer
+  const presetCards = (): Control => {
+    const e = el`<div class="ps"></div>`
+    let had = ''
+    return { e, read() {
+      const l = presets(), key = JSON.stringify(store.prefs.presets), at = preset()
+      if (key !== had) {
+        had = key
+        e.replaceChildren(...l.map((p, i) => { const b = el`<button>${small(p.bands)}<b>${p.name}</b></button>`; b.onclick = () => wearPreset(p); if (i >= PRESETS.length) { const x = el`<button class="rm" title="Delete ${p.name}" aria-label="Delete ${p.name}">×</button>`; x.onclick = () => setPrefs({ presets: store.prefs.presets.filter((y) => y !== p) }); const w = el`<span></span>`; w.append(b, x); return w } return b }))
+      }
+      $$('.ps > button, .ps > span > button:first-child', e.parentElement ?? e).forEach((b, i) => (b.ariaPressed = String(a().eq_on && l[i] === at)))
+    } }
+  }
+  const equal: Page = {
+    id: 'eq', name: 'Equalizer', icon: 'eq', say: () => (!a().eq_on ? (shaping() || 'Off') : (preset()?.name ?? (a().bands.length ? 'Custom' : 'Flat'))), stage: stage.eq, cards: [
+      { title: 'Presets', wide: true, rows: [
+        doing('Presets', '', presetCards, { under: true, also: 'equalizer preset rock bass treble vocal' }),
+        doing('Save preset', '', () => button('Save…', savePreset), { also: 'save equalizer' }),
+      ] },
+      { title: 'Level', rows: [
+        row('Auto headroom', () => { const r = room(a().bands); return r > 0.05 ? `Lowers the volume by ${r.toFixed(1)} dB to prevent clipping.` : 'Lowers the volume to prevent clipping.' }, aud('eq_room'), toggle, { also: 'equalizer clipping headroom preamp' }),
+        row('Preamp', '', { get: () => a().eq_pre, set: (pre, keep) => setEq({ pre }, keep), first: 0 }, (b) => slider(b, { min: -24, max: 12, step: 0.1, say: db, mark: 0 }), { under: true, also: 'equalizer preamp gain' }),
+      ] },
+      { title: 'Options', rows: [
+        row('Per device', 'Each output device keeps its own equalizer.', pref('eqEach'), toggle, { also: 'equalizer headphones speakers output profile' }),
+        row('Spectrum', '', pref('eqLive'), toggle, { also: 'equalizer analyzer analyser live visualizer' }),
+        row('Lock frequencies', 'Bands only move up and down. Drag across them to draw a curve.', pref('eqLock'), toggle, { also: 'equalizer graphic bands' }),
+      ] },
+      { title: 'Channels', rows: [
+        row('Crossfeed', 'For headphones: blends a little of each side into the other.', aud('feed'), (b) => slider(b, { min: 0, max: 0.8, step: 0.05, say: (v) => (v ? `${Math.round(v * 100)}%` : 'Off') }), { under: true, also: 'headphones bs2b stereo width speakers' }),
+        row('Balance', '', aud('balance'), (b) => slider(b, { min: -1, max: 1, step: 0.05, mark: 0, say: (v) => (v ? `${Math.round(Math.abs(v) * 100)}% ${v < 0 ? 'left' : 'right'}` : 'Center') }), { under: true, also: 'pan left right' }),
+        row('Mono', '', aud('mono'), toggle, { also: 'mono stereo' }),
+      ] },
+    ],
+  }
+
+  // ---- backgrounds
+  const wallCards = (): Control => {
+    const e = el`<div class="walls"></div>`
+    let had = ''
+    return { e, read() {
+      const { walls, wall } = store.prefs, key = walls.join()
+      if (key !== had || !e.children.length) {
+        had = key
+        const more = el`<button>Add…</button>`
+        more.onclick = () => void backend.addWall().then((n) => n && setPrefs({ walls: [...store.prefs.walls.filter((w) => w !== n), n], wall: n, scene: 'picture' }), oops)
+        e.replaceChildren(...walls.map((n) => {
+          const w = el`<span><button aria-label="Background" data-w="${n}"><img alt="" src="${backend.wall(n, true)}"></button><button class="rm" title="Remove" aria-label="Remove background">×</button></span>`
+          $('button', w).onclick = () => setPrefs({ wall: n, scene: 'picture' })
+          $('.rm', w).onclick = () => { const left = store.prefs.walls.filter((x) => x !== n); setPrefs({ walls: left, ...(store.prefs.wall === n && { wall: left.at(-1) ?? '' }) }); void backend.dropWall(n).catch(oops) }
+          return w
+        }), more)
+      }
+      for (const b of $$('[data-w]', e)) b.ariaPressed = String(b.dataset.w === wall)
+    } }
+  }
+  const pictured = () => store.prefs.scene === 'picture' || store.prefs.scene === 'cover'
+
+  // ---- lyrics
+  const online: Bind<boolean> = { get: () => words.lookup, set: (v) => void setLookup(v).then(win.refresh, oops), first: false }
+  const lyrics: Page = {
+    id: 'lyrics', name: 'Lyrics', icon: 'words', say: () => (words.lookup ? 'Online lookup on' : 'Online lookup off'), stage: stage.sample, cards: [
+      { title: 'Source', rows: [row('Online lookup', 'When a song has no lyrics and the Lyrics pane is open, its title, artist, album and length are sent to LRCLIB. Results are saved for offline use.', online, toggle, { also: 'internet download lrclib privacy' })] },
+      { title: 'Display', rows: [
+        row('Text size', '', pref('lyricSize'), (b) => slider(b, { min: 15, max: 40, step: 1, say: (v) => `${v} px` }), { under: true, also: 'font text bigger' }),
+        row('Alignment', '', pref('lyricAlign'), (b) => choice(b, [['left', 'Left'], ['middle', 'Center']]), { under: true, also: 'align center center' }),
+        row('Word highlighting', 'Estimated when only lines are timed.', pref('lyricWords'), toggle, { also: 'karaoke sing along highlight' }),
+      ] },
+      { title: 'Sync', rows: [row('Delay', 'Bluetooth often needs about 0.2 s. For one song only, right-click its lyrics.', pref('late'), (b) => slider(b, { min: 0, max: 0.6, step: 0.02, say: (v) => (v ? `${v.toFixed(2)} s` : 'Off') }), { under: true, also: 'bluetooth delay sync latency offset' })] },
+    ],
+  }
+
+  // ---- look
+  const save = () => { backend.save('look', current()); backend.save('colors', JSON.stringify(changes())) }
+  const put = (id: LookId) => { wear(id); save() }
+  const swatches = (l: [Token, string][]) => (): Control => {
+    const e = el`<div class="cols"></div>`, reads = l.map(([t, name]) => {
+      const r = el`<div class="col"><span class="dot"><button aria-label="${name}" aria-haspopup="dialog"></button></span><b>${name}</b><input type="range" min="0" max="100" aria-label="${name}, opacity" title="Opacity"><button class="bt" title="Reset" aria-label="Reset ${name}">Reset</button></div>`
+      const solid = $<HTMLInputElement>('input', r), dot = $('.dot button', r), undo = $<HTMLButtonElement>('.bt', r), set = () => { recolor(t, now + Math.round(Number(solid.value) * 2.55).toString(16).padStart(2, '0')); save() }
+      let now = ''
+      dot.onclick = () => pickColor(dot, name, now, (c) => { now = c; set() }); solid.oninput = set; undo.onclick = () => { recolor(t); save() }
+      $('.dot', r).style.setProperty('--at-dot', `var(--${t})`)
+      e.append(r)
+      return () => { const x = toHex(ink(t)); now = x.hex; solid.style.setProperty('--at-part', String(x.alpha)); if (document.activeElement !== solid) solid.value = String(Math.round(x.alpha * 100)); undo.disabled = !changes()[current()]?.[t] }
+    })
+    return { e, read() { for (const f of reads) f() } }
+  }
+  const groups = [...new Set(Object.values(PARTS).map((p) => p[2]))]
+  const look: Page = {
+    id: 'look', name: 'Look', icon: 'look', say: () => { const n = Object.keys(changes()[current()] ?? {}).length; return LOOKS[current()].name + (n ? `, ${many(n, 'color')} changed` : '') }, stage: () => stage.looks(put), cards: [
+      { title: 'Interface', rows: [
+        row('Scale', '', pref('zoom'), (b) => slider(b, { min: 0.8, max: 1.5, step: 0.05, say: (v) => `${Math.round(v * 100)}%`, mark: 1 }), { under: true, also: 'zoom scale font text bigger interface' }),
+        row('Animations', '', pref('glide'), (b) => choice(b, [['on', 'On'], ['windows', 'Match Windows'], ['off', 'Off']]), { under: true, also: 'animation motion reduce' }),
+      ] },
+      { title: 'Background', wide: true, rows: [
+        row('Scene', '', pref('scene'), (b) => choice(b, [['look', 'Default'], ['room', 'Room'], ['words', 'Song title'], ['haze', 'Haze'], ['cover', 'Album cover'], ['picture', 'Picture'], ['plain', 'None']]), { under: true, also: 'background wallpaper backdrop image' }),
+        doing('Pictures', '', wallCards, { under: true, when: () => store.prefs.scene === 'picture', also: 'background wallpaper image custom photo add' }),
+        row('Dim', '', pref('wallDim'), (b) => slider(b, { min: 0, max: 90, step: 5, say: (v) => `${v}%` }), { under: true, when: pictured, also: 'background wallpaper darken brightness' }),
+        row('Blur', '', pref('wallBlur'), (b) => slider(b, { min: 0, max: 100, step: 5, say: (v) => (v ? `${v}%` : 'Off') }), { under: true, when: pictured, also: 'background wallpaper soft' }),
+        row('Size', '', pref('wallFit'), (b) => choice(b, [['fill', 'Fill'], ['fit', 'Fit']]), { when: pictured, also: 'background wallpaper stretch crop' }),
+        row('Position', '', pref('wallAt'), (b) => choice(b, [['center', 'Center'], ['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']]), { when: pictured, also: 'background wallpaper crop align' }),
+        row('Light beams', 'Hologram and Daylight only.', pref('rays'), toggle, { also: 'light beams rays' }),
+      ] },
+      { title: 'Corners', wide: true, rows: [
+        row('Shape', '', pref('corners'), (b) => choice(b, [['look', 'Default'], ['round', 'Round'], ['soft', 'Soft'], ['chamfer', 'Chamfer'], ['notch', 'Notch'], ['scoop', 'Scoop'], ['ticket', 'Ticket'], ['brackets', 'Brackets']]), { under: true, also: 'corner shape edge border radius rounded bevel' }),
+      ] },
+      { title: 'Colors', wide: true, rows: [
+        doing('Main colors', 'The rest follow these. Saved per look.', swatches(Object.entries(KEYS) as [Token, string][]), { under: true, also: `color color theme skin ${Object.values(KEYS).join(' ')}` }),
+        doing('Reset colors', '', () => button('Reset', () => { reset(); save() }, () => !Object.keys(changes()[current()] ?? {}).length), { also: 'reset color color' }),
+      ] },
+      ...groups.map((g): Card => { const l = Object.entries(PARTS).filter(([, p]) => p[2] === g).map(([t, p]): [Token, string] => [t as Token, p[0]]); return { title: g, wide: true, rows: [doing(`${g.replace(/^(Pane|Visual)s$/, '$1').replace('Lists and buttons', 'List and button')} colors`, '', swatches(l), { under: true, also: `color color ${l.map((x) => x[1]).join(' ')}` })] } }),
+    ],
+  }
+
+  // ---- things being tried out
+  const trying: Page = {
+    id: 'trying', name: 'Experiments', icon: 'flask', say: () => (store.prefs.frame !== 'off' || store.prefs.apart ? [store.prefs.frame !== 'off' && FRAMES[store.prefs.frame][0], store.prefs.apart && 'Now playing accent'].filter(Boolean).join(', ') : 'All off'), stage: () => framePictures(pref('frame')), cards: [
+      { title: 'Frames', wide: true, rows: [
+        doing('Frame style', () => FRAMES[store.prefs.frame][1], () => button('Turn off', () => setPrefs({ frame: 'off', apart: false }), () => store.prefs.frame === 'off' && !store.prefs.apart), { also: 'frame edge outline corner tab step gap broken album experiment' }),
+        row('Now playing accent', 'Gives Now playing its own frame.', pref('apart'), toggle, { also: 'corner frame playing different' }),
+      ] },
+    ],
+  }
+
+  // ---- the small window
+  const tiny: Page = {
+    id: 'small', name: 'Small window', icon: 'small', say: () => `${store.prefs.tiny === 'slim' ? 'Slim' : 'Mini'}${store.prefs.through ? ', clickthrough' : ''}`, stage: stage.floating, cards: [
+      { title: 'Window', rows: [
+        row('Style', () => (store.prefs.tiny === 'slim' ? 'Cover, song and progress.' : 'Full controls, with Up next or lyrics.'), pref('tiny'), (b) => choice(b, [['slim', 'Slim'], ['mini', 'Mini']]), { under: true, also: 'over a game compact overlay miniature' }),
+        doing('Shortcut', () => (keyOf('slim') ? `${sayKeys(keyOf('slim')).join(' ')} opens and closes it.` : 'None set.'), () => button('Change…', () => win.go('keys', ACTS.slim.name)), { also: 'always on top game overlay' }),
+      ] },
+      { title: 'Transparency', rows: [
+        row('Fade when idle', 'Solid again on hover.', pref('fade'), toggle, { also: 'opacity transparent transparency fade' }),
+        row('Delay', '', pref('fadeAfter'), (b) => slider(b, { min: 1, max: 30, step: 1, say: secs }), { under: true, when: () => store.prefs.fade, also: 'opacity delay seconds' }),
+        row('Opacity', '', pref('fadeTo'), (b) => slider(b, { min: 0.15, max: 0.95, step: 0.05, say: (v) => `${Math.round(v * 100)}%` }), { under: true, when: () => store.prefs.fade, also: 'opacity transparency' }),
+      ] },
+      { title: 'Game Mode', wide: true, rows: [
+        row('Clickthrough', 'Clicks pass through to the game. Alt+Tab to the window to use it. The game has to be windowed or borderless.', pref('through'), toggle, { also: 'click through clickthrough mouse lock focus game ignore' }),
+      ] },
+    ],
+  }
+
+  // ---- keys
+  const keyRow = (id: string): Row => ({ name: ACTS[id].name, also: `key shortcut hotkey ${ACTS[id].group}`, make() {
+    const e = el`<div class="kr"><button class="kb"></button><button class="kb any"></button></div>`, l = $$('button', e)
+    l.forEach((b, i) => {
+      let on = false
+      const stop = () => { on = false; b.classList.remove('hears'); read() }
+      b.onclick = () => { on = !on; b.classList.toggle('hears', on); if (on) b.textContent = 'Press keys…'; else read() }
+      b.onblur = () => { if (on) stop() }
+      b.onkeydown = (v) => {
+        if (!on) return
+        v.preventDefault(); v.stopPropagation()
+        if (alone(v)) return
+        const c = combo(v), plain = !v.ctrlKey && !v.altKey && !v.shiftKey && !v.metaKey
+        if (plain && v.code === 'Escape') return stop()
+        const none = plain && (v.code === 'Backspace' || v.code === 'Delete')
+        // On its own it would stop working everywhere else.
+        if (i && !none && !/F\d+$/.test(v.code) && !v.ctrlKey && !v.altKey && !v.metaKey) { b.textContent = 'Add Ctrl or Alt'; return }
+        const had = assign(id, none ? '' : c, i === 1)
+        if (had) tell(`Removed from “${had}”.`, false)
+        stop()
+      }
+    })
+    const read = () => l.forEach((b, i) => { if (b.classList.contains('hears')) return; const c = i ? store.options.keys[id] : keyOf(id), no = i === 1 && store.taken.includes(id); b.innerHTML = c ? html`${sayKeys(c).map((k) => html`<kbd>${k}</kbd>`)}`.html : '–'; b.classList.toggle('no', no); b.title = no ? 'In use by another program' : i ? 'Global' : 'In Nocturne'; b.ariaLabel = `${ACTS[id].name}, ${i ? 'global' : 'in Nocturne'}: ${c ? sayKeys(c).join(' ') : 'no key'}${no ? ', in use by another program' : ''}` })
+    return { e, read }
+  } })
+  const keys: Page = {
+    id: 'keys', name: 'Shortcuts', icon: 'keys', say: () => { const n = Object.keys(store.options.keys).filter((k) => !store.taken.includes(k)).length; return n ? `${n} global` : 'In-app only' }, stage: stage.keyboard,
+    // Worked out when asked, because the keys are only known once everything else is there.
+    get cards() { return [
+      { title: 'Edit', wide: true, rows: [doing('Click a shortcut to change it', 'Dashed ones are global and work in any program. Backspace clears.', () => button('Reset all', () => { setPrefs({ keys: {} }); void setOptions({ keys: {} }) }, () => same(store.prefs.keys, {}) && same(store.options.keys, {})), { also: 'reset shortcut hotkey' })] },
+      ...[...new Set(Object.values(ACTS).map((x) => x.group))].map((g): Card => ({ title: g, rows: Object.keys(ACTS).filter((id) => ACTS[id].group === g).map(keyRow) })),
+    ] },
+  }
+
+  // ---- windows
+  const o = () => store.options, hides = () => o().tray || o().close === 'hide' || o().min === 'hide'
+  const windows: Page = {
+    id: 'windows', name: 'Windows', icon: 'pc', say: () => (o().close === 'hide' ? 'Closes to tray' : 'Closes fully'), stage: stage.desktop, cards: [
+      { title: 'Window', rows: [
+        row('Close button', '', opt('close'), (b) => choice(b, [['go', 'Exit'], ['hide', 'Hide to tray']]), { under: true, also: 'close tray background exit' }),
+        row('Minimize button', '', opt('min'), (b) => choice(b, [['go', 'Taskbar'], ['hide', 'Tray']]), { under: true, also: 'minimize tray background' }),
+        row('Tray icon', 'Always there while the window is in the tray.', opt('tray'), toggle, { also: 'tray notification icon' }),
+      ] },
+      { title: 'Startup', rows: [
+        row('Start with Windows', '', opt('boot'), toggle, { also: 'startup boot login autostart' }),
+        row('Start minimized', () => (hides() ? '' : 'Needs the tray icon.'), opt('quiet'), toggle, { when: () => o().boot, also: 'startup minimized tray hidden' }),
+      ] },
+      { title: 'Integration', rows: [
+        row('Media controls', 'Media keys, headset buttons and the lock screen.', opt('media'), toggle, { also: 'smtc overlay headset play pause keyboard' }),
+        row('Taskbar progress', '', pref('taskbar'), toggle, { also: 'progress button' }),
+      ] },
+    ],
+  }
+
+  // ---- about
+  const about: Page = {
+    id: 'about', name: 'About', icon: 'about', say: () => `Version ${win.version}`, stage: stage.heard, cards: [
+      { title: 'Nocturne', rows: [
+        doing('Version', () => win.version, () => ({ e: el`<span></span>`, read() {} })),
+        doing('Library data', () => win.data, () => button('Open folder', () => backend.showData()), { also: 'data database location folder' }),
+      ] },
+      { title: 'Privacy', rows: [
+        doing('Your files', 'Only change when you save in the tag editor. Ratings, play counts and lyrics are stored separately.', () => ({ e: el`<span></span>`, read() {} }), { also: 'privacy tags write' }),
+        doing('Online access', 'Only for radio, podcasts and lyrics, and only when you use them or turn on their automatic options.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
+      ] },
+      { title: 'Formats', rows: [doing('Supported', 'FLAC, ALAC, WavPack, APE, WAV, AIFF, DSD, MP3, AAC, WMA, Opus and Ogg Vorbis. Radio in MP3, AAC, Opus, Vorbis and FLAC.', () => ({ e: el`<span></span>`, read() {} }), { also: 'format codec' })] },
+      { title: 'Reset', rows: [doing('Reset settings', 'Music, ratings, playlists, layouts and colors are kept.', () => button('Reset…', () => void sure('Reset all settings?', 'Music, ratings, playlists, layouts and colors are kept.', 'Reset').then((yes) => { if (yes) { setAudio(AUDIO); setPrefs({ ...PREFS, presets: store.prefs.presets }); void setOptions(OPTIONS) } })), { also: 'reset default' })] },
+    ],
+  }
+  return [library, playing, podcasts, sound, equal, lyrics, look, trying, tiny, keys, windows, about]
+}

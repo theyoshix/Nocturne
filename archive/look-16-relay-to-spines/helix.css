@@ -1,0 +1,1 @@
+.helix { .songs { border-left-color: var(--light); } &.small .go img { visibility: hidden; } &.small[data-cols=small] { --cols: 0 minmax(0, 1fr) 44px; } &.small .go { visibility: hidden; } }

@@ -1,0 +1,1 @@
+.voxel { .cap { left: 28px; top: 58px; pointer-events: none; text-shadow: 0 0 6px #04121b; b { font-size: 29px; font-weight: 500; display: block; line-height: 1.15; } span { color: var(--dim); } } &.small .cap { left: 14px; top: 48px; b { font-size: 19px; } span { display: none; } } }

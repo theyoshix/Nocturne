@@ -1,0 +1,107 @@
+// Tonight and Departures: what's coming, on a real clock.
+import { episodeMenu, pastMenu, pickMenu, queueMenu } from '../actions'
+import { backend } from '../backend'
+import { $, $$, clamp, el, html } from '../dom'
+import { cover, genreOf, lib, total } from '../library'
+import { onMenu, openMenu } from '../menu'
+import { parts, player } from '../player'
+import { pods } from '../podcasts'
+import { radio } from '../radio'
+import { moves } from '../store'
+import { left } from './podcasts'
+import { hour } from './radio'
+import type { View } from './view'
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const OTHER = 'Other'
+
+/** Tonight: a lane for each genre that's coming up. The whole strip slides as one piece, so it costs next to nothing. */
+export function tonight(box: HTMLElement): View {
+  box.append(el`<div class="nms" aria-label="Genres"></div>`, el`<div class="tk"><div class="sl"></div><i class="hd1"></i><b class="nw"></b><span class="ends"></span></div>`)
+  const names = $('.nms', box), track = $('.tk', box), slide = $('.sl', box), now = $('.nw', box), head = $('.hd1', box)
+  let shape: { h: number; pps: number; x: number } | null = null, key = '', began = 0, from0 = 0, lanes: string[] = []
+  const around = () => { const from = Math.max(0, player.i - 2); return { from, q: player.queue.slice(from, player.i + 22) } }
+  const sign = () => `${around().q.map((t) => t.id).join()}:${player.i}`
+
+  const lay = () => {
+    const { from, q } = around(), g = [...new Set(q.map(genreOf))]
+    lanes = (g.length > 6 ? [...g.slice(0, 5).sort(), OTHER] : g.sort())
+    while (lanes.length < 3) lanes.push('')
+    const lh = Math.floor((shape!.h - 24) / lanes.length), { pps } = shape!, lane = (t: (typeof q)[0]) => { const i = lanes.indexOf(genreOf(t)); return i < 0 ? lanes.length - 1 : i }, mid = (l: number) => (l + 0.5) * lh
+    box.style.setProperty('--at-lh', `${lh}px`); box.style.setProperty('--at-lanes', String(lanes.length))
+    names.replaceChildren(...lanes.map((n) => { const b = el`<button ${(!n || n === OTHER) && html`disabled`}>${n}</button>`; b.onclick = () => lib.set('genre', n); if (n && n !== OTHER) onMenu(b, () => pickMenu('genre', n, n, (t) => genreOf(t) === n)); return b }))
+    key = sign(); began = Date.now(); from0 = player.t
+    let at = -total(player.queue.slice(from, player.i))
+    const it = q.map((t, i) => { const o = { t, at, n: from + i, l: lane(t) }; at += t.duration; return o }), end = at * pps, STEP = 300
+    const paths = it.slice(1).map((b, i) => { const a = it[i], x = b.at * pps - 3, y0 = mid(a.l), y1 = mid(b.l); return html`<path class="${a.n === player.i && 'go'}" d="M${x} ${y0}C${x + 26} ${y0} ${x - 26} ${y1} ${x + 5} ${y1}"/>` })
+    const marks = []
+    for (let k = Math.ceil((began / 1000 - 600) / STEP) * STEP; (k - began / 1000 + from0) * pps < end; k += STEP) { const x = ((k - began / 1000 + from0) * pps).toFixed(1); marks.push(html`<i class="mk" style="left:${x}px"></i><span class="tm" style="left:${x}px">${clock(k * 1000)}</span>`) }
+    slide.innerHTML = html`${marks}<svg width="1" height="1">${paths}</svg>`.html
+    slide.append(...it.map((o) => {
+      const b = el`<button class="bk ${o.n === player.i ? 'live' : o.n < player.i && 'past'}" style="left:${(o.at * pps).toFixed(1)}px;top:${o.l * lh + 2}px;width:${Math.max(4, o.t.duration * pps - 4).toFixed(1)}px;height:${lh - 5}px" title="${o.t.title}, ${o.t.artist}" aria-label="Play ${o.t.title}"><img alt="" src="${cover(o.t.album)}"><b>${o.t.title}</b></button>`
+      b.onclick = () => player.jump(o.n)
+      onMenu(b, () => queueMenu(o.n))
+      return b
+    }))
+    $('.ends', track).textContent = player.repeat === 'off' ? `Ends ${clock(began + (total(player.queue.slice(player.i)) - player.t) * 1000)}` : 'Repeats'
+    pressed()
+  }
+  const pressed = () => { for (const b of $$('button', names)) b.ariaPressed = String(!!b.textContent && lib.pick.genre === b.textContent) }
+  const tick = () => {
+    if (!shape) return
+    const idle = player.live ? 'The radio’s on, and what’s next is up to the station. Your own songs wait where you left them.' : player.pod ? 'A podcast’s on. Your own songs wait where you left them.' : !player.track ? 'Play something, and what’s next shows up here.' : ''
+    if (idle) { if (key !== idle) { now.hidden = head.hidden = true; slide.replaceChildren(el`<p class="none">${idle}</p>`); $('.ends', track).textContent = ''; slide.style.transform = ''; key = idle } return }
+    if (now.hidden) now.hidden = head.hidden = false
+    // Laid out again when the queue changes, or when pausing has pushed the clock out of step.
+    if (sign() !== key || Math.abs((Date.now() - began) / 1000 - (player.t - from0)) > 20) lay()
+    slide.style.transform = `translateX(${(shape.x - player.t * shape.pps).toFixed(1)}px)`
+    const c = clock(Date.now())
+    if (now.textContent !== c) now.textContent = c
+  }
+  return { tick, track: tick, fresh: pressed, size() { const w = track.offsetWidth; shape = { h: box.offsetHeight, pps: w > 900 ? 1 : 0.8, x: Math.round(w * 0.16) }; box.style.setProperty('--at-x', `${shape.x}px`); key = ''; tick() } }
+}
+
+/** Departures: what's leaving next, and in how long. With the radio on it's arrivals: what's been on, and when. With a podcast on, it's what else there is to hear. The letters roll over when it changes. */
+const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+export function board(box: HTMLElement): View {
+  let was: string | null = null, n = 5, turn = 0
+  const flip = () => {
+    if (!moves()) return
+    const it = $$('.f', box).map((e) => [e, e.textContent ?? ''] as const), me = ++turn, s = performance.now()
+    const step = () => {
+      if (me !== turn) return
+      const k = (performance.now() - s) / 260
+      for (const [e, w] of it) e.textContent = k >= 1 ? w : [...w].map((ch, i) => (ch === ' ' || i / w.length < k * 1.2 - 0.2 ? ch : ABC[Math.floor(Math.random() * 36)])).join('')
+      if (k < 1) requestAnimationFrame(step)
+    }
+    step()
+  }
+  const tick = () => {
+    if (player.live) return arrivals()
+    if (player.pod) return shelf()
+    let until = (player.track?.duration ?? 0) - player.t
+    const l = player.queue.slice(player.i + 1, player.i + 1 + n).map((t, i) => { const s = until; until += t.duration; return { t, say: s < 60 ? (i ? '1 min' : 'Next') : s < 5940 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h` } }), key = `${player.i}:${l.map((x) => x.t.id).join()}`
+    if (key === was) { l.forEach(({ say }, i) => { const u = box.children[i]?.firstElementChild; if (u && u.textContent !== say) u.textContent = say }); return }
+    was = key
+    const first = player.i + 1
+    box.replaceChildren(...(l.length ? l.map(({ t, say }, i) => { const b = el`<button aria-label="Play ${t.title} now" title="${t.title}, ${t.artist}"><u>${say}</u><img alt="" src="${cover(t.album)}"><span><b class="f">${t.title}</b><small>${t.artist}</small></span></button>`; b.onclick = () => player.jump(first + i); onMenu(b, () => queueMenu(first + i)); return b }) : [el`<p class="none">Nothing after this one. Press + on a song to add it.</p>`]))
+    flip()
+  }
+  const arrivals = () => {
+    const l = radio.log.slice(0, n), key = `radio:${l.map((p) => p.at).join()}`
+    if (key === was) return
+    was = key
+    box.replaceChildren(...(l.length ? l.map((p) => { const { title, artist } = parts(p.name), b = el`<button class="past" title="${p.name}"><u>${hour(p.at)}</u><img alt="" src="${p.cover && backend.cover(p.cover, 128)}" ${!p.cover && html`hidden`}><span><b class="f">${title}</b><small>${artist || p.from}</small></span></button>`; b.onclick = () => openMenu(pastMenu(p), b); onMenu(b, () => pastMenu(p)); return b }) : [el`<p class="none">Songs show up here as the station names them. Not every station does.</p>`]))
+    flip()
+  }
+  const shelf = () => {
+    const l = pods.ahead.slice(0, n), key = `pods:${l.map((e) => `${e.id}${left(e)}${e.got}`).join()}`
+    if (key === was) return
+    was = key
+    const mins = (e: (typeof l)[0]) => { const m = Math.max(1, Math.round((e.secs - e.place) / 60)); return !e.secs ? '' : m < 100 ? `${m} min` : `${(m / 60).toFixed(1)} h` }
+    box.replaceChildren(...(l.length ? l.map((e) => { const s = pods.show(e.show)!, b = el`<button class="past" aria-label="Play ${e.title}" title="${e.title}"><u>${mins(e)}</u><img alt="" src="${s.cover && backend.cover(s.cover, 128)}" ${!s.cover && html`hidden`}><span><b class="f">${e.title}</b><small>${s.name}</small></span></button>`; b.onclick = () => pods.play(e); onMenu(b, () => episodeMenu(pods.wait.find((x) => x.id === e.id) ?? e)); return b }) : [el`<p class="none">Nothing else to hear for now.</p>`]))
+    flip()
+  }
+  pods.subs.add((what) => { if (what === 'shows' && player.pod && box.offsetWidth) tick() })
+  return { tick, track: tick, size() { n = clamp(Math.floor(box.offsetHeight / 50), 1, 14); was = null; turn++; tick() } }
+}

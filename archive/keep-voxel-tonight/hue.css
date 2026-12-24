@@ -1,0 +1,2 @@
+.glow > .wash { inset: 0; background: var(--deep); opacity: .55; mix-blend-mode: color; pointer-events: none; }
+.glow:has(> .wash) select { background-color: #0a1024; }

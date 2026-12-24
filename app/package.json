@@ -1,0 +1,25 @@
+{
+  "name": "nocturne",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "app": "tauri dev",
+    "app:build": "tauri build",
+    "dev": "vite",
+    "build": "npm run check && vite build",
+    "check": "tsc --noEmit && node scripts/check-colors.mjs"
+  },
+  "dependencies": {
+    "@fontsource/saira-semi-condensed": "^5.3.1",
+    "@fontsource/tektur": "^5.3.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,24 @@
+/* Shared by the seventh set: clear glass, thin bright edges, real depth. No blur filters, so it stays cheap to draw. */
+#view:has(> .d3) { --light: #8fe6ff; --mid: #43c6ee; --hot: #eafbff; --spark: #ff9a5c; --dim: #b3d2df; background: #03080d; color: var(--hot); font-size: 16px; line-height: 1.25; user-select: none; }
+.d3 { position: absolute; inset: 0; overflow: hidden; perspective: 1400px;
+  .room { position: absolute; inset: -4%; width: 108%; height: 108%; object-fit: cover; }
+  .world { position: absolute; transform-style: preserve-3d; pointer-events: none; } .world > * { position: absolute; pointer-events: auto; }
+  svg { fill: currentColor; } [hidden] { display: none !important; } :focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+  .glass { background: linear-gradient(135deg, #bff0ff24, #0b2e4266 22%, #06202fa6 60%, #8fe6ff1c); border: 1.5px solid #bfeeffb0; border-radius: 10px; box-shadow: inset 0 0 0 4px #8fe6ff0d, inset 0 0 34px -8px #7fdcff80, 0 0 26px -6px #43c6ee66; }
+  .tri { display: flex; width: fit-content; align-items: center; gap: 8px; button { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: #06202f99; box-shadow: inset 0 0 0 1.5px #8fe6ff80; } button:nth-child(2) { width: 54px; height: 54px; box-shadow: inset 0 0 0 2px var(--light); } svg { width: 18px; } button:nth-child(2) svg { width: 22px; } button:hover { background: var(--light); color: #03121a; } }
+  .wv { position: relative; canvas, input { position: absolute; inset: 0; width: 100%; height: 100%; } input { opacity: 0; cursor: pointer; margin: 0; } &:has(:focus-visible) { outline: 2px solid var(--hot); outline-offset: 3px; } }
+  .tools { display: flex; align-items: center; gap: 12px; input { flex: 0 1 200px; min-width: 0; background: #04182480; border: 0; border-bottom: 1.5px solid #8fe6ff99; padding: 7px 8px; color: var(--hot); &::placeholder { color: var(--dim); } } select { background: #082838; border: 1px solid #8fe6ff66; border-radius: 4px; padding: 6px; } span { margin-left: auto; color: var(--dim); white-space: nowrap; } }
+  .table { display: flex; flex-direction: column; min-height: 0; }
+  .heads, .row { display: grid; grid-template-columns: 34px var(--cols) 32px; gap: 12px; align-items: center; padding: 0 12px 0 8px; }
+  .heads { height: 34px; flex: none; border-bottom: 1px solid #8fe6ff66; margin-right: 8px; button { padding: 5px 0; text-align: left; color: var(--dim); white-space: nowrap; &:hover { color: var(--hot); } &[aria-pressed=true] { color: var(--light); font-weight: 600; } } }
+  .body { flex: 1; min-height: 0; overflow: hidden auto; } .long { position: relative; } .long > .row { position: absolute; left: 0; right: 0; }
+  .row { cursor: pointer; border-bottom: 1px solid #8fe6ff1f; img { width: 32px; height: 32px; border-radius: 3px; } span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfe6ef; } .c-title { color: var(--hot); font-weight: 600; } &:hover { background: #8fe6ff24; } &.on { background: linear-gradient(90deg, #d9f7ff, #a9e6fa); span { color: #062230; } .plus { color: #062230; } } }
+  .c-year, .c-bpm, .c-plays, .c-length { text-align: right !important; font-variant-numeric: tabular-nums; }
+  .plus { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: var(--light); opacity: 0; svg { width: 14px; } &:hover { background: #43c6ee55; } } .row:hover .plus, .row.at .plus, .row.did .plus { opacity: 1; } .row.did .plus { background: var(--light); color: #03121a; }
+  .body:focus-visible { outline: 0; .row.at { outline: 2px solid var(--hot); outline-offset: -2px; } } .none { position: absolute; padding: 26px 14px; color: var(--dim); white-space: nowrap; }
+  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: #8fe6ff66; border-radius: 4px; } ::-webkit-scrollbar-track { background: none; }
+}
+.slab { .world { width: var(--W); height: var(--H); }
+  .face { inset: 0; border: 1.8px solid #e4f8ff; border-radius: 6px; box-shadow: inset 0 0 40px -10px #8fe6ff99, 0 0 40px -8px #43c6ee80; pointer-events: none; > * { pointer-events: auto; } } }
+.strip { display: flex; align-items: center; gap: 16px; padding: 10px 18px 10px 12px; > img { width: 64px; height: 64px; border-radius: 5px; } .txt { width: 200px; flex: none; b, span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } b { font: 600 21px/1.2 'Saira Semi Condensed'; } span { color: var(--dim); } } .wv { flex: 1; min-width: 40px; height: 50px; } p { white-space: nowrap; color: var(--dim); }
+  .sm & { flex-wrap: wrap; gap: 6px 10px; padding: 8px 10px; > img { width: 46px; height: 46px; } .txt { flex: 1; width: auto; min-width: 0; } .wv { flex: 1 0 60%; height: 30px; } .tri button { width: 38px; height: 38px; } } }

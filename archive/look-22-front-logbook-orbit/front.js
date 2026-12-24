@@ -1,0 +1,31 @@
+// Front page: a home screen made from how you listen, laid out like a newspaper. One big story, smaller ones around it, and
+// columns of songs. Point at anything and everything else by the same artist lights up. The full song table is one press away.
+import { albums, el, genres, icon, keys, library, long, nextUp, player, playing, shuffled, songTable, time, tools, total } from './depth.js'
+import { stage } from './lum.js'
+import './front.css'
+
+export default async function (root) {
+  const lib = await library(), mid = stage(root, 'den'); let issue = 1
+  mid.append(el(`<header class="mast"><h1>${new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</h1><button class="again">New edition</button><div class="mode4" role="group" aria-label="View"><button data-v="front" aria-pressed="true">Front page</button><button data-v="all" aria-pressed="false">All songs</button></div></header>`), el('<div class="paper" tabindex="0"></div>'), el('<div class="all4" hidden></div>'))
+  const $ = (q) => mid.querySelector(q), paper = $('.paper'), all = $('.all4'), table = songTable(lib, { h: 38, pick: (w) => (w > 1050 ? ['title', 'artist', 'album', 'genre', 'year', 'bpm', 'plays', 'length'] : w > 700 ? ['title', 'artist', 'album', 'year', 'bpm', 'length'] : w > 480 ? ['title', 'artist', 'album', 'length'] : ['title', 'artist', 'length']) }), bar = tools(lib); all.append(bar, table)
+  const by = (f, n, skip = new Set()) => albums.filter((a) => !skip.has(a)).sort((a, b) => f(b) - f(a)).slice(0, n), some = (list, n, k) => shuffled(list, issue * 31 + k).slice(0, n), ago = (d) => (d > 730 ? `${Math.floor(d / 365)} years` : `${d} days`)
+  const song = (t, note, n) => `<div class="song4" data-t="${t.id}" data-w="${t.artist}">${n ? `<i>${n}</i>` : `<img alt="" src="${t.album.coverUrl}">`}<span><b>${t.title}</b><small>${t.artist}</small></span><em>${note}</em><button class="plus" title="Play next" aria-label="Play ${t.title} next">${icon.add}</button></div>`
+  const pic = (a) => `<button class="pic4" data-a="${a.id}" aria-label="Play ${a.title}"><img alt="" src="${a.coverUrl}"></button>`, story = (a, note, cls = '') => `<article class="story ${cls}" data-w="${a.artist}">${pic(a)}<div><h3>${a.title}</h3><p>${a.artist}</p>${note ? `<small>${note}</small>` : ''}</div></article>`
+
+  const print = () => {
+    const used = new Set(), take = (l) => (l.forEach((a) => used.add(a)), l), lead = take(some(by((a) => a.plays, 8), 1, 1))[0], lost = take(some(by((a) => a.daysAgo + (a.plays > 12 ? 60 : 0), 14, used), 5, 2)), fresh = take(some(by((a) => a.year, 14, used), 4, 3)), top = [...lib.all].sort((a, b) => b.plays - a.plays), best = some(top.slice(0, 26), 10, 4).sort((a, b) => b.plays - a.plays), t0 = player.track, near = lib.all.filter((t) => t.artist !== t0.artist && Math.abs(t.bpm - t0.bpm) < 4 && t.album.genre === t0.album.genre), late = lib.all.filter((t) => t.duration > 310)
+    paper.innerHTML = `<div class="sheet">
+      <section class="lead" data-w="${lead.artist}">${pic(lead)}<div class="over"><small>You've played this ${lead.plays} times</small><h2>${lead.title}</h2><p>${lead.artist}, ${lead.year}</p></div><div class="tracks4">${lead.tracks.slice(0, 12).map((t) => `<div class="song4 slim" data-t="${t.id}" data-w="${t.artist}"><i>${t.no}</i><span><b>${t.title}</b></span><em>${time(t.duration)}</em><button class="plus" title="Play next" aria-label="Play ${t.title} next">${icon.add}</button></div>`).join('')}</div></section>
+      <section class="lost"><h2>Not heard for a while</h2>${lost.map((a) => story(a, `${ago(a.daysAgo)} ago`)).join('')}</section>
+      <section class="near4"><h2>Goes with ${t0.title}</h2>${some(near, 6, 5).map((t) => song(t, `${t.bpm} bpm`)).join('')}</section>
+      <section class="best"><h2>You keep playing</h2>${best.slice(0, 6).map((t, i) => song(t, `${t.plays}×`, i + 1)).join('')}</section>
+      <section class="fresh"><h2>Newest records</h2><div>${fresh.map((a) => story(a, a.year, 'tall')).join('')}</div></section>
+      <section class="late"><h2>Long ones</h2>${some(late, 5, 6).map((t) => song(t, time(t.duration))).join('')}</section>
+      <section class="kinds"><h2>By genre</h2>${genres.map((g) => { const l = by((a) => a.plays, 60).filter((a) => a.genre === g), n = l.flatMap((a) => a.tracks); return `<button data-g="${g}"><b>${g}</b><span>${n.length} songs, ${long(total(n))}</span><div>${l.slice(0, 5).map((a) => `<img alt="" src="${a.coverUrl}">`).join('')}</div></button>` }).join('')}</section></div>`; mark()
+  }
+  const find = new Map(lib.all.map((t) => [t.id, t])), mark = () => { for (const s of paper.querySelectorAll('.song4')) s.classList.toggle('on', s.dataset.t === player.track.id) }
+  const show = (v) => { for (const b of mid.querySelectorAll('[data-v]')) b.ariaPressed = b.dataset.v === v; paper.hidden = v !== 'front'; all.hidden = v === 'front'; $('.again').hidden = v !== 'front' }
+  paper.onclick = (e) => { const g = e.target.closest('[data-g]'), a = e.target.closest('[data-a]'), s = e.target.closest('.song4'); if (g) { show('all'); const sel = bar.querySelector('select'); sel.value = g.dataset.g; sel.onchange() } else if (a) player.play(albums.find((x) => x.id === a.dataset.a).tracks, 0); else if (s) { const t = find.get(s.dataset.t); if (e.target.closest('.plus')) { nextUp(t); s.classList.add('did'); setTimeout(() => s.classList.remove('did'), 700) } else { const l = [...s.parentNode.querySelectorAll('.song4')].map((x) => find.get(x.dataset.t)); player.play(l, l.indexOf(t)) } } }
+  let who = ''; paper.onpointerover = (e) => { const w = e.target.closest('[data-w]')?.dataset.w ?? ''; if (w === who) return; who = w; let n = 0; for (const x of paper.querySelectorAll('[data-w]')) n += x.classList.toggle('same', !!w && x.dataset.w === w && !x.classList.contains('lead')) }; paper.onpointerleave = () => { who = ''; for (const x of paper.querySelectorAll('.same')) x.classList.remove('same') }
+  $('.again').onclick = () => { issue++; print(); paper.scrollTop = 0 }; for (const b of mid.querySelectorAll('[data-v]')) b.onclick = () => show(b.dataset.v); print(); playing(root, mark); keys(root, (e) => e.key === 'n' && !paper.hidden && ($('.again').click(), true))
+}

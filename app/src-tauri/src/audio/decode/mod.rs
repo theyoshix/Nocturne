@@ -1,0 +1,63 @@
+//! Reading a song from disk as 32-bit float samples. Float holds every 16 and 24-bit value exactly, so nothing is lost on the way through.
+//!
+//! Each kind of file has a reader behind the same small interface, so the rest of the player never needs to know which one it's got.
+mod ape;
+mod common;
+mod dsd;
+mod wavpack;
+mod wma;
+pub use {common::codecs, wma::media};
+use std::{panic::{AssertUnwindSafe, catch_unwind}, path::{Path, PathBuf}};
+
+/// Every format this player can decode. The scanner only picks up files that end in one of these.
+pub const EXTENSIONS: &[&str] = &["flac", "wav", "aiff", "aif", "aifc", "m4a", "m4b", "mp4", "aac", "mp3", "ogg", "oga", "opus", "mka", "wv", "ape", "wma", "dsf", "dff"];
+
+#[derive(Clone, Copy)]
+struct Info { rate: u32, ch: usize, bits: Option<u32> }
+
+trait Decode {
+    fn info(&self) -> Info;
+    /// The next run of samples, channels side by side. None at the end.
+    fn next(&mut self) -> Result<Option<Vec<f32>>, String>;
+    /// The next sample out is the one at this moment. Past the end, there just isn't one.
+    fn seek(&mut self, seconds: f64) -> Result<(), String>;
+}
+
+pub struct Source { d: Box<dyn Decode>, pub rate: u32, pub ch: usize, pub bits: Option<u32> }
+
+impl Source {
+    pub fn open(path: &Path) -> Result<Source, String> { careful(|| Source::find(path)) }
+    fn find(path: &Path) -> Result<Source, String> {
+        let kind = path.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
+        let d: Box<dyn Decode> = match kind.as_str() {
+            "wv" => Box::new(wavpack::WavPack::open(path)?),
+            "ape" => Box::new(ape::Ape::open(path)?),
+            "wma" => Box::new(wma::Wma::open(path)?),
+            "dsf" | "dff" => Box::new(dsd::File::open(path)?),
+            _ => Box::new(common::Common::open(path)?),
+        };
+        let Info { rate, ch, bits } = d.info();
+        if rate == 0 || ch == 0 { return Err("there's no sound in it".into()) }
+        Ok(Source { d, rate, ch, bits })
+    }
+    pub fn next(&mut self) -> Result<Option<Vec<f32>>, String> { careful(|| self.d.next()) }
+    pub fn seek(&mut self, seconds: f64) -> Result<(), String> { careful(|| self.d.seek(seconds)) }
+}
+
+/// The full path, in the form that lets Windows go past 260 characters when there are nearly that many.
+fn far(path: &Path) -> PathBuf {
+    match path.to_str() { Some(p) if p.encode_utf16().count() > 240 && !p.starts_with(r"\\") => format!(r"\\?\{}", p.replace('/', r"\")).into(), _ => path.into() }
+}
+
+/// A decoder that trips over a damaged file should cost that one song, not the player.
+pub fn careful<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> { catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| Err("it's damaged".into())) }
+
+/// Little-endian whole numbers, the way APE and Windows hand them over. 8-bit ones have their middle at 128.
+fn floats(b: &[u8], bits: u32) -> Vec<f32> {
+    match bits {
+        8 => b.iter().map(|&v| (v as f32 - 128.0) / 128.0).collect(),
+        16 => b.as_chunks::<2>().0.iter().map(|&v| i16::from_le_bytes(v) as f32 / 32768.0).collect(),
+        24 => b.as_chunks::<3>().0.iter().map(|&[x, y, z]| (i32::from_le_bytes([0, x, y, z]) >> 8) as f32 / 8388608.0).collect(),
+        _ => b.as_chunks::<4>().0.iter().map(|&v| (i32::from_le_bytes(v) as f64 / 2147483648.0) as f32).collect(),
+    }
+}

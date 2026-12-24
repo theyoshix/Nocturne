@@ -1,0 +1,31 @@
+import { booklet } from './booklet'
+import { browse, cascade, tempo, wall } from './browse'
+import { eqPane } from './equalizer'
+import { lists } from './lists'
+import { lyrics, play } from './playing'
+import { podsPane } from './podcasts'
+import { radioPane } from './radio'
+import { ridge, songs } from './songs'
+import { board, tonight } from './tonight'
+import type { View } from './view'
+
+/** Everything a pane can hold: its name, the least room it needs, and how to make one. */
+export const PANES = {
+  songs: { name: 'Songs', least: [300, 170], make: (b) => songs(b) },
+  ridge: { name: 'Ridge', least: [320, 170], make: ridge },
+  booklet: { name: 'Booklet', least: [330, 220], make: booklet },
+  lists: { name: 'Playlists', least: [230, 170], make: lists },
+  browse: { name: 'Browser', least: [340, 160], make: browse },
+  cascade: { name: 'Cascade', least: [340, 160], make: cascade },
+  wall: { name: 'Wall', least: [320, 150], make: wall },
+  tempo: { name: 'Tempo', least: [200, 120], make: tempo },
+  tonight: { name: 'Tonight', least: [380, 200], make: tonight },
+  board: { name: 'Departures', least: [200, 120], make: board },
+  radio: { name: 'Radio', least: [340, 240], make: radioPane },
+  pods: { name: 'Podcasts', least: [340, 240], make: podsPane },
+  eq: { name: 'Equalizer', least: [380, 260], make: eqPane },
+  play: { name: 'Now playing', least: [300, 140], make: play },
+  lyrics: { name: 'Lyrics', least: [170, 110], make: lyrics },
+} satisfies Record<string, { name: string; least: [number, number]; make(box: HTMLElement): View }>
+export type Kind = keyof typeof PANES
+export const KINDS = Object.keys(PANES) as Kind[]

@@ -1,0 +1,4 @@
+.glow > .hit { left: var(--hx); top: var(--hy); width: var(--hw); height: var(--hh); }
+.glow > .tip { translate: -50% -100%; pointer-events: none; z-index: 5; background: var(--light); color: #04121b; font-weight: 600; padding: 3px 10px; border-radius: 4px; white-space: nowrap; box-shadow: 0 0 16px var(--mid); }
+/* A chip that's on stays readable while the pointer is still over it. */
+:is(.relay, .helix, .pulse, .river, .chord, .canopy, .radar, .voxel, .spines) .secs.top button[aria-pressed=true]:hover { background: #d9f7ff; color: #04121b; }

@@ -1,0 +1,95 @@
+// Every setting there is, in one place: how it sounds (the engine's), how it behaves in Windows (the Rust side's), and the rest, which only
+// this window needs. Anything that changes one goes through here, so whatever depends on it hears about it.
+import { backend, type Audio, type Band, type Options } from './backend'
+import { tell } from './dom'
+import { ten } from './eq'
+import type { Frame } from './experiments/frames'
+import type { Backdrop, Corners } from './theme'
+
+export interface Preset { name: string; bands: Band[]; pre: number }
+export interface Prefs {
+  /** What clicking a song does, and how many clicks that takes. */
+  click: 'play' | 'only' | 'next' | 'end'; taps: 1 | 2
+  /** What to do with the last song when Nocturne opens. */
+  start: 'pause' | 'play' | 'empty'
+  shuffle: 'songs' | 'albums'; favor: 'none' | 'rated' | 'fresh'; spread: boolean
+  /** What to add when the queue runs out. */
+  dj: 'off' | 'like' | 'loved' | 'any'
+  curve: 'ear' | 'line'; step: number; skip: number
+  /** Words that don't count when sorting names. */
+  ignore: string
+  /** Presets of your own. */
+  presets: Preset[]
+  /** The equalizer: how far up and down it shows, whether bands stay at their pitch, whether what's playing is drawn behind it, the setting it's
+   *  being compared with, and whether each device has one of its own. */
+  eqSpan: 6 | 12 | 24; eqLock: boolean; eqLive: boolean; eqOther: { bands: Band[]; pre: number } | null; eqSlot: 'A' | 'B'
+  eqEach: boolean; eqBy: Record<string, { on: boolean; bands: Band[]; pre: number }>
+  /** Seconds the sound takes to reach you, for Bluetooth. Lyrics wait that long. */
+  late: number
+  lyricSize: number; lyricAlign: 'left' | 'middle'; lyricWords: boolean
+  /** Podcasts: how fast, how far the skip buttons go, what comes after an episode, whether a heard one's file goes, and looking for new ones by itself. */
+  podSpeed: number; podBack: number; podAhead: number; podAfter: 'stop' | 'next' | 'songs'; podTidy: boolean; podLook: boolean
+  /** What's behind the panes, and the pictures of your own: all of them, the one that's chosen, and how it's shown. */
+  scene: 'look' | Backdrop; walls: string[]; wall: string; wallBlur: number; wallDim: number; wallFit: 'fill' | 'fit'; wallAt: 'center' | 'top' | 'bottom' | 'left' | 'right'
+  zoom: number; rays: boolean; glide: 'windows' | 'on' | 'off'
+  /** Corners other than the look's own. */
+  corners: 'look' | Corners
+  /** An experiment: see experiments/frames.ts. */
+  frame: Frame; apart: boolean
+  /** The small window: which one, whether it goes see-through when left alone, after how long and how far, and whether the mouse goes through it. */
+  tiny: 'slim' | 'mini'; fade: boolean; fadeAfter: number; fadeTo: number; through: boolean
+  /** How far along the song is, on the taskbar button. */
+  taskbar: boolean
+  /** What each key does while Nocturne is in front. Empty means no key. */
+  keys: Record<string, string>
+}
+export const PREFS: Prefs = {
+  click: 'play', taps: 1, start: 'pause', shuffle: 'songs', favor: 'none', spread: true, dj: 'off', curve: 'ear', step: 5, skip: 10, ignore: 'the, a, an', presets: [],
+  eqSpan: 12, eqLock: false, eqLive: true, eqOther: null, eqSlot: 'A', eqEach: false, eqBy: {}, scene: 'look', walls: [], wall: '', wallBlur: 0, wallDim: 30, wallFit: 'fill', wallAt: 'center',
+  podSpeed: 1, podBack: 15, podAhead: 30, podAfter: 'stop', podTidy: false, podLook: false,
+  late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, zoom: 1, rays: true, glide: 'on', corners: 'look', frame: 'off', apart: false, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, taskbar: true, keys: {},
+}
+export const AUDIO: Audio = {
+  device: null, mode: 'shared', timing: 'event', buffer_ms: 100, rate: null, level: 'off', preamp: 0, no_clip: true, unknown: -6, between: 'straight', cross: 5, gap: 2, cross_skip: false, cross_album: false, trim: false, fade_ms: 150,
+  eq_on: false, bands: [], eq_pre: 0, eq_room: true, balance: 0, mono: false, feed: 0, radio: 2,
+}
+export const OPTIONS: Options = { count_part: 0.5, count_secs: 240, look: true, watch: true, short: 0, copies: true, tray: false, close: 'go', min: 'go', boot: false, quiet: false, media: true, tell: false, keys: {} }
+
+export const store = { audio: AUDIO, options: OPTIONS, prefs: PREFS, /** Shortcuts that another program already has. */ taken: [] as string[] }
+export type Kind = 'audio' | 'options' | 'prefs'
+/** Called with what changed: a kind of setting, and which one. */
+export const changed = new Set<(kind: Kind, k: string) => void>()
+const say = (kind: Kind, v: object) => { for (const k of Object.keys(v)) for (const f of changed) f(kind, k) }
+
+/** Changes how it sounds. `keep` is false while something's still being dragged. */
+export function setAudio(v: Partial<Audio>, keep = true) {
+  // Another device, with an equalizer setting of its own.
+  if (store.prefs.eqEach && v.device !== undefined && v.device !== store.audio.device) {
+    const a = store.audio, own = store.prefs.eqBy[v.device ?? '']
+    setPrefs({ eqBy: { ...store.prefs.eqBy, [a.device ?? '']: { on: a.eq_on, bands: a.bands, pre: a.eq_pre } } })
+    if (own) v = { ...v, eq_on: own.on, bands: own.bands, eq_pre: own.pre }
+  }
+  store.audio = { ...store.audio, ...v }; backend.audio(store.audio, keep); say('audio', v)
+}
+export function setPrefs(v: Partial<Prefs>, keep = true) { store.prefs = { ...store.prefs, ...v }; if (keep) backend.save('prefs', JSON.stringify(store.prefs)); say('prefs', v) }
+export async function setOptions(v: Partial<Options>, keep = true) {
+  const was = store.options
+  store.options = { ...was, ...v }
+  say('options', v)
+  if (!keep) return
+  try { store.taken = await backend.options(store.options); say('options', { keys: 0 }) } catch (e) { store.options = was; say('options', v); tell(`Couldn’t change that: ${e}.`) }
+}
+export function load(audio: Audio, options: Options, prefs: Partial<Prefs> & { favour?: Prefs['favor']; move?: string; backdrop?: boolean }) {
+  // Two settings had other names once.
+  if (prefs.favour && !prefs.favor) prefs.favor = prefs.favour
+  if (prefs.move === 'off' && !prefs.glide) prefs.glide = 'off'
+  if (prefs.backdrop === false && !prefs.scene) prefs.scene = 'plain'
+  // Presets had ten bands once.
+  if (prefs.presets) prefs.presets = prefs.presets.map((p) => { const eq = (p as { eq?: number[] }).eq; return p.bands ? p : { name: p.name, ...ten(eq ?? [], p.pre) } })
+  store.audio = { ...AUDIO, ...audio }; store.options = { ...OPTIONS, ...options }
+  store.prefs = { ...PREFS, ...Object.fromEntries(Object.entries(prefs).filter(([k]) => k in PREFS)) }
+}
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+/** Whether things should glide and fade, or just be there. */
+export const moves = () => (store.prefs.glide === 'windows' ? !calm.matches : store.prefs.glide === 'on')

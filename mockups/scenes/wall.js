@@ -1,0 +1,31 @@
+// Wall. A room-sized display: overhead, every album stacked by the year it came out; ahead, the songs, with the genres and tempos as
+// instruments beside them; and a desk of light for the player. Every graph is also a filter.
+import './wall.css'
+import { albums, el, fitted, genres } from '../shared.js'
+import { clamp, cover, deck, keys, LIGHT, name, room, songs, soon, SPARK, wave, WHITE } from './lumen.js'
+
+export default async function wall(root) {
+  const years = [], TAU = Math.PI * 2; let A, G, share = [], grow = 0, spin = 0, tempo = []
+  const graph = (api) => { const y = api.facets.filter((f) => f.kind === 'bpm'), pool = api.items; tempo = y.map((f) => pool.filter(f.test).length) }
+  A = await deck(root, `<section class="sky pan" aria-label="Albums by year"><div class="cols"></div></section><section class="gen pan" aria-label="Genres and lists"><canvas></canvas><div class="mid"><b></b><span></span></div><div class="secs"></div></section>${songs}<section class="bpm pan" aria-label="Tempo"><canvas></canvas><div class="bins"></div></section><section class="orb pan" aria-hidden="true"><canvas></canvas></section><section class="ply pan" aria-label="Now playing">${cover}${name}${keys}<p class="fmt"></p>${soon}${wave}</section>`, {
+    scene: (cv) => room(cv, { seed: 47, floor: 0.86, warm: 0.34, glow: [0.5, 0.45] }),
+    facets(all) { for (let y = Math.min(...albums.map((a) => a.year)); y <= Math.max(...albums.map((a) => a.year)); y++) years.push(y); return [...years.map((y) => ({ name: String(y), kind: 'year', test: (t) => t.album.year === y })), ...Array.from({ length: 9 }, (_, i) => 60 + i * 10).map((b) => ({ name: `${b} bpm`, kind: 'bpm', at: b, test: (t) => Math.min(140, Math.floor(t.bpm / 10) * 10) === b }))] },
+    layout(api) {
+      const cols = api.$('.cols'), f = (k) => api.facets.filter((x) => x.kind === k)
+      if (!cols.children.length) {
+        cols.append(...f('year').map((y) => { const c = el('<div class="yr"><div></div></div>'); y.b = el(`<button aria-pressed="false" aria-label="${y.name}, ${y.n} songs">’${y.name.slice(2)}</button>`); y.b.onclick = () => api.toggle(y); y.b.disabled = !y.n; c.append(y.b); c.firstChild.append(...albums.filter((a) => a.year === +y.name).map((a) => { a.tile = el(`<button class="tile" title="${a.title}, ${a.artist}" aria-label="Show only ${a.title}, ${a.artist}"><img alt="" src="${a.coverUrl}"></button>`); a.tile.onclick = () => api.narrow(a.title, (t) => t.album === a); return a.tile })); return c }))
+        api.$('.bins').append(...f('bpm').map((b) => { b.b = el(`<button aria-pressed="false" aria-label="${b.name}, ${b.n} songs"><span>${b.at}</span></button>`); b.b.onclick = () => api.toggle(b); return b.b }))
+      }
+      const wide = api.W >= 1120, most = Math.ceil(Math.max(...years.map((y) => albums.filter((a) => a.year === y).length)) / (wide ? 2 : 1)), w = (api.W - (api.small ? 16 : 32) - 24) / years.length, size = wide ? Math.min((w - 6) / 2, (api.H * 0.24) / most) : Math.min(w - 3, api.small ? 13 : (api.H * 0.235) / most); root.style.setProperty('--tile', `${size.toFixed(1)}px`); root.style.setProperty('--sky', `${Math.round(size * most + most * 2 + 40)}px`)
+    },
+    built(api) { const on = new Set(api.items.map((t) => t.album)), n = api.items.length || 1; for (const a of albums) a.tile?.classList.toggle('out', !on.has(a)); share = genres.map((g) => api.items.filter((t) => t.album.genre === g).length / n); grow = 0; graph(api); api.$('.mid b').textContent = api.items.length; api.$('.mid span').textContent = api.items.length === 1 ? 'song' : 'songs' },
+    track(t) { for (const a of albums) a.tile?.classList.toggle('now', a === t.album) },
+    draw({ now, lv, lite, f }) {
+      grow = lite ? 1 : grow + (1 - grow) * 0.09; if (!lite) spin = now * 0.12
+      const gc = root.querySelector('.gen canvas'), bc = root.querySelector('.bpm canvas'), oc = root.querySelector('.orb canvas')
+      if (gc.clientWidth) { const [c, w, h] = fitted(gc), r = Math.min(w, h) / 2 - 5; c.translate(w / 2, h / 2); let a = -Math.PI / 2; share.forEach((s, i) => { const b = a + s * TAU * grow; if (s) { c.beginPath(); c.arc(0, 0, r * 0.82, a + 0.02, Math.max(a + 0.021, b - 0.02)); c.lineWidth = r * (0.2 + (i % 3) * 0.07); c.strokeStyle = [WHITE, LIGHT, '#4fb4ff', '#58d8e8', '#a9d8ff', '#2f8fe0', '#7ff0f0'][i]; c.globalAlpha = 0.9; c.stroke() } a = b }); c.globalAlpha = 0.7; c.strokeStyle = LIGHT; c.lineWidth = 1.2; c.beginPath(); c.arc(0, 0, r * 0.56, 0, 7); for (let i = 0; i < 48; i++) { const q = (i / 48) * TAU + spin; c.moveTo(Math.cos(q) * r * 0.61, Math.sin(q) * r * 0.61); c.lineTo(Math.cos(q) * r * 0.65, Math.sin(q) * r * 0.65) } c.stroke() }
+      if (bc.clientWidth) { const [c, w, h] = fitted(bc), top = Math.max(1, ...tempo), X = (i) => ((i + 0.5) / tempo.length) * w, Y = (v) => h - 24 - (v / top) * (h - 44) * grow; c.strokeStyle = LIGHT; c.lineWidth = 1; c.globalAlpha = 0.2; c.beginPath(); for (let x = 0; x <= w; x += w / 18) { c.moveTo(x, 0); c.lineTo(x, h - 20) } for (let y = 4; y < h - 20; y += 16) { c.moveTo(0, y); c.lineTo(w, y) } c.stroke(); c.beginPath(); tempo.forEach((v, i) => c[i ? 'lineTo' : 'moveTo'](X(i), Y(v))); c.globalAlpha = 0.3; c.lineWidth = 7; c.stroke(); c.globalAlpha = 1; c.lineWidth = 2.2; c.strokeStyle = WHITE; c.stroke(); c.lineTo(X(tempo.length - 1), h - 22); c.lineTo(X(0), h - 22); c.fillStyle = '#4fcdf738'; c.fill(); c.fillStyle = WHITE; tempo.forEach((v, i) => { c.beginPath(); c.arc(X(i), Y(v), 3.4, 0, 7); c.fill() }) }
+      if (oc.clientWidth > 40) { const [c, w, h] = fitted(oc), r = Math.min(w, h) / 2 - 4; c.translate(w / 2, h / 2); c.strokeStyle = LIGHT; c.lineWidth = 1.2; c.globalAlpha = 0.6; c.beginPath(); c.arc(0, 0, r, 0, 7); c.moveTo(r * 0.42, 0); c.arc(0, 0, r * 0.42, 0, 7); c.stroke(); c.globalAlpha = 1; c.lineWidth = 2.4; c.strokeStyle = WHITE; c.beginPath(); for (let i = 0; i < 72; i++) { const a = (i / 72) * TAU + spin * 0.4, v = 0.48 + lv[i % 36] * 0.48; c.moveTo(Math.cos(a) * r * 0.48, Math.sin(a) * r * 0.48); c.lineTo(Math.cos(a) * r * v, Math.sin(a) * r * v) } c.stroke(); c.strokeStyle = SPARK; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, r * 0.36, -Math.PI / 2, -Math.PI / 2 + Math.max(0.01, f) * TAU); c.stroke() }
+    },
+  })
+}

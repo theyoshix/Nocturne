@@ -1,0 +1,6 @@
+/* The white, the black and the rainbow in here are the colors being picked from, so they're the same in every look. */
+.pick { width: 236px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow: visible; background: var(--menu); border: var(--shape-edge-width) solid var(--edge); border-radius: var(--shape-small);
+  .sv, .hue { position: relative; cursor: crosshair; touch-action: none; border-radius: 4px; } i { position: absolute; width: 16px; height: 16px; margin: -8px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 0 0 1.5px #000; pointer-events: none; }
+  .sv { height: 150px; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, var(--at-pure)); i { left: var(--at-s); top: var(--at-v); background: var(--at-now); } }
+  .hue { height: 16px; background: linear-gradient(to right in hsl longer hue, #f00, #f00); i { left: var(--at-h); top: 50%; background: var(--at-pure); } }
+  label { display: flex; gap: 10px; } span { flex: none; width: 46px; height: 34px; border-radius: 4px; background: var(--at-now); box-shadow: 0 0 0 1.5px var(--line); } input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; background: var(--sunk); box-shadow: inset 0 0 0 1.5px var(--button-edge); border-radius: 5px; } }

@@ -1,0 +1,56 @@
+[package]
+name = "nocturne"
+version = "0.1.0"
+description = "A music player"
+edition = "2024"
+
+[lib]
+name = "nocturne_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+cc = "1"
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif", "ico"] }
+lofty = "0.26.0"
+rusqlite = { version = "0.44.0", features = ["backup", "bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ape-decoder = "0.3.2"
+dsd-dst = "0.1.0"
+dsd-file = "0.1.0"
+dsd-pcm = "0.1.0"
+symphonia-opus = "0.1.3"
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "alac", "isomp4", "flac", "mp1", "mp2", "mp3", "ogg", "vorbis", "wav", "aiff", "pcm", "adpcm", "mkv"] }
+native-tls = "0.2"
+notify = "8"
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+url = "2"
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "gzip"] }
+walkdir = "3.1.1"
+quick-xml = "0.42"
+rubato = "5"
+audioadapter-buffers = "*"
+wasapi = "0.28.0"
+windows = { version = "0.62", features = ["Foundation", "Media", "Storage_Streams", "Win32_System_WinRT", "Win32_System_Threading", "Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
+windows-registry = "0.6"
+yaml-rust2 = { version = "0.13.2", default-features = false }
+
+# Decoding audio files is slow without optimization, even while developing.
+[profile.dev.package."*"]
+opt-level = 2
+
+# Its sums are meant to wrap around, as they do in the format itself.
+[profile.dev.package.ape-decoder]
+opt-level = 2
+overflow-checks = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

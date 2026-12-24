@@ -1,0 +1,139 @@
+# Nocturne
+
+The music player. Tauri 2, a Rust engine (`src-tauri/`), and plain TypeScript for the window (`src/`).
+
+```bash
+npm install
+npm run app         # the app, with live reload (the finished build lands in src-tauri/target/release/nocturne.exe)
+npm run app:build   # the installer
+npm run check       # types, and that no color is written in by hand
+cd src-tauri && cargo test   # the engine and the library
+```
+
+`npm run dev` opens the window in a browser at `http://localhost:5190` with made-up albums and no sound (`?songs=20000` for a big
+collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another library folder, for testing.
+
+## Colors
+
+- `src/theme/tokens.ts` is the list of every color: 12 **keys** each look must choose, and the **parts**, worked out from the keys
+  unless a look or the person changes them. Settings > Look is built from this file, so a new token shows up there by itself.
+- `src/theme/looks.ts` has the looks (Hologram, Night OS, Terminals, Blackout for OLED screens, Daylight). A look also has a shape: corners, edges,
+  fonts, backdrop. `CORNERS` in `tokens.ts` lists the ways a corner can be cut; any look can wear any of them (Settings > Look).
+- CSS uses `var(--token)`. Drawings use `ink('token')`.
+- `npm run check` fails on a color written anywhere else, a token that doesn't exist, or one nothing uses. Measurements that a pane
+  works out for itself are named `--at-…`.
+
+## The window
+
+- `src/frame.ts`: panes, arrangements, moving and stretching. `src/panes/`: what a pane can hold (`index.ts` is the list)
+- `src/library.ts`: one list, one sort and one set of filters for every pane. `src/player.ts`: what's playing and what's next
+- `src/wheel.ts`: the wheel (Q). What lights up is worked out from the same rings it's drawn with, so it's always what's under the mouse
+- `src/slim.ts` and `src/mini.ts`: the two small windows, one line or the whole player. The full window does no work while one's showing
+- `src/float.ts`: how a small window turns see-through when left alone, and lets clicks through. Windows does both (`Veil` in `lib.rs`)
+- `src/mix.ts`: shuffle, repeat and volume, inside Now playing
+- `src/experiments/`: things being tried out, off to begin with (Settings > Experiments). `frames.ts` has outlines that aren't boxes, and says how to
+  take them out again
+- There's no bar along the bottom: panes, arrangements and looks are on the right-click menu, which every pane's own menu ends with
+- `src/words.ts`: the lyrics of the song that's on, and looking for others
+- `src/radio.ts`: the stations on the dial, finding more, their logos, and the names of songs they've played. `src/panes/radio.ts` is the pane.
+  A station that's on is `player.live`, and `player.track` then hands out a stand-in song for it, so every place that shows a song shows a
+  station too. The queue stays underneath, untouched, to go back to
+- `src/podcasts.ts`: the shows you follow, what there is to hear, finding more, downloads and what comes after an episode.
+  `src/panes/podcasts.ts` is the pane, and `src/notes.ts` turns an episode's notes into something with links and times to press. An episode
+  that's on is `player.pod`, beside `player.live`; `player.aside` is whichever of the two there is, and the queue waits under both
+- `src/menu.ts`: every menu. `onMenu(element, …)` gives something a right-click menu; `src/actions.ts` has what goes in them. An item with
+  `more` opens a submenu beside it when it's pointed at
+- `src/native.ts`: nothing of the browser's own is ever shown. Write `title` as usual and our tooltip takes it over; `<select>` is restyled;
+  text boxes get our menu and suggestions; `src/theme/picker.ts` picks colors. `npm run check` fails on color inputs, datalists and alerts
+- `src/smart.ts`: smart playlists, which are rules instead of songs. The ones under "Made for you" are built in
+- `src/keys.ts`: everything a key can do, and which keys do it. Anything added to `ACTS` shows up in Settings > Shortcuts by itself
+- `src/desk.ts`: tells Windows what's playing. `src/route.ts`: what the sound goes through on its way out
+- `src/backend.ts`: everything the window asks of Rust. `src/dev/pretend.ts` stands in for it in a browser
+- Nothing draws unless something changed. Long lists only make the rows on screen
+
+## Settings
+
+- `src/store.ts` holds every setting and how it starts out, in three groups: `prefs` belong to the window, `audio` goes to the sound
+  engine, `options` go to `src-tauri/src/desk.rs`. `setPrefs`, `setAudio` and `setOptions` save them and tell whoever listens
+- Names in settings are short and standard (Clickthrough, Game Mode, Fade when idle), with a note only when the name isn't enough
+- `src/settings/pages.ts` is the whole settings window written as a list: pages, cards, rows. A new setting is one `row(…)` there. Search,
+  the button that puts it back, and hiding it when it doesn't apply come with it; `also` holds other words people search for, such as MusicBee's
+- `src/settings/controls.ts` has the switches and sliders, `stages.ts` the picture at the top of each page, drawn from the real settings
+
+## The engine
+
+- One thread decodes ahead, one feeds the device; both sleep when there's nothing to do. No gap between songs
+- Shared or exclusive output, any device, event or timer driven, buffer length, ReplayGain by song or album, and measuring songs that have none
+- `src-tauri/src/audio/dsp.rs`: equalizer, crossfeed, balance, mono and the limiter that catches what would go over the top. All off, the sound isn't touched
+- The equalizer has up to 32 bands of seven kinds, each at any pitch, width, slope and side. `src/eq.ts` has the same sums for drawing, and
+  `the_window_draws_what_is_heard` fails if the two ever differ. `src/eqedit.ts` is its window, in a pane and in settings alike. It reads and
+  writes Equalizer APO's format, which Peace and AutoEq use. The live sound behind the curve is only worked out while someone's looking
+- `src/backdrop.ts`: what's behind the panes: the look's own scene, another look's, the album cover or a picture of yours (Settings > Look).
+  Pictures are copied into the data folder's `walls`, and dimmed and blurred once into a canvas, so they cost nothing while they're there
+- Crossfade or a pause between songs. Songs that follow each other on an album run straight on unless told otherwise
+- `src-tauri/src/desk.rs`: the icon by the clock, Windows' media panel and media keys, shortcuts that work in any program, starting with
+  Windows, and noticing new music in the folders
+- FLAC, ALAC, WavPack, APE, WAV, AIFF, DSD (DSF, DFF, and inside WavPack), MP3, AAC, WMA, Opus, Ogg Vorbis. Each kind of file has a
+  reader in `src-tauri/src/audio/decode/`, behind one small interface
+  - WavPack is its official C library, in `vendor/wavpack` (reading only). It needs the C++ build tools Tauri already asks for
+  - WMA goes through the decoder in Windows. `src/asf.rs` reads its tags
+  - DSD is turned into 88.2 or 96 kHz samples
+- `src-tauri/src/words.rs`: lyrics. A song's own come first (a `.lrc` beside it, or its tags). LRCLIB fills the gaps, only when that's switched
+  on and the Lyrics pane can be seen, one request at a time, and what it finds is kept in the library. Besides the radio and podcasts, `Web::get` is the only thing in Nocturne that goes online
+- The library is SQLite, with covers kept small beside it. Stars, hearts and playlists live in the library too, not in your files.
+  It keeps a copy of itself every week in `copies/`, the newest four
+
+## Editing tags
+
+- `src-tauri/src/tags.rs` is the only code that writes to music files, and only when Save is pressed in the tag editor (`src/tagedit.ts`)
+- A song's new file is made in memory and read back: every tag, the covers, and the sound have to be right. It's then written beside the old
+  one, played in two places to compare, and swapped in with one rename, so a crash or a power cut leaves the old file or the new one, never half
+- What was there before is kept in `undo/` beside the library, only the parts that differ. Undo puts files back byte for byte, unless
+  something else has changed them since. The newest 30 saves are kept, up to about 2 GB
+- Tags Nocturne doesn't know are left as they are. WMA has a writer of its own in `src/asf.rs`
+- `cargo test --lib tags::` edits and undoes copies of every kind of file in `tests-data`
+
+## The radio
+
+- `src-tauri/src/audio/live/`: a station turned into sound. `net.rs` is a small HTTP client of its own, because old SHOUTcast servers answer in
+  ways no library accepts, and a read has to stop the moment you pick something else. `frames.rs` finds its feet in the middle of an MP3 or
+  AAC stream, `aac.rs` decodes AAC and AAC+ with Windows' own decoder, `hls.rs` follows stations that come as a chain of small files, and
+  `mod.rs` ties them together and calls back when the line drops, waiting longer each time
+- MP3, AAC, AAC+, Opus, Vorbis and FLAC. Stations locked to their own app won't play
+- Pausing hangs up; playing calls again. A song's name shows when it's heard, not when it arrives
+- `src-tauri/src/stations.rs`: kept stations, and finding more in [Radio Browser](https://www.radio-browser.info), a free directory kept up by
+  volunteers. It's asked when you search, and never as you type. Logos are fetched for the stations on screen, once, and let go after 60 days
+  unless the station's kept. Telling the directory what you play is a setting, off to begin with
+- Stations aren't in the library, and don't count as plays
+- `cargo test -- live stations` plays pretend stations. Three more tests are skipped unless asked for, because they need the internet or
+  captured files: two at the end of `live/tests.rs`, one at the end of `stations.rs`
+
+## Podcasts
+
+- `src-tauri/src/podcasts.rs`: shows, episodes and downloads, in tables of their own (`shows`, `episodes`), so nothing about them can turn up
+  among your songs. Outside those tables an episode's number has 2^40 added, which no song reaches. Downloads go in `podcasts/` beside the
+  library, or a folder you choose, and looking through your music passes them by
+- `src-tauri/src/feeds.rs`: reads RSS, Atom and OPML, and writes OPML. Forgiving, because feeds are written by everything
+- Finding shows asks Apple's podcast directory, which is free and needs no key, only when you search. An address, or a page that says where its
+  feed is, works as well. Feeds and downloads come straight from each show
+- Looking for new episodes is a button. Doing it by itself, every six hours, is a setting, off to begin with. A feed that hasn't changed isn't
+  sent again
+- An episode is downloaded before it's played, one at a time, and carries on where it was if the line drops
+- `src-tauri/src/audio/stretch.rs`: changes the speed and keeps the pitch, by laying short pieces of the sound over each other where they fit
+  best. At normal speed it isn't there at all. A show can have a speed of its own
+- Your place is written down every five seconds, and when you pause or play something else. The last bit (3%, at most 45 seconds) counts as the end
+- Podcasts often have advertising stuck in as separate MP3s, end to end in one file; those play through as one
+- `cargo test -- feeds podcasts` uses a pretend server. `real_shows` and `real_feeds` are skipped unless asked for: they need the internet or saved feeds
+
+## Not there yet
+
+- Playing an episode while it's still downloading, chapters written inside the file, and podcasts that need a password
+- Recording the radio, and going back in it: only what's on now can be heard
+
+- Sending DSD to a DAC as it is (DoP). It needs a DAC that takes it, to test with
+- APE files from before version 3.95, APE files holding floating-point sound, and copy-protected WMA files won't play
+- AAC songs in M4A files can have a tiny gap between them
+- From MusicBee: finding tags and covers online, sorting files into folders, ASIO, VST and Winamp plugins, playing songs faster or slower,
+  spreading stereo over 5.1, ripping CDs, syncing devices, scrobbling to Last.fm or ListenBrainz
+- Nocturne isn't offered under "Open with" in Explorer by itself yet. Files handed to it do play
+- Working out tempo from the sound, The Strip and Voxel as visualizers

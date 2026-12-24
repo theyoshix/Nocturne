@@ -1,0 +1,9 @@
+/* Shared by the sixth set: type, colours and small parts. Layout belongs to each scene. */
+#view.six { --light: #8fe6ff; --mid: #43c6ee; --deep: #1f8fc0; --hot: #eafbff; --spark: #ff9a5c; --dim: #a9c9d8; background: #03070c; color: var(--hot); font-size: 17px; line-height: 1.25; user-select: none; outline: 0; touch-action: none; }
+.six { canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; } svg { fill: currentColor; } button, input { outline-offset: 3px; } }
+.six :focus-visible { outline: 2px solid var(--hot); }
+.six .tri { display: flex; align-items: center; gap: 6px; button { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: var(--hot); box-shadow: inset 0 0 0 1.5px #8fe6ff70; transition: background .15s, box-shadow .15s; } button:nth-child(2) { width: 52px; height: 52px; box-shadow: inset 0 0 0 2px var(--light), 0 0 18px #43c6ee66; } svg { width: 18px; } button:nth-child(2) svg { width: 22px; } button:hover { background: var(--light); color: #03121a; } }
+.six input[type=search] { background: none; border: 0; border-bottom: 1.5px solid #8fe6ff80; padding: 7px 4px; color: var(--hot); width: 200px; &::placeholder { color: var(--dim); } &:focus { border-color: var(--hot); outline: 0; box-shadow: 0 8px 14px -10px var(--light); } &::-webkit-search-cancel-button { filter: invert(1) hue-rotate(180deg); } }
+.six [hidden] { display: none !important; }
+.six .long { position: relative; > * { position: absolute; left: 0; right: 0; } }
+.six ::-webkit-scrollbar { width: 8px; height: 8px; } .six ::-webkit-scrollbar-thumb { background: #8fe6ff59; border-radius: 4px; } .six ::-webkit-scrollbar-track { background: none; }

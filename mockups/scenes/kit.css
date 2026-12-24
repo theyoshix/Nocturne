@@ -1,0 +1,7 @@
+.glow { > .secs.top { left: 50%; translate: -50% 0; top: 13px; max-width: calc(100% - 32px); gap: 7px; overflow-x: auto; scrollbar-width: none; }
+  > .ply { left: 28px; right: 28px; bottom: 4px; height: 156px; .pic { position: absolute; left: 0; top: 2px; width: 82px; height: 82px; border: 1.5px solid var(--light); border-radius: 5px; overflow: hidden; box-shadow: 0 0 16px rgb(from var(--mid) r g b / .5); } .nm { position: absolute; left: 98px; right: calc(50% + 100px); top: 4px; } &:not(:has(.pic)) .nm { left: 0 !important; } .keys { position: absolute; left: 50%; top: 12px; translate: -50% 0; } .fmt { position: absolute; right: 252px; top: 32px; } .soon { position: absolute; right: 0; top: 20px; } .wave { position: absolute; left: 0; right: 0; bottom: 4px; height: 60px; } }
+  &.tall > .ply { .nm { right: calc(50% + 40px); } .keys { left: 58%; } .fmt { display: none; } .soon button:nth-child(n + 4) { display: none; } }
+  &.small > .ply { left: 10px; right: 10px; height: 138px; .pic { width: 58px; height: 58px; } .nm { left: 70px; right: 160px; top: 0; h1 { font-size: 22px; } } .keys { left: auto; right: 0; translate: none; top: 4px; gap: 6px; .rd { width: 38px; height: 38px; } .pp { width: 50px; height: 50px; } } :is(.soon, .fmt) { display: none; } }
+  .cv { inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .songs { background: linear-gradient(165deg, rgb(from var(--deep) r g b / .2), #061824a8 42%, rgb(from var(--deep) r g b / .22)); }
+  .songs.at { left: var(--sl); top: var(--st); width: var(--sw); height: var(--sh); } }

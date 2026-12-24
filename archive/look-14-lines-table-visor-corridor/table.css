@@ -1,0 +1,1 @@
+.table { .pad { left: 0; right: 0; top: var(--pt); bottom: var(--pb); } .tip { translate: -50% 0; background: #061824f5; border: 1.5px solid var(--light); border-radius: 5px; padding: 3px 10px; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 4; box-shadow: 0 0 14px var(--mid); } }

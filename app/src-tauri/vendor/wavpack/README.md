@@ -1,0 +1,1 @@
+WavPack 5.9.0, from https://github.com/dbry/WavPack/releases (sha256 of the source archive: b5291bc4e6d69ebbd3da3800c5bf4a70f19bb92679b23e09b3b612c1e648d1ff). Unchanged, but only the files that read. BSD licence in COPYING.

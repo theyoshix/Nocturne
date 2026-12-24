@@ -1,0 +1,167 @@
+// What can be done with a song, an album or a whole group of songs. Every pane's right-click menu is put together here.
+import { backend, EPISODE, type Episode, type Show, type Station } from './backend'
+import { ask, sure } from './ask'
+import { html, long, many, tell } from './dom'
+import { genreOf, lib, summary, type Album, type Picked, type Pick, type Track } from './library'
+import { openMenu, type Item, type Menu } from './menu'
+import { player } from './player'
+import { pods, SPEEDS, times } from './podcasts'
+import { radio, type Past } from './radio'
+import { sayRules, type List } from './smart'
+import { editSmart } from './smartedit'
+import { store } from './store'
+import { editTags, MOST } from './tagedit'
+
+const oops = (e: unknown) => tell(`Couldn’t do that: ${e}.`)
+
+// ---- clicking a song
+/** Does what clicking a song is set to do. */
+export function act(l: Track[], i: number) {
+  const t = l[i]
+  if (!t) return
+  if (store.prefs.click === 'only') player.play([t])
+  else if (store.prefs.click === 'next') { player.nextUp(t); tell(`Next: ${t.title}`, false) }
+  else if (store.prefs.click === 'end') { player.add([t]); tell(`At the end: ${t.title}`, false) }
+  else player.play(l, i)
+}
+/** The same, if this was enough clicks. */
+export const tap = (e: MouseEvent, l: Track[], i: number) => { if (store.prefs.taps === 1 ? e.detail < 2 : e.detail === 2) act(l, i) }
+/** The station this stands for, if it isn't a song. */
+const airing = (t: Track) => (player.live?.track === t ? player.live.s : undefined)
+/** Five stars and a heart as one small thing to click. Stations only have the heart, and episodes have how fast they go instead. */
+export const marks = (t: Track) => { const s = airing(t); return player.pod?.track === t ? html`<button class="pace" aria-haspopup="menu" title="Speed">${times(player.speed)}</button>` : s ? html`<button class="ht ${radio.kept(s) && 'lit'}" tabindex="-1" aria-label="${radio.kept(s) ? 'On the dial' : 'Not on the dial'}" title="${radio.kept(s) ? 'Take it off the dial' : 'Put it on the dial'}">♥</button>` : html`<button class="st" tabindex="-1" aria-label="${many(t.rating, 'star')}" title="Click to give stars"><b>${'★'.repeat(t.rating)}</b>${'★'.repeat(5 - t.rating)}</button><button class="ht ${t.love && 'lit'}" tabindex="-1" aria-label="${t.love ? 'Loved' : 'Not loved'}" title="Heart">♥</button>` }
+/** Whether a click was on one of those, having dealt with it. */
+export function marked(e: MouseEvent, t: Track): boolean {
+  const on = e.target as Element, s = on.closest('.st'), p = on.closest('.pace')
+  if (p && player.pod) { openMenu({ title: 'Speed', items: pacing(player.pod.show) }, p); return true }
+  if (on.closest('.ht')) { const a = airing(t); if (a) void radio.heart(a); else lib.love([t], !t.love); return true }
+  if (!s) return false
+  const b = s.getBoundingClientRect(), n = Math.min(5, Math.max(1, Math.ceil(((e.clientX - b.left) / b.width) * 5)))
+  lib.rate([t], n === t.rating ? 0 : n)
+  return true
+}
+
+// ---- playlists
+/** Asks for a name, and keeps these songs under it. */
+export async function newList(ids: Track[], name = '') { const n = await ask('Name this playlist', name, 'Save'); if (n) { const l = await lib.keepList({ id: null, name: n, smart: null, ids: ids.map((t) => t.id) }); if (l) tell(`Saved “${n}”, ${many(ids.length, 'song')}.`, false); return l } }
+const onto = async (l: List, songs: Track[]) => { if (await lib.keepList({ ...l, ids: [...l.ids, ...songs.map((t) => t.id)] })) tell(`Added ${songs.length === 1 ? `“${songs[0].title}”` : many(songs.length, 'song')} to “${l.name}”.`, false) }
+const lists = (songs: Track[], name = ''): Item => ({ say: 'Add to playlist', off: !songs.length, more: () => { const own = lib.lists.filter((l) => l.id > 0 && !l.smart); return [{ say: 'New playlist…', run: () => void newList(songs, name) }, ...(own.length ? ['-' as const] : []), ...own.map((l) => ({ say: l.name, note: String(l.ids.length), run: () => void onto(l, songs) }))] } })
+export async function readList() { try { const r = await backend.readList(); if (!r) return; lib.setLists(await backend.lists()); const [l, lost] = r; tell(`Added “${l.name}”, ${many(l.ids.length, 'song')}.${lost ? ` ${many(lost, 'song')} on it ${lost === 1 ? 'isn’t' : 'aren’t'} in your library.` : ''}`, false); const x = lib.lists.find((y) => y.id === l.id); if (x) lib.only('list', x) } catch (e) { oops(e) } }
+export const writeList = (name: string, l: Track[]) => void backend.writeList(name, l.map((t) => t.id)).then((ok) => { if (ok) tell(`Saved “${name}”.`, false) }, oops)
+export function listMenu(l: List): Menu {
+  const songs = lib.songs(l), mine = l.id > 0
+  return { title: l.name, items: [
+    { say: 'Play', note: many(songs.length, 'song'), off: !songs.length, run: () => player.play(songs) }, ...(songs.length ? queueing(songs) : []), '-',
+    { say: 'Show its songs', run: () => lib.only('list', l) },
+    ...(l.smart ? [{ say: mine ? 'Change its rules…' : 'Make one like this…', run: () => editSmart(mine ? l : { ...l, id: 0 }) }, { say: 'Save as playlist…', off: !songs.length, run: () => void newList(songs, l.name) }] : []),
+    { say: 'Save as a file…', off: !songs.length, run: () => writeList(l.name, songs) },
+    ...(mine ? ['-' as const, { say: 'Rename…', run: () => void ask('Rename this playlist', l.name).then((name) => { if (name) void lib.keepList({ ...l, name }) }) }, { say: 'Delete…', run: () => void sure(`Delete “${l.name}”?`, 'The songs on it stay in your library.', 'Delete').then((yes) => { if (yes) void lib.dropList(l) }) }] : []),
+  ] }
+}
+export const sayList = (l: List) => (l.smart ? sayRules(l.smart) : summary(lib.songs(l)))
+/** Moves a song on the playlist that's being shown, or takes it off. Places are counted in what's on screen. */
+export function shift(i: number, to: number | null) {
+  const l = lib.ordered
+  if (!l || l.smart || lib.items.length !== lib.songs(l).length) return
+  // Songs whose files are missing keep their places.
+  const here = l.ids.flatMap((id, k) => (lib.byId.has(id) ? [k] : [])), ids = [...l.ids], [id] = ids.splice(here[i], 1)
+  if (to !== null) ids.splice(here[to], 0, id)
+  void lib.keepList({ ...l, ids })
+}
+const placing = (i: number): Item[] => { const l = lib.ordered; return l && !l.smart && i >= 0 && lib.items.length === lib.songs(l).length ? ['-', { say: 'Move up', note: 'Alt ↑', off: !i, run: () => shift(i, i - 1) }, { say: 'Move down', note: 'Alt ↓', off: i === lib.items.length - 1, run: () => shift(i, i + 1) }, { say: `Take off “${l.name}”`, run: () => shift(i, null) }] : [] }
+
+// ---- stopping
+export const sleeping = (): Item[] => [
+  { say: 'When this song ends', on: player.last, run: () => player.stopAfter(!player.last) },
+  ...[15, 30, 45, 60, 90, 120].map((m) => ({ say: m < 60 ? `In ${m} minutes` : m === 60 ? 'In an hour' : `In ${m / 60} hours`, run: () => player.sleep(m) })),
+  '-', { say: 'Don’t stop', off: !player.sleepAt && !player.last, run: () => { player.sleep(0); player.stopAfter(false) } },
+]
+export const stopping = (): Item => ({ say: 'Stop playing', note: player.last ? 'after this' : player.sleepAt ? `in ${Math.max(1, Math.round((player.sleepAt - Date.now()) / 60000))} min` : '', more: sleeping })
+
+const given = (l: Track[]): Item => ({ stars: l.length === 1 || l.every((t) => t.rating === l[0]?.rating) ? (l[0]?.rating ?? 0) : 0, love: l.length > 0 && l.every((t) => t.love), rate: (n) => lib.rate(l, n), heart: (on) => lib.love(l, on) })
+const queueing = (l: Track[]): Item[] => [
+  { say: 'Play next', run: () => player.nextUp(...l) },
+  { say: 'Add to queue', run: () => player.add(l) },
+]
+const tags = (l: Track[], say = 'Edit tags…'): Item => ({ say, off: !l.length || l.length > MOST, run: () => editTags(l) })
+const about = (t: Track): Item[] => [
+  lists([t]),
+  tags([t]),
+  { say: 'Show its album', run: () => lib.only('album', t.album) },
+  { say: `Only ${t.artist}`, run: () => lib.only('artist', t.artist) },
+  { say: `Only ${genreOf(t)}`, run: () => lib.only('genre', genreOf(t)) },
+  '-',
+  { say: 'Show in Explorer', run: () => void backend.reveal(t.id).catch(oops) },
+]
+export const queueList = () => void newList(player.queue)
+export const covers = (a: Album): Item[] => [
+  { say: 'Change cover…', run: () => void backend.pickCover(a.id).then((x) => x && lib.swap(x), oops) },
+  { say: 'Restore original cover', off: !a.own, run: () => void backend.dropCover(a.id).then((x) => lib.swap(x), oops) },
+]
+
+/** `i` is its place in the list on screen, if that's where it was clicked. */
+export const trackMenu = (t: Track, play: () => void, i = -1): Menu => ({ title: t.title, items: [given([t]), { say: 'Play', run: play }, ...queueing([t]), '-', ...about(t), ...(i >= 0 && lib.items.length > 1 ? [tags(lib.items, `Edit tags of all ${lib.items.length.toLocaleString()}…`)] : []), ...placing(i)] })
+/** The song that's on. */
+export const nowMenu = (t: Track): Menu => player.pod?.track === t ? episodeMenu(player.pod.e) : airing(t) ? stationMenu(airing(t)!) : ({ title: t.title, items: [given([t]), { say: player.on ? 'Pause' : 'Play', run: () => player.toggle() }, { say: 'Restart', run: () => player.seek(0) }, stopping(), '-', ...about(t), '-', ...covers(t.album)] })
+const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => tell('Copied.', false), oops)
+const named = (name: string): Item[] => { const t = radio.copy(name); return [{ say: 'Copy the song’s name', run: () => copy(name) }, t ? { say: 'Play your copy of it', run: () => player.play([t]) } : { say: 'You don’t have this one', off: true, run() {} }] }
+export function stationMenu(s: Station): Menu {
+  const on = radio.on(s), kept = radio.kept(s), i = player.kept.indexOf(kept!), name = on ? player.live!.name : ''
+  return { title: s.name, items: [
+    { say: on && player.on ? 'Pause' : 'Listen', run: () => radio.play(s) },
+    ...(on ? [{ say: 'Resume music', off: !player.queue.length, run: () => player.leave() }, stopping()] : []), '-',
+    { say: kept ? 'Take it off the dial' : 'Put it on the dial', run: () => void radio.heart(s) },
+    ...(kept ? [{ say: 'Rename…', run: () => radio.rename(kept) }, { say: 'Move left', note: 'Alt ←', off: !i, run: () => radio.move(kept, -1) }, { say: 'Move right', note: 'Alt →', off: i === player.kept.length - 1, run: () => radio.move(kept, 1) }] : []),
+    { say: 'Copy its address', run: () => copy(s.url) }, ...(name ? ['-' as const, ...named(name)] : []),
+  ] }
+}
+/** How fast a show goes, or back to how fast they all do. */
+export const pacing = (s: Show): Item[] => [
+  ...SPEEDS.map((v) => ({ say: times(v), on: s.speed === v, run: () => void pods.pace(s, v) })), '-',
+  { say: 'Default', note: times(store.prefs.podSpeed), on: s.speed === null, run: () => void pods.pace(s, null) },
+]
+export function episodeMenu(e: Episode): Menu {
+  const on = pods.on(e), s = pods.show(e.show), job = pods.jobs.get(e.id), older = pods.open?.id === e.show ? (pods.open.list ?? []).filter((x) => x.at < e.at && !x.heard) : []
+  return { title: e.title, items: [
+    { say: on && player.on ? 'Pause' : e.got ? (e.place ? 'Carry on' : 'Play') : 'Download and play', note: e.place && e.secs ? `${long(e.secs - e.place)} left` : e.secs ? long(e.secs) : '', run: () => pods.play(e) },
+    ...(e.place || on ? [{ say: 'Restart', run: () => pods.play(e, 0) }] : []),
+    ...(on ? [{ say: 'Resume music', off: !player.queue.length, run: () => player.leave() }, ...(s ? [{ say: 'Speed', note: times(player.speed), more: () => pacing(s) }] : []), stopping()] : []), '-',
+    e.heard ? { say: 'Mark as not heard', run: () => void pods.mark([e], false) } : { say: 'Mark as heard', run: () => void pods.mark([e], true) },
+    ...(older.length ? [{ say: 'Mark all before it as heard', note: String(older.length), run: () => void pods.mark(older, true) }] : []),
+    job ? { say: 'Stop downloading', run: () => pods.stop(e) } : e.got ? { say: 'Delete the download', run: () => void pods.bin(e) } : { say: 'Download', run: () => pods.fetch(e) }, '-',
+    ...(s && pods.open?.id !== s.id ? [{ say: `Show “${s.name}”`, run: () => pods.front(s) }] : []),
+    ...(e.got ? [{ say: 'Show in Explorer', run: () => void backend.reveal(EPISODE + e.id).catch(oops) }] : []),
+    { say: 'Copy its name', run: () => copy(e.title) },
+  ] }
+}
+export function showMenu(s: Show): Menu {
+  const all = (f: (e: Episode) => boolean, then: (l: Episode[]) => void) => () => void backend.episodes(s.id).then((l) => then(l.filter(f)), oops)
+  return { title: s.name, items: [
+    { say: 'Show its episodes', note: String(s.count), run: () => pods.front(s) },
+    { say: s.serial ? 'Play the next one' : 'Play the latest', off: !s.count, run: all((e) => !e.heard, (l) => { const e = l.find((x) => x.place) ?? (s.serial ? l.at(-1) : l[0]); if (e) pods.play(e); else tell('You’ve heard them all.', false) }) },
+    { say: 'Check for new episodes', off: !!pods.looking, run: () => void pods.look(s) },
+    { say: 'Speed', note: times(pods.speed(s)), more: () => pacing(s) }, '-',
+    { say: 'Download the new ones', note: String(s.fresh || ''), off: !s.fresh, run: all((e) => e.fresh && !e.got, (l) => pods.fetch(...l.reverse())) },
+    { say: 'Delete its downloads', note: String(s.got || ''), off: !s.got, run: all((e) => e.got, async (l) => { if (await sure(`Delete ${many(l.length, 'download')}?`, 'What you’ve heard is remembered, and they can be downloaded again.', 'Delete')) for (const e of l) await pods.bin(e) }) },
+    { say: 'Mark them all as heard…', off: !s.left, run: all((e) => !e.heard, async (l) => { if (await sure(`Mark ${many(l.length, 'episode')} as heard?`, 'Your place in the ones you’ve started is forgotten.', 'Mark them')) void pods.mark(l, true) }) }, '-',
+    ...(s.home ? [{ say: 'Open its website', run: () => backend.openLink(s.home) }] : []),
+    { say: 'Copy its address', run: () => copy(s.url) },
+    { say: 'Stop following…', run: () => void pods.drop(s) },
+  ] }
+}
+/** A song that was on the radio. */
+export const pastMenu = (p: Past): Menu => ({ title: p.name, items: [...named(p.name), '-', { say: `From ${p.from}`, off: true, run() {} }, { say: 'Clear history…', run: () => radio.clear() }] })
+/** A song waiting in the queue, at place n. */
+export function queueMenu(n: number): Menu | null {
+  const t = player.queue[n]
+  if (!t) return null
+  if (n === player.i) return nowMenu(t)
+  // The queue may have moved on by the time something's chosen.
+  const still = (f: () => void) => () => { if (player.queue[n] === t) f() }
+  const after = n > player.i
+  return { title: t.title, items: [given([t]), { say: 'Play now', run: still(() => player.jump(n)) }, { say: 'Play next', off: n === player.i + 1, run: still(() => { if (n > player.i) player.remove(n); player.nextUp(t) }) }, { say: 'Remove from queue', off: !after, run: still(() => player.remove(n)) }, '-', ...about(t)] }
+}
+export const albumMenu = (a: Album): Menu => ({ title: a.title, items: [given(a.tracks), { say: 'Play', note: many(a.tracks.length, 'song'), run: () => player.play(a.tracks) }, ...queueing(a.tracks), lists(a.tracks, a.title), tags(a.tracks), '-', { say: 'Show only this album', run: () => lib.only('album', a) }, { say: `Only ${a.artist}`, off: !a.tracks.some((t) => t.artist === a.artist), run: () => lib.only('artist', a.artist) }, '-', ...covers(a)] })
+export const groupMenu = (title: string, l: Track[], show?: () => void): Menu => ({ title, items: [{ say: 'Play', note: many(l.length, 'song'), off: !l.length, run: () => player.play(l) }, ...(l.length ? [...queueing(l), lists(l, title), tags(l)] : []), ...(show ? ['-' as const, { say: 'Show in Songs', run: show }] : [])] })
+/** Everything that fits one pick, album by album. */
+export const pickMenu = (k: Pick, v: Picked, title: string, fits: (t: Track) => boolean): Menu => groupMenu(title, lib.albums.flatMap((a) => a.tracks).filter(fits), () => lib.only(k, v))
