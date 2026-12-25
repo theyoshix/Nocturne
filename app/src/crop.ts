@@ -2,6 +2,7 @@
 import './crop.css'
 import { backend } from './backend'
 import { $, $$, clamp, el, follow, html } from './dom'
+import room from './luna/lunaris-room.webp'
 import { setPrefs, store } from './store'
 
 /** Which part shows, from 0 to 1 of the picture's width and height. */
@@ -36,8 +37,10 @@ function fitted(s: Part, k: number): Part {
 
 const HANDS: [string, number, number][] = [['nw', -1, -1], ['n', 0, -1], ['ne', 1, -1], ['e', 1, 0], ['se', 1, 1], ['s', 0, 1], ['sw', -1, 1], ['w', -1, 0]]
 
+/** A background's picture. The one without a name comes with Nocturne: Lunaris's room. */
+export const wall = (name: string, small?: boolean) => (name ? backend.wall(name, small) : room)
 export function cropWall(name: string) {
-  crop({ src: backend.wall(name), parts: [{ say: '', part: store.prefs.wallCrops[name] ?? ALL, all: ALL }], shapes: [['Free', null], ['Window', innerWidth / innerHeight], ['16:9', 16 / 9], ['21:9', 21 / 9], ['4:3', 4 / 3], ['1:1', 1]],
+  crop({ src: wall(name), parts: [{ say: '', part: store.prefs.wallCrops[name] ?? ALL, all: ALL }], shapes: [['Free', null], ['Window', innerWidth / innerHeight], ['16:9', 16 / 9], ['21:9', 21 / 9], ['4:3', 4 / 3], ['1:1', 1]],
     done([r]) { const { [name]: _, ...rest } = store.prefs.wallCrops; setPrefs({ wallCrops: whole(r) ? rest : { ...rest, [name]: r }, wall: name, scene: 'picture' }) } })
 }
 

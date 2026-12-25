@@ -2,7 +2,7 @@
 import { listMenu, readList, sleeping } from '../actions'
 import { sure } from '../ask'
 import { backend, type Audio, type Device, type Options } from '../backend'
-import { cropWall, lay } from '../crop'
+import { cropWall, lay, wall as wallAt } from '../crop'
 import { $, $$, el, html, icon, many, PATHS, tell } from '../dom'
 import { PRESETS, room, small } from '../eq'
 import { preset, presets, savePreset, setEq, wearPreset } from '../eqedit'
@@ -257,13 +257,14 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         had = key
         const more = el`<button>Add…</button>`
         more.onclick = () => void backend.addWall().then((n) => { if (n) { setPrefs({ walls: [...store.prefs.walls.filter((w) => w !== n), n], wall: n, scene: 'picture' }); cropWall(n) } }, oops)
-        e.replaceChildren(...walls.map((n) => {
-          const w = el`<span><button aria-label="Background" data-w="${n}"><img alt="" src="${backend.wall(n, true)}"></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop background">${icon.crop}</button><button class="rm" title="Remove" aria-label="Remove background">${icon.close}</button></div></span>`
+        e.replaceChildren(...['', ...walls].map((n) => {
+          const w = el`<span><button aria-label="${n ? 'Background' : 'Lunaris’s room'}" data-w="${n}"><img alt="" src="${wallAt(n, true)}"></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop background">${icon.crop}</button>${n && html`<button class="rm" title="Remove" aria-label="Remove background">${icon.close}</button>`}</div></span>`
           const i = $<HTMLImageElement>('img', w)
           i.onload = () => lay(i, store.prefs.wallCrops[n], 9 / 16)
           $('button', w).onclick = () => setPrefs({ wall: n, scene: 'picture' })
           $('.cr', w).onclick = () => cropWall(n)
-          $('.rm:not(.cr)', w).onclick = () => { const left = store.prefs.walls.filter((x) => x !== n), { [n]: _, ...wallCrops } = store.prefs.wallCrops; setPrefs({ walls: left, wallCrops, ...(store.prefs.wall === n && { wall: left.at(-1) ?? '' }) }); void backend.dropWall(n).catch(oops) }
+          const x = w.querySelector<HTMLElement>('.rm:not(.cr)')
+          if (x) x.onclick = () => { const left = store.prefs.walls.filter((x) => x !== n), { [n]: _, ...wallCrops } = store.prefs.wallCrops; setPrefs({ walls: left, wallCrops, ...(store.prefs.wall === n && { wall: left.at(-1) ?? '' }) }); void backend.dropWall(n).catch(oops) }
           return w
         }), more)
       }

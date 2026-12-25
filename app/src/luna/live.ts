@@ -7,19 +7,19 @@ import { clamp } from '../dom'
 import { player } from '../player'
 import { store } from '../store'
 import { known, moods } from '../theater/mood'
-import { framed, loose } from './art'
+import { ARMOR, framed, loose } from './art'
 
 /** The part of the drawing her still picture was cut from, in its pixels. The two have to line up. scripts/lunaris/cut.py has the same four. */
 const STILL = { x: 215, y: 160, width: 635, height: 1490 }
 
 async function open(name: string) {
-  const file: ArrayBuffer = name ? await backend.readArt(name) : await (await fetch(ours)).arrayBuffer(), { model, textures } = readAnima(new Uint8Array(file))
+  const file: ArrayBuffer = name === ARMOR ? await (await fetch(ours)).arrayBuffer() : await backend.readArt(name), { model, textures } = readAnima(new Uint8Array(file))
   const pictures = await Promise.all(textures.map((t) => createImageBitmap(new Blob([t as Uint8Array<ArrayBuffer>]))))
   return { model, pictures, poser: createPoseEvaluator(model) }
 }
 /** What the still picture shows of a model, in the model's own measure: for one of yours, all of it. */
 function shown(name: string, model: Model, poser: ReturnType<typeof createPoseEvaluator>): Region {
-  if (!name) { const { originX, originY, pixelsPerUnit: u } = model.canvas; return { x: (STILL.x - originX) / u, y: (STILL.y - originY) / u, width: STILL.width / u, height: STILL.height / u } }
+  if (name === ARMOR) { const { originX, originY, pixelsPerUnit: u } = model.canvas; return { x: (STILL.x - originX) / u, y: (STILL.y - originY) / u, width: STILL.width / u, height: STILL.height / u } }
   const rest = new Map(model.parameters.map((p) => [p.id, p.default])), b = poseBounds(poser.evaluate((id) => rest.get(id) ?? 0))
   if (!b || !(b.width > 0 && b.height > 0)) throw 'there’s nothing in that model'
   return b

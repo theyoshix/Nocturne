@@ -1,2 +1,5 @@
 node_modules
 dist
+
+# Full-size original pictures: too big for the repo. Only small copies go in.
+/art/

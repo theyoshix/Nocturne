@@ -1,5 +1,5 @@
 // Lunaris's settings: which model she uses, what she may do, and what leaves this PC. Also the window that shows a request before it goes.
-import { addArt, alive, chosen, dress, dropArt, frameArt } from './art'
+import { addArt, alive, BUILT, chosen, dress, dropArt, frameArt } from './art'
 import { sure } from '../ask'
 import { backend, type Model } from '../backend'
 import { $, $$, el, html, icon, many, tell } from '../dom'
@@ -86,8 +86,8 @@ export function lunarisPage(refresh: () => void): Page {
         had = key
         const more = el`<button>Add…</button>`
         more.onclick = () => void addArt().catch(oops)
-        e.replaceChildren(...['', ...arts].map((n) => {
-          const w = el`<span><button aria-label="${n ? 'Picture' : 'Original picture'}" data-a="${n}"><img alt=""></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop picture">${icon.crop}</button>${n && html`<button class="rm" title="Remove" aria-label="Remove picture">${icon.close}</button>`}</div></span>`
+        e.replaceChildren(...[...BUILT, ...arts].map((n) => {
+          const w = el`<span><button aria-label="${!n ? 'At her desk' : BUILT.includes(n) ? 'In armor' : 'Picture'}" data-a="${n}"><img alt=""></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop picture">${icon.crop}</button>${!BUILT.includes(n) && html`<button class="rm" title="Remove" aria-label="Remove picture">${icon.close}</button>`}</div></span>`
           dress($<HTMLImageElement>('img', w), 'body', n)
           $('button', w).onclick = () => setPrefs({ art: n })
           $('.cr', w).onclick = () => void frameArt(n).catch(oops)

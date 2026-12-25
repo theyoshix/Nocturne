@@ -78,7 +78,7 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
 - The equalizer has up to 32 bands of seven kinds, each at any pitch, width, slope and side. `src/eq.ts` has the same sums for drawing, and
   `the_window_draws_what_is_heard` fails if the two ever differ. `src/eqedit.ts` is its window, in a pane and in settings alike. It reads and
   writes Equalizer APO's format, which Peace and AutoEq use. The live sound behind the curve is only worked out while someone's looking
-- `src/backdrop.ts`: what's behind the panes: the look's own scene, another look's, the album cover or a picture of yours (Settings > Look).
+- `src/backdrop.ts`: what's behind the panes: the look's own scene, another look's, the album cover, Lunaris’s room or a picture of yours (Settings > Look).
   Pictures are copied into the data folder's `walls`, and dimmed and blurred once into a canvas, so they cost nothing while they're there
 - Crossfade or a pause between songs. Songs that follow each other on an album run straight on unless told otherwise
 - `src-tauri/src/desk.rs`: the icon by the clock, Windows' media panel and media keys, shortcuts that work in any program, starting with
@@ -124,7 +124,7 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 ## Backgrounds and colors
 
 - `src/crop.ts` crops a background. The picture is never cut: only the part that shows is remembered. `lay` shows that part in a small box
-- `src/luna/art.ts` is Lunaris's picture. Yours are kept in `art/` in the library's folder, framed once for her portrait and once for her face
+- `src/luna/art.ts` is Lunaris's picture. She comes with two: at her desk, which is the usual one and stays still, and in armor, which moves. Yours are kept in `art/` in the library's folder, framed once for her portrait and once for her face
 - `src/theme/picker.ts` is the color picker, everywhere there's a color to pick
 
 ## History
