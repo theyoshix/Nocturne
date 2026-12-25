@@ -154,6 +154,18 @@ export function desktop(): Control {
   } }
 }
 
+/** The phone's player, with what's on. */
+export function pocket(): Control {
+  const e = el`<div class="s-phone" aria-hidden="true"><div class="ph"><img class="far" alt=""><img alt=""><b></b><small></small><s><i></i></s><q>${icon.prev}<u>${icon.play}</u>${icon.next}</q></div><p></p></div>`
+  return { e, read() {
+    const t = player.track ?? lib.items[0], o = store.options
+    for (const i of $$<HTMLImageElement>('img', e)) { i.hidden = !t; if (t) i.src = cover(t.album, 640) }
+    $('b', e).textContent = t?.title ?? 'Nothing playing'; $('small', e).textContent = t?.artist ?? ''
+    $('i', e).style.transform = `scaleX(${player.track?.duration ? player.t / player.track.duration : 0.4})`
+    $('.ph', e).classList.toggle('off', !o.phone); $('p', e).textContent = o.phone ? 'On' : 'Off'
+  } }
+}
+
 /** What you've listened to. */
 export function heard(): Control {
   const e = el`<div class="s-heard"><div class="tops"></div><dl></dl></div>`

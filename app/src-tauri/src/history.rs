@@ -35,6 +35,8 @@ impl Ear {
         self.secs += secs;
         if self.row.is_none() || self.secs - self.kept >= OFTEN { self.write() }
     }
+    /// All at once, from somewhere that kept count itself. It began that long ago.
+    pub fn done(&mut self, secs: f64) { self.at -= secs as i64; self.done = true; self.more(secs) }
     /// Enough of it's been heard to count as a play.
     pub fn counts(&mut self) { if !self.done { self.done = true; self.write() } }
     fn write(&mut self) {

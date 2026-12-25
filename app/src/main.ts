@@ -27,7 +27,7 @@ import { pods } from './podcasts'
 import { radio } from './radio'
 import { settings } from './settings'
 import { changed, load, moves, setPrefs, store, type Prefs } from './store'
-import { current, LOOKS, onColors, PARTS, shape, strip as bare, wear, type Changes, type LookId } from './theme'
+import { changes, current, LOOKS, onColors, OURS, PARTS, shape, strip as bare, wear, type Changes, type LookId } from './theme'
 import { adopt, become, hold, who } from './luna/who'
 import { PANES } from './panes'
 import { slim, type Act } from './slim'
@@ -174,6 +174,14 @@ backend.on('studied', ([, of]) => { if (!of) lib.again() })
 backend.on('trouble', (e) => tell(e))
 const mark = () => { document.documentElement.dataset.look = current() }
 onColors(mark); mark()
+// Paired phones wear the same look, so it's written down where the Rust side can hand it to them. A mascot's look goes along whole, without its picture.
+let worn = ''
+const lend = () => {
+  if (!store.options.phone) return
+  const id = current(), l = JSON.stringify({ id, own: changes()[id] ?? {}, corners: store.prefs.corners, made: OURS.has(id) ? undefined : { ...LOOKS[id], shape: { ...LOOKS[id].shape, wall: undefined } } })
+  if (l !== worn) { worn = l; backend.save('phone-look', l) }
+}
+onColors(lend); changed.add((_, k) => { if (k === 'phone' || k === 'corners') lend() }); lend()
 // On an OLED screen, things that never move can leave a mark. For looks made for one, everything shifts by a hair every few minutes. A
 // small window sits in one place for hours, so that moves itself, by a pixel a minute.
 const SHIFTS = [[0, 0], [1, 1], [2, 0], [1, -1], [0, -2], [-1, -1], [-2, 0], [-1, 1]]

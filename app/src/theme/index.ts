@@ -1,7 +1,7 @@
 // Puts a look on the page. Styles read the tokens as CSS variables; drawings ask `ink()` for the finished color, so both always agree.
-import { addLook, LOOKS, type Look, type LookId } from './looks'
+import { addLook, LOOKS, OURS, type Look, type LookId } from './looks'
 import { CORNERS, KEYS, PARTS, TOKENS, type Backdrop, type Corners, type Part, type Shape, type Token } from './tokens'
-export { addLook, KEYS, LOOKS, PARTS, TOKENS, type Backdrop, type Corners, type LookId, type Token }
+export { addLook, KEYS, LOOKS, OURS, PARTS, TOKENS, type Backdrop, type Corners, type LookId, type Token }
 
 /** Colors you've changed, for each look. */
 export type Changes = Partial<Record<LookId, Partial<Record<Token, string>>>>

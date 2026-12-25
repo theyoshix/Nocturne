@@ -1,7 +1,7 @@
 // A stand-in for the Rust side, so the window can be worked on in an ordinary browser: made-up albums, a clock instead of sound.
 // Add ?songs=20000 to the address for a big collection. The colors here are cover art.
 import { brain } from './brain'
-import type { Arrival, Audio, Backend, Episode, Found, Guest, Heard, Listen, Mascot, Options, RawAlbum, RawList, RawTrack, Shelf, Show, Station, Words, Want } from '../backend'
+import type { Arrival, Audio, Backend, Episode, Found, Guest, Heard, Listen, Mascot, Options, Phone, RawAlbum, RawList, RawTrack, Shelf, Show, Station, Words, Want } from '../backend'
 
 const A = ['Glass', 'Chrome', 'Violet', 'Hollow', 'Static', 'Midnight', 'Copper', 'Phantom', 'Liquid', 'Satellite', 'Velvet', 'Carbon', 'Electric', 'Signal', 'Paper', 'Neon']
 const B = ['Districts', 'Bodies', 'Horizon', 'Tongues', 'Arcade', 'Weather', 'Engines', 'Mirage', 'Theatre', 'Runners', 'Lagoon', 'Empire', 'Frequencies', 'Transit', 'Garden', 'Stairs']
@@ -27,7 +27,8 @@ export function pretend(): Backend {
   const shelf: Shelf = query.has('empty') ? { tracks: [], albums: [] } : { tracks, albums }, byId = new Map(tracks.map((t) => [t.id, t])), ears = new Map<string, ((v: never) => void)[]>()
   const tell = <K extends keyof Heard>(k: K, v: Heard[K]) => setTimeout(() => { for (const f of ears.get(k) ?? []) f(v as never) })
   let q: number[] = [], i = 0, t = 0, on = false, repeat = 'off', audio: Audio = { device: null, mode: 'shared', timing: 'event', buffer_ms: 100, rate: null, level: 'off', preamp: 0, no_clip: true, unknown: -6, between: 'straight', cross: 5, gap: 2, cross_skip: false, cross_album: false, trim: false, fade_ms: 150, eq_on: false, bands: [], feed: 0, eq_pre: 0, eq_room: true, balance: 0, mono: false, radio: 2 }, last = false, measuring = 0
-  let options: Options = { count_part: 0.5, count_secs: 240, look: true, watch: true, short: 0, study: true, duck: true, duck_to: 0.35, talk: {}, copies: true, tray: false, rest: true, close: 'go', min: 'go', boot: false, quiet: false, media: true, history: true, follow: true, videos: false, skip: {}, tell: false, keys: {} }
+  let phones: Phone[] = [], pairing = 0
+  let options: Options = { count_part: 0.5, count_secs: 240, look: true, watch: true, short: 0, study: true, duck: true, duck_to: 0.35, talk: {}, copies: true, tray: false, rest: true, close: 'go', min: 'go', boot: false, quiet: false, media: true, history: true, phone: false, phone_port: 4774, follow: true, videos: false, skip: {}, tell: false, keys: {} }
   // ---- what's been heard: most days since spring, mostly in the evening, more at weekends, and the radio now and then
   let past: Listen[] = []
   const today0 = new Date(), dayOf = (at: number) => new Date(at * 1000).toLocaleDateString('en-CA')
@@ -161,6 +162,8 @@ export function pretend(): Backend {
     rate(ids, n) { for (const id of ids) byId.get(id)!.rating = n }, love(ids, v) { for (const id of ids) byId.get(id)!.love = v }, lists: async () => lists, dropList: async () => {}, keepList: async (l) => ({ ...l, id: l.id ?? 100 + Math.floor(performance.now()) }), fromBee: async () => ({ songs: 56, plays: 397, stars: 12, hearts: 3, lost: 2 }), readList: async () => [{ id: 50 + Math.floor(performance.now()), name: 'From a file', rules: null, ids: [1, 2, 3] }, 2], writeList: async () => true, backUp: async () => true, restore: async () => false,
     on: (k, f) => { ears.set(k, [...(ears.get(k) ?? []), f]) }, ready: async () => {},
     cover: art,
+    phones: async () => structuredClone(phones), async dropPhone(id) { phones = phones.filter((p) => p.id !== id) }, uninvite() { clearTimeout(pairing) },
+    async invite() { pairing = window.setTimeout(() => { const at = Date.now() / 1000; phones.push({ id: at, name: 'Android phone', at, seen: at }); tell('paired', null) }, 9000); return { url: 'http://192.168.1.20:4774/#0123456789abcdef0123456789abcdef', at: '192.168.1.20:4774', secs: 300 } },
     save(k, v) { const all = JSON.parse(localStorage.getItem('nocturne') ?? '{}'); all[`ui.${k}`] = v; localStorage.setItem('nocturne', JSON.stringify(all)) },
     shelf: async () => structuredClone(shelf), addFolder: async () => (query.has('empty') ? ['D:\\Music'] : null), dropFolder: async () => [], rescan: () => tell('scanned', null),
     pickCover: async (id) => ({ ...albums[id - 1], cover: `${r(0, 359)}-${r(0, 99)}`, own: true }), dropCover: async (id) => albums[id - 1],

@@ -68,6 +68,8 @@ export const PARTS = {
   'curve-grid': ['Equalizer grid', mix(accent, 17), 'Settings'],
   spectrum: ['Equalizer, live sound', mix(accent, 24), 'Settings'],
   'fade-old': ['Crossfade, outgoing', mix(accent, 46), 'Settings'],
+  'qr-ink': ['Pairing code', '#10131c', 'Settings'],
+  'qr-paper': ['Pairing code, background', '#ffffff', 'Settings'],
   'fade-new': ['Crossfade, incoming', accent, 'Settings'],
 
   lyric: ['Lyrics, other lines', 'var(--dim)', 'Lyrics'],

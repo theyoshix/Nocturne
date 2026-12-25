@@ -80,7 +80,7 @@ export const AUDIO: Audio = {
   device: null, mode: 'shared', timing: 'event', buffer_ms: 100, rate: null, level: 'off', preamp: 0, no_clip: true, unknown: -6, between: 'straight', cross: 5, gap: 2, cross_skip: false, cross_album: false, trim: false, fade_ms: 150,
   eq_on: false, bands: [], eq_pre: 0, eq_room: true, balance: 0, mono: false, feed: 0, radio: 2,
 }
-export const OPTIONS: Options = { count_part: 0.5, count_secs: 240, look: true, watch: true, study: true, duck: true, duck_to: 0.35, talk: {}, short: 0, copies: true, tray: false, rest: true, close: 'go', min: 'go', boot: false, quiet: false, media: true, history: true, follow: true, videos: false, skip: {}, tell: false, keys: {} }
+export const OPTIONS: Options = { count_part: 0.5, count_secs: 240, look: true, watch: true, study: true, duck: true, duck_to: 0.35, talk: {}, short: 0, copies: true, tray: false, rest: true, close: 'go', min: 'go', boot: false, quiet: false, media: true, history: true, phone: false, phone_port: 4774, follow: true, videos: false, skip: {}, tell: false, keys: {} }
 
 export const store = { audio: AUDIO, options: OPTIONS, prefs: PREFS, /** Shortcuts that another program already has. */ taken: [] as string[] }
 export type Kind = 'audio' | 'options' | 'prefs'

@@ -39,6 +39,9 @@ pub struct Options {
     pub media: bool,
     /// Write down what's heard, and when.
     pub history: bool,
+    /// Let paired phones play from here, and on which port.
+    pub phone: bool,
+    pub phone_port: u16,
     /// Show what other programs are playing, and videos in browsers as well as music. `skip` are the ones to leave alone, and their names.
     pub follow: bool,
     pub videos: bool,
@@ -53,10 +56,11 @@ pub struct Options {
     pub keys: BTreeMap<String, String>,
 }
 impl Default for Options {
-    fn default() -> Self { Options { count_part: 0.5, count_secs: 240.0, look: true, watch: true, study: true, short: 0.0, copies: true, tray: false, rest: true, close: Leave::Go, min: Leave::Go, boot: false, quiet: false, media: true, history: true, follow: true, videos: false, skip: BTreeMap::new(), duck: true, duck_to: 0.35, talk: BTreeMap::new(), tell: false, keys: BTreeMap::new() } }
+    fn default() -> Self { Options { count_part: 0.5, count_secs: 240.0, look: true, watch: true, study: true, short: 0.0, copies: true, tray: false, rest: true, close: Leave::Go, min: Leave::Go, boot: false, quiet: false, media: true, history: true, phone: false, phone_port: 4774, follow: true, videos: false, skip: BTreeMap::new(), duck: true, duck_to: 0.35, talk: BTreeMap::new(), tell: false, keys: BTreeMap::new() } }
 }
 impl Options {
     pub fn icon(&self) -> bool { self.tray || self.close == Leave::Hide || self.min == Leave::Hide }
+    pub fn pocket(&self) -> crate::pocket::Rules { crate::pocket::Rules { part: self.count_part, secs: self.count_secs, history: self.history, short: self.short } }
     pub fn room(&self) -> crate::mixer::Rules { crate::mixer::Rules { on: self.duck, to: self.duck_to.clamp(0.0, 1.0) as f32, talk: self.talk.clone() } }
     pub fn guests(&self) -> Rules { Rules { on: self.follow, videos: self.videos, skip: self.skip.keys().cloned().collect(), history: self.history, part: self.count_part, secs: self.count_secs } }
 }

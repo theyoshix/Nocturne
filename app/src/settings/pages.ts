@@ -2,7 +2,7 @@
 import { drippy } from '../slime'
 import { fromBee, listMenu, readList, sleeping } from '../actions'
 import { sure } from '../ask'
-import { backend, type Audio, type Device, type Options } from '../backend'
+import { backend, type Audio, type Device, type Invite, type Options, type Phone } from '../backend'
 import { cropWall, lay, wall as wallAt } from '../crop'
 import { $, $$, el, html, icon, many, PATHS, tell } from '../dom'
 import { PRESETS, room, small } from '../eq'
@@ -18,6 +18,7 @@ import { openMenu } from '../menu'
 import { player } from '../player'
 import { pods, times } from '../podcasts'
 import { shaping, untouched } from '../route'
+import { qr } from '../qr'
 import { AUDIO, OPTIONS, PREFS, setAudio, setOptions, setPrefs, store, type Prefs } from '../store'
 import { changes, current, ink, KEYS, LOOKS, PARTS, recolor, reset, shape, toHex, wear, type LookId, type Token } from '../theme'
 import { undoTags } from '../tagedit'
@@ -428,6 +429,54 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
     ],
   }
 
+  // ---- phone
+  let phones: Phone[] = [], code: Invite | null = null, runs = 0
+  const paired = () => void backend.phones().then((l) => { phones = l; win.refresh() }, () => {})
+  const hide = () => { clearTimeout(runs); if (code) { code = null; backend.uninvite(); win.refresh() } }
+  backend.on('paired', () => { hide(); paired(); tell('Phone paired.') }); setTimeout(paired)
+  const day = (at: number) => { const d = new Date(at * 1000); return d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) }
+  const pairing = (): Control => {
+    const e = el`<div></div>`
+    let had = ''
+    return { e, read() {
+      if (!store.options.phone) hide()
+      const key = code?.url ?? 'none'
+      if (key === had) return
+      had = key
+      if (!code) {
+        const b = el<HTMLButtonElement>`<button class="bt main">Show code</button>`
+        b.onclick = () => backend.invite().then((c) => { code = c; runs = window.setTimeout(hide, c.secs * 1000); b.closest('dialog')?.addEventListener('close', hide, { once: true }); win.refresh() }, oops)
+        return e.replaceChildren(b)
+      }
+      const m = qr(code.url), n = m.length, d = m.flatMap((r, y) => r.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ''))).join('')
+      const open = el`<div class="pair"><svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="Pairing code"><path d="${d}"/></svg><div><ol><li>Connect the phone to the same Wi‑Fi.</li><li>Scan this with its camera.</li><li>Open the link.</li></ol><p>Works once, for five minutes.<br>${code.at}</p><button class="bt">Hide code</button></div></div>`
+      $('button', open).onclick = hide
+      e.replaceChildren(open)
+    } }
+  }
+  const devices = (): Control => {
+    const e = el`<div class="fl"></div>`
+    let had = ''
+    return { e, read() {
+      const key = JSON.stringify(phones)
+      if (key === had) return
+      had = key
+      e.replaceChildren(...phones.map((p) => { const r = el`<div><b>${p.name}</b><span>Paired ${day(p.at)}, last used ${day(p.seen)}</span><button class="bt">Remove</button></div>`; $('button', r).onclick = () => void sure(`Remove ${p.name}?`, 'It has to be paired again to connect.', 'Remove', false).then((yes) => { if (yes) void backend.dropPhone(p.id).then(paired, oops) }); return r }))
+    } }
+  }
+  const phone: Page = {
+    id: 'phone', name: 'Phone', icon: 'phone', say: () => (!o().phone ? 'Off' : phones.length ? `${phones.length.toLocaleString()} paired` : 'On'), stage: stage.pocket, cards: [
+      { title: 'Streaming', rows: [
+        row('Stream to phone', 'Plays your library in the phone’s browser, over home Wi‑Fi. Allow Nocturne on private networks if Windows asks.', opt('phone'), toggle, { also: 'android iphone mobile remote server wifi stream' }),
+        row('Port', '', { get: () => String(o().phone_port), set: (v) => { const n = Math.round(Number(v)); if (n >= 1024 && n <= 65535) void setOptions({ phone_port: n }); else { tell('Use a number from 1024 to 65535.'); win.refresh() } }, first: String(OPTIONS.phone_port) }, (b) => text(b, String(OPTIONS.phone_port)), { when: () => o().phone, also: 'network server port' }),
+      ] },
+      { title: 'Phones', rows: [
+        doing('Pair a phone', '', pairing, { under: true, when: () => o().phone, also: 'qr code scan pair connect' }),
+        doing('Paired', () => (phones.length ? '' : 'None yet.'), devices, { under: true, also: 'device remove unpair' }),
+      ] },
+    ],
+  }
+
   // ---- about
   const about: Page = {
     id: 'about', name: 'About', icon: 'about', say: () => `Version ${win.version}`, stage: stage.heard, cards: [
@@ -437,11 +486,11 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       ] },
       { title: 'Privacy', rows: [
         doing('Your files', 'Only change when you save in the tag editor. Ratings, play counts and lyrics are stored separately.', () => ({ e: el`<span></span>`, read() {} }), { also: 'privacy tags write' }),
-        doing('Online access', 'Only for radio, podcasts, lyrics, finding tags and cloud language models, and only when you use them or turn them on.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
+        doing('Online access', 'Only for radio, podcasts, lyrics, finding tags and cloud language models, and only when you use them or turn them on. Streaming to a phone stays on your own network.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
       ] },
       { title: 'Formats', rows: [doing('Supported', 'FLAC, ALAC, WavPack, APE, WAV, AIFF, DSD, MP3, AAC, WMA, Opus and Ogg Vorbis. Radio in MP3, AAC, Opus, Vorbis and FLAC.', () => ({ e: el`<span></span>`, read() {} }), { also: 'format codec' })] },
       { title: 'Reset', rows: [doing('Reset settings', 'Music, ratings, playlists, layouts and colors are kept.', () => button('Reset…', () => void sure('Reset all settings?', 'Music, ratings, playlists, layouts and colors are kept.', 'Reset').then((yes) => { if (yes) { setAudio(AUDIO); const { presets, walls, wallCrops, arts, artCrops, mascot, before } = store.prefs; setPrefs({ ...PREFS, mascot, before, presets, walls, wallCrops, arts, artCrops }); void luna.allow(false).catch(oops); void setOptions(OPTIONS) } })), { also: 'reset default' })] },
     ],
   }
-  return [library, playing, podcasts, sound, equal, lyrics, lunarisPage(win.refresh), look, trying, tiny, keys, windows, about]
+  return [library, playing, podcasts, sound, equal, lyrics, lunarisPage(win.refresh), look, trying, tiny, keys, phone, windows, about]
 }

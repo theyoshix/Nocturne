@@ -43,6 +43,8 @@ export const LOOKS = {
 } satisfies Record<string, Look>
 
 export type LookId = keyof typeof LOOKS
+/** Those that come with Nocturne. Others are added by a mascot. */
+export const OURS = new Set<string>(Object.keys(LOOKS))
 
 /** A mascot's look. Colors are plain ones, and it goes without any it doesn't choose: those come from Hologram or Daylight. */
 export function addLook(id: string, l: { dark?: boolean; corners?: string; picture?: boolean | string; drip?: boolean; oled?: boolean; colors?: Record<string, string> }, name: string, wall?: string) {

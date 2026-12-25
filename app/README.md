@@ -202,6 +202,16 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
   the microphone's only open while the key's held. Names in other scripts can't be asked for
 - `src/voice.ts` does what a button can't: names, "volume fifty", and "something heavier" (`player.steer`, which goes by energy)
 
+## Phone
+
+- Settings > Phone lets a phone on the same Wi-Fi play the library in its browser. It's off until it's switched on. `src-tauri/src/pocket.rs` is
+  the server; `phone.html` and `src/phone` are the page, which shares the library, search, playlists and look with the window
+- A phone is paired by scanning a code, which works once and for five minutes. It then holds a key of its own. Only a fingerprint of the key is
+  kept here, and Remove ends it. Songs are asked for by number, and nothing a phone sends can change a music file
+- FLAC, MP3, AAC, Opus, Vorbis and WAV are sent as they are. The rest are unpacked to 16-bit WAV on the way out. Plays, hearts and history count
+- It's plain HTTP, so somebody else on the same network could listen in. Don't open the port to the internet
+- `cargo test -- pocket` only listens on this PC. `pocket_by_hand` serves the built page there for a browser
+
 ## New music and the want list
 
 - Drop a zip on the window, or songs that aren't in your folders yet, and Nocturne shows what's in there first: albums, format, and which songs

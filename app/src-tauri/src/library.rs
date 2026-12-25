@@ -75,6 +75,7 @@ fn prepare(db: &Connection) -> Res<()> {
     words::prepare(db)?;
     wants::prepare(db)?;
     crate::bee::prepare(db)?;
+    crate::pocket::prepare(db)?;
     // Added since the first version.
     // `rated` means you did it here, so the file's own rating is no longer looked at. `loud` and `top` are what was measured: LUFS and peak.
     for (t, c) in [("words", "shift REAL NOT NULL DEFAULT 0"), ("words", "rev INT NOT NULL DEFAULT 0"), ("tracks", "rating INT NOT NULL DEFAULT 0"), ("tracks", "rated INT NOT NULL DEFAULT 0"), ("tracks", "love INT NOT NULL DEFAULT 0"), ("tracks", "skips INT NOT NULL DEFAULT 0"), ("tracks", "loud REAL"), ("tracks", "top REAL")] {

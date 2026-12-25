@@ -23,7 +23,10 @@ export interface Audio {
   radio: number
 }
 /** Settings the Rust side needs that aren't about sound. `keys` are the shortcuts that work in any program. */
-export interface Options { count_part: number; count_secs: number; look: boolean; watch: boolean; /** Work out tempo, key and energy from the sound. */ study: boolean; /** Turn the music down to this much while someone talks on Discord or the like, and the programs added or taken out. */ duck: boolean; duck_to: number; talk: Record<string, boolean>; short: number; copies: boolean; tray: boolean; /** Let go of the window after a while in the tray. */ rest: boolean; close: 'go' | 'hide'; min: 'go' | 'hide'; boot: boolean; quiet: boolean; media: boolean; /** Write down what's heard, and when. */ history: boolean; /** Show what other programs play, and videos in browsers too. `skip` are the ones to leave alone, with what they're called. */ follow: boolean; videos: boolean; skip: Record<string, string>; /** Lets the station directory count what's played. */ tell: boolean; keys: Record<string, string> }
+export interface Options { count_part: number; count_secs: number; look: boolean; watch: boolean; /** Work out tempo, key and energy from the sound. */ study: boolean; /** Turn the music down to this much while someone talks on Discord or the like, and the programs added or taken out. */ duck: boolean; duck_to: number; talk: Record<string, boolean>; short: number; copies: boolean; tray: boolean; /** Let go of the window after a while in the tray. */ rest: boolean; close: 'go' | 'hide'; min: 'go' | 'hide'; boot: boolean; quiet: boolean; media: boolean; /** Write down what's heard, and when. */ history: boolean; /** Paired phones can play from here. */ phone: boolean; phone_port: number; /** Show what other programs play, and videos in browsers too. `skip` are the ones to leave alone, with what they're called. */ follow: boolean; videos: boolean; skip: Record<string, string>; /** Lets the station directory count what's played. */ tell: boolean; keys: Record<string, string> }
+/** A phone that was paired, and what goes in a code for pairing one: the address, and how many seconds it works. */
+export interface Phone { id: number; name: string; at: number; seen: number }
+export interface Invite { url: string; at: string; secs: number }
 export interface RawList { id: number; name: string; rules: string | null; ids: number[] }
 /** What was dropped on the window. `lost` are files that aren't in the library. */
 export interface Given { /** One that was dropped on the window. */ mascot?: string | null; folders: number; songs: number[]; lists: number; lost: number; /** Zips and songs that aren't in the library yet. */ parcel: string[] }
@@ -108,6 +111,8 @@ export interface Heard {
   got: Want[]; unpacking: [number, number]
   /** A song was listened to, and how far along that is. */
   learned: Learned; studied: [number, number]
+  /** A phone was paired, or gave a song a heart or took it back. */
+  paired: null; loved: [number, boolean]
 }
 
 export interface Backend {
@@ -124,6 +129,10 @@ export interface Backend {
   here(): Promise<Back | null>
   /** Hands back the shortcuts another program already has. */
   options(set: Options): Promise<string[]>
+  phones(): Promise<Phone[]>
+  dropPhone(id: number): Promise<void>
+  invite(): Promise<Invite>
+  uninvite(): void
   /** The key for talking went down or came up. */
   listen(on: boolean): void
   /** Tells Windows what's playing, and how far along its taskbar button should be. */
@@ -320,7 +329,7 @@ async function tauri(): Promise<Backend> {
     on: (what, f) => void ears.push(listen(what, (e) => f(e.payload as never))), ready: () => Promise.allSettled(ears),
     cover: (name, size) => convertFileSrc(`${covers}\\${name}-${size}.jpg`),
     save: (key, value) => send('save', { key, value }), leave: (plan) => send('leave', { plan }), here: () => invoke('here'),
-    options: (set) => invoke('options', { set }), listen: (on) => send('listen', { on }), now: (now) => send('now', { now }), progress: (part, on) => send('progress', { part, on }), zoom: (k) => send('zoom', { k }),
+    options: (set) => invoke('options', { set }), phones: () => invoke('phones'), dropPhone: (id) => invoke('drop_phone', { id }), invite: () => invoke('invite'), uninvite: () => send('uninvite'), listen: (on) => send('listen', { on }), now: (now) => send('now', { now }), progress: (part, on) => send('progress', { part, on }), zoom: (k) => send('zoom', { k }),
     shelf: () => invoke('shelf'), folders: () => invoke('folders'),
     async addFolder() { const path = await open({ directory: true, title: 'Choose a folder with music in it' }); return path ? invoke('add_folder', { path }) : null },
     dropFolder: (path) => invoke('drop_folder', { path }),
@@ -375,4 +384,4 @@ async function tauri(): Promise<Backend> {
   }
 }
 
-export const backend: Backend = '__TAURI_INTERNALS__' in window ? await tauri() : (await import('./dev/pretend')).pretend()
+export const backend: Backend = '__TAURI_INTERNALS__' in window ? await tauri() : 'phone' in document.documentElement.dataset ? (await import('./phone/far')).far() : (await import('./dev/pretend')).pretend()

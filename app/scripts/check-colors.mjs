@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const files = readdirSync('src', { recursive: true }).map((f) => join('src', f)).filter((f) => /\.(ts|css|html)$/.test(f)).concat('index.html').map((f) => f.replaceAll('\\', '/'))
+const files = readdirSync('src', { recursive: true }).map((f) => join('src', f)).filter((f) => /\.(ts|css|html)$/.test(f)).concat('index.html', 'phone.html').map((f) => f.replaceAll('\\', '/'))
 const NAMES = 'aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|dark\\w+|deeppink|deepskyblue|dimgr[ae]y|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gr[ae]y|green|greenyellow|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lawngreen|light(?:blue|coral|cyan|green|gr[ae]y|pink|salmon|yellow)|lime|limegreen|linen|magenta|maroon|midnightblue|moccasin|navy|olive|orange|orangered|orchid|peru|pink|plum|purple|rebeccapurple|red|rosybrown|royalblue|salmon|seagreen|sienna|silver|skyblue|slateblue|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|yellow|yellowgreen'
 const literal = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklab|oklch|lab|lch)\(/gi, named = new RegExp(`(?<![\\w-])(?:${NAMES})(?![\\w-(])`, 'gi')
 const tokens = readFileSync('src/theme/tokens.ts', 'utf8').split('export type Key')[0], known = new Set([...tokens.matchAll(/^  '?([a-z][a-z-]*)'?: (?:'|\[)/gm)].map((m) => m[1])), used = new Set()

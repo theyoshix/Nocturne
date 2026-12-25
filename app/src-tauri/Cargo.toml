@@ -33,6 +33,9 @@ tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 url = "2"
+# Keys for phones: made here, and kept only as fingerprints.
+getrandom = "0.4"
+sha2 = "0.11"
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "gzip"] }
 walkdir = "3.1.1"
 quick-xml = "0.42"

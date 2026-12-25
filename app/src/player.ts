@@ -526,6 +526,7 @@ class Player {
     backend.on('stopped', (e) => { this.set(this.t); this.on = false; this.say(); tell(`Can’t play${this.live ? ` ${this.live.s.name}` : this.pod ? ` “${this.pod.e.title}”` : ''}: ${e}${/[.?!]$/.test(e) ? '' : '.'}`) })
     backend.on('unplayable', ([id, e]) => { if (this.pod?.track.id === id) { this.pod.bad = true; tell(`Can’t play “${this.pod.e.title}”: ${e}.`) } else tell(`Skipped “${lib.byId.get(id)?.title ?? 'a song'}”: ${e}.`) })
     backend.on('route', (r) => { this.route = r; this.say() })
+    backend.on('loved', ([id, on]) => lib.loved(id, on))
     backend.on('played', (id) => { const t = lib.byId.get(id); if (t) { t.plays++; t.month++; t.played = Date.now() / 1000; lib.again() } })
     backend.on('place', (at) => { if (!this.guest) this.seek(at) })
     backend.on('guest', (g) => this.visit(g))
