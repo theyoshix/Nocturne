@@ -396,7 +396,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
     // Worked out when asked, because the keys are only known once everything else is there.
     get cards() { return [
       { title: 'Edit', wide: true, rows: [doing('Click a shortcut to change it', 'Dashed ones are global and work in any program. Backspace clears.', () => button('Reset all', () => { setPrefs({ keys: {} }); void setOptions({ keys: {} }) }, () => same(store.prefs.keys, {}) && same(store.options.keys, {})), { also: 'reset shortcut hotkey' })] },
-      ...[...new Set(Object.values(ACTS).map((x) => x.group))].map((g): Card => ({ title: g, rows: Object.keys(ACTS).filter((id) => ACTS[id].group === g).map(keyRow) })),
+      ...[...new Set(Object.values(ACTS).map((x) => x.group))].map((g): Card => ({ title: g, rows: [...Object.keys(ACTS).filter((id) => ACTS[id].group === g).map(keyRow), ...(g === 'Voice' ? [doing('Commands', 'Play, pause, next, go back, louder, volume fifty, something heavier, something calmer, heart this, stop after this. Or “play”, “queue” and any artist, album, song, genre, playlist or station.', () => ({ e: el`<span></span>`, read() {} }), { also: 'voice speech microphone mic talk say hey lunaris' })] : [])] })),
     ] },
   }
 

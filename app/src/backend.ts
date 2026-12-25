@@ -85,6 +85,8 @@ export interface Heard {
   fetch: Fetch; looked: [number, number]
   /** Another program started, stopped or moved on to another song. */
   guest: Guest | null
+  /** Voice control: listening, let go too soon, nothing understood, the words that were, or what's wrong. */
+  hark: 'on' | 'brief' | 'lost' | { heard: string } | { failed: string }
   /** The music's been turned down because someone's talking on this program, or it's back up. */
   ducked: string | null
   /** This song's mono, so karaoke can't tell the singing from the rest. */
@@ -109,6 +111,8 @@ export interface Backend {
   here(): Promise<Back | null>
   /** Hands back the shortcuts another program already has. */
   options(set: Options): Promise<string[]>
+  /** The key for talking went down or came up. */
+  listen(on: boolean): void
   /** Tells Windows what's playing, and how far along its taskbar button should be. */
   now(now: Now): void
   progress(part: number | null, on: boolean): void
@@ -292,7 +296,7 @@ async function tauri(): Promise<Backend> {
     on: (what, f) => void ears.push(listen(what, (e) => f(e.payload as never))), ready: () => Promise.allSettled(ears),
     cover: (name, size) => convertFileSrc(`${covers}\\${name}-${size}.jpg`),
     save: (key, value) => send('save', { key, value }), leave: (plan) => send('leave', { plan }), here: () => invoke('here'),
-    options: (set) => invoke('options', { set }), now: (now) => send('now', { now }), progress: (part, on) => send('progress', { part, on }), zoom: (k) => send('zoom', { k }),
+    options: (set) => invoke('options', { set }), listen: (on) => send('listen', { on }), now: (now) => send('now', { now }), progress: (part, on) => send('progress', { part, on }), zoom: (k) => send('zoom', { k }),
     shelf: () => invoke('shelf'), folders: () => invoke('folders'),
     async addFolder() { const path = await open({ directory: true, title: 'Choose a folder with music in it' }); return path ? invoke('add_folder', { path }) : null },
     dropFolder: (path) => invoke('drop_folder', { path }),

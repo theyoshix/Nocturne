@@ -68,7 +68,7 @@ pub struct Now { pub title: String, pub artist: String, pub album: String, pub c
 #[derive(Default)]
 pub struct Desk { media: Mutex<Option<SystemMediaTransportControls>>, watcher: Mutex<Option<notify::RecommendedWatcher>>, shown: Mutex<String> }
 
-fn press(h: &AppHandle, what: &str) { if !away::press(h, what) { let _ = h.emit("press", what); } }
+pub fn press(h: &AppHandle, what: &str) { if !away::press(h, what) { let _ = h.emit("press", what); } }
 pub fn show(h: &AppHandle) { away::back(h, true) }
 /// Puts the window away, by the clock. Going back from full screen brings a hidden window up again, so that comes first.
 pub fn hide(h: &AppHandle) {
@@ -84,7 +84,7 @@ pub fn apply(h: &AppHandle, o: &Options) -> Vec<String> {
     tray(h, o.icon());
     let keys = h.global_shortcut();
     let _ = keys.unregister_all();
-    let taken = o.keys.iter().filter(|(what, k)| { let w = what.to_string(); keys.on_shortcut(k.as_str(), move |h, _, e| if e.state() == ShortcutState::Pressed { press(h, &w) }).is_err() }).map(|(w, _)| w.clone()).collect();
+    let taken = o.keys.iter().filter(|(what, k)| { let w = what.to_string(); keys.on_shortcut(k.as_str(), move |h, _, e| if w == "talk" { h.state::<App>().hark.hold(e.state() == ShortcutState::Pressed) } else if e.state() == ShortcutState::Pressed { press(h, &w) }).is_err() }).map(|(w, _)| w.clone()).collect();
     if let Err(e) = media(h, o.media) { eprintln!("media keys: {e}") }
     watch(h, o.watch);
     taken

@@ -160,10 +160,10 @@ impl Inner {
     }
 }
 
-pub struct Shared { m: Mutex<Inner>, pub feed: Condvar, pub out: Condvar, pub volume: AtomicU32, /** How far it's turned down while someone's talking, on top of the volume, and whether that's done here instead of by Windows. */ pub dip: AtomicU32, pub room: AtomicBool, /** How much of the singing is left in, for karaoke. */ pub sing: AtomicU32, pub scope: Scope }
+pub struct Shared { m: Mutex<Inner>, pub feed: Condvar, pub out: Condvar, pub volume: AtomicU32, /** How far it's turned down while someone's talking, on top of the volume, and whether that's done here instead of by Windows. */ pub dip: AtomicU32, pub room: AtomicBool, /** Someone's giving an order, so the music makes way. */ pub hark: AtomicBool, /** How much of the singing is left in, for karaoke. */ pub sing: AtomicU32, pub scope: Scope }
 impl Shared {
     pub fn new(settings: AudioSettings) -> Arc<Shared> {
-        Arc::new(Shared { m: Mutex::new(Inner { settings, ..Default::default() }), feed: Condvar::new(), out: Condvar::new(), volume: AtomicU32::new(1f32.to_bits()), dip: AtomicU32::new(1f32.to_bits()), room: AtomicBool::new(false), sing: AtomicU32::new(1f32.to_bits()), scope: Scope::default() })
+        Arc::new(Shared { m: Mutex::new(Inner { settings, ..Default::default() }), feed: Condvar::new(), out: Condvar::new(), volume: AtomicU32::new(1f32.to_bits()), dip: AtomicU32::new(1f32.to_bits()), room: AtomicBool::new(false), hark: AtomicBool::new(false), sing: AtomicU32::new(1f32.to_bits()), scope: Scope::default() })
     }
     pub fn lock(&self) -> MutexGuard<'_, Inner> { self.m.lock().unwrap_or_else(|e| e.into_inner()) }
     pub fn send(&self, c: Cmd) { { let mut q = self.lock(); let n = q.pressed; q.cmds.push_back((n, c)); } self.feed.notify_one(); }

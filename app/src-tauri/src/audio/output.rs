@@ -218,7 +218,7 @@ pub fn run(sh: Arc<Shared>, tell: Sender<Event>) {
                 if most > 0 { sh.feed.notify_one() }
                 let (up, down) = (1.0 / long.min(d.fmt.rate as f32 * 0.25), 1.0 / long);
                 // Down at once when someone starts talking, back up gently.
-                let (room, quick, slow) = (f32::from_bits(sh.dip.load(Relaxed)), 1.0 / (d.fmt.rate as f32 * 0.05), 1.0 / (d.fmt.rate as f32 * 0.45));
+                let (room, quick, slow) = (f32::from_bits(sh.dip.load(Relaxed)).min(if sh.hark.load(Relaxed) { 0.12 } else { 1.0 }), 1.0 / (d.fmt.rate as f32 * 0.05), 1.0 / (d.fmt.rate as f32 * 0.45));
                 let playing = q.playing;
                 let over = q.over && q.blocks.is_empty();
                 drop(q);

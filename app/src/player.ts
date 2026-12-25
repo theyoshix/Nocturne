@@ -309,6 +309,27 @@ class Player {
     this.queue = [...this.queue.slice(0, this.i + 1), ...l, ...this.queue.slice(this.i + 1)]; this.source = this.source.concat(l)
     this.changed()
   }
+  /** Goes to these songs right now, and on with the queue after them. */
+  cut(l: Track[]) {
+    if (!l.length) return
+    if (!this.queue[this.i]) return this.play(l)
+    const at = this.i + 1
+    this.queue = [...this.queue.slice(0, at), ...l, ...this.queue.slice(at)]; this.source = this.source.concat(l)
+    this.jumpTo(at)
+  }
+  private jumpTo(i: number) { this.part(true); this.aloud(); this.picks++; this.i = i; this.on = true; this.set(0); this.quiet = performance.now(); backend.queue(this.ids(), i, 0, true); this.keep(true); this.say(true); this.feed() }
+  /** A few songs livelier than this one, or calmer. Says why if there are none. */
+  steer(by: 1 | -1): string {
+    const now = this.mine, heard = lib.all.filter((t) => t.energy > 0)
+    if (!heard.length) return 'Your songs haven’t been analyzed yet.'
+    const from = now?.energy || 50, late = new Set(this.queue.slice(Math.max(0, this.i - 15), this.i + 1))
+    const l = heard.filter((t) => (t.energy - from) * by >= 8 && !late.has(t))
+    if (!l.length) return by > 0 ? 'That’s as heavy as it gets.' : 'That’s as calm as it gets.'
+    // A clear step, not all the way to the other end, and rather in the same genre.
+    const goal = from + by * 22
+    this.cut(spread(draw(l, (t) => (0.05 + Math.exp(-(((t.energy - goal) / 14) ** 2))) * (now && genreOf(t) === genreOf(now) ? 2 : 1) * welcome(t)).slice(0, 6), now))
+    return ''
+  }
   /** Puts songs after everything else. */
   add(l: Track[]) { if (!this.track) return this.play(l); this.queue = this.queue.concat(l); this.source = this.source.concat(l); this.changed() }
   /** Takes out a song that hasn't had its turn yet. */

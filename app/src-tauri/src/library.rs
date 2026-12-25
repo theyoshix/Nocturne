@@ -42,6 +42,17 @@ pub struct Library { db: Mutex<Connection>, pub covers: PathBuf, pub dir: PathBu
 /// What a file says about itself.
 pub(crate) struct Found { path: String, mtime: i64, size: i64, pub title: String, pub artist: String, pub album: String, pub album_artist: String, pub no: u32, pub disc: u32, pub duration: f64, genre: String, pub year: u32, bpm: u32, pub format: String, pub rate: u32, pub bits: u32, pub kbps: u32, gain: [Option<f32>; 4], pub cover: Option<String>, pub key: String, rating: u8 }
 
+impl Library {
+    /// Everything there is to ask for by name, and how the window finds it. Playlists first, songs near the end.
+    pub fn names(&self) -> Res<Vec<(String, String)>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT name, 'list:'||id, 0 FROM lists UNION ALL SELECT DISTINCT artist, 'artist:'||artist, 1 FROM tracks WHERE artist<>'' UNION ALL SELECT DISTINCT artist, 'artist:'||artist, 2 FROM albums WHERE artist<>''
+            UNION ALL SELECT title, 'album:'||id, 3 FROM albums UNION ALL SELECT DISTINCT genre, 'genre:'||genre, 4 FROM tracks WHERE genre<>'' UNION ALL SELECT name, 'station:'||id, 5 FROM stations UNION ALL SELECT title, 'song:'||id, 6 FROM tracks WHERE title<>'' ORDER BY 3").map_err(say)?;
+        let l = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(say)?.collect::<Result<_, _>>().map_err(say)?;
+        Ok(l)
+    }
+}
+
 /// Makes every table, and adds what an older library doesn't have yet.
 fn prepare(db: &Connection) -> Res<()> {
     db.busy_timeout(Duration::from_secs(10)).map_err(say)?;

@@ -7,6 +7,7 @@ mod covers;
 mod desk;
 mod feeds;
 mod guests;
+mod hark;
 mod history;
 mod library;
 mod mixer;
@@ -34,7 +35,7 @@ use tauri::{AppHandle, DragDropEvent, Emitter, LogicalSize, Manager, PhysicalPos
 
 type Res<T> = Result<T, String>;
 
-struct App { lib: Arc<Library>, duck: mixer::Duck, away: away::Away, /** Where a small window was put, and where it's been moved to since by a few pixels. */ crept: Mutex<Option<[(i32, i32); 2]>>, talk: Arc<companion::Talk>, web: Web, dir: Arc<Directory>, pods: Arc<Pods>, engine: Engine, shapes: Arc<(Mutex<Vec<i64>>, Condvar)>, big: Mutex<Option<Big>>, slim: Mutex<Shape>, veil: Arc<Veil>, opts: Mutex<Options>, measuring: Arc<AtomicBool>, /** Says there may be songs to listen to. */ study: Arc<(Mutex<bool>, Condvar)>, given: Mutex<Option<Given>>, ear: Arc<Mutex<Ear>>, air: Arc<Mutex<Air>>, guests: Guests, parcel: Mutex<Option<parcels::Open>>, stop: AtomicBool }
+struct App { lib: Arc<Library>, duck: mixer::Duck, hark: hark::Hark, away: away::Away, /** Where a small window was put, and where it's been moved to since by a few pixels. */ crept: Mutex<Option<[(i32, i32); 2]>>, talk: Arc<companion::Talk>, web: Web, dir: Arc<Directory>, pods: Arc<Pods>, engine: Engine, shapes: Arc<(Mutex<Vec<i64>>, Condvar)>, big: Mutex<Option<Big>>, slim: Mutex<Shape>, veil: Arc<Veil>, opts: Mutex<Options>, measuring: Arc<AtomicBool>, /** Says there may be songs to listen to. */ study: Arc<(Mutex<bool>, Condvar)>, given: Mutex<Option<Given>>, ear: Arc<Mutex<Ear>>, air: Arc<Mutex<Air>>, guests: Guests, parcel: Mutex<Option<parcels::Open>>, stop: AtomicBool }
 /// The station that's on, for the history: what it's called, and its picture.
 #[derive(Default, Clone)]
 struct Air { name: String, cover: String }
@@ -103,6 +104,9 @@ fn start(app: State<App>) -> Res<Start> {
     app.engine.sh.send(Cmd::Sing(false));
     Ok(Start { back: app.away.left(on), shelf: app.lib.shelf(options.short)?, folders: app.lib.folders()?, saved: app.lib.saved()?, covers: app.lib.covers.clone(), audio: app.engine.sh.lock().settings.clone(), options, lists: app.lib.lists()?, stations: app.lib.stations()?, shows: app.lib.shows()?, waiting: app.lib.waiting()?, given: app.given.lock().unwrap_or_else(|e| e.into_inner()).take(), version: env!("CARGO_PKG_VERSION"), data: app.lib.dir.clone() })
 }
+/// The key for talking went down or came up, in the window.
+#[tauri::command]
+fn listen(app: State<App>, on: bool) { app.hark.hold(on) }
 /// Saves the options and puts them to work. Hands back the shortcuts that other programs already have.
 #[tauri::command]
 fn options(h: AppHandle, app: State<App>, set: Options) -> Res<Vec<String>> {
@@ -794,11 +798,13 @@ pub fn run() {
             let guests = Guests::start(lib.clone(), move || { let q = sh.lock(); q.playing && !q.over }, move |g| { let _ = h.emit("guest", g); });
             let h = a.handle().clone();
             let duck = mixer::Duck::start(engine.sh.clone(), move |who| { let _ = h.emit("ducked", who); });
+            let (h, h2) = (a.handle().clone(), a.handle().clone());
+            let hark = hark::Hark::start(lib.clone(), engine.sh.clone(), move |s| { let _ = h.emit("hark", s); }, move |what| desk::press(&h2, what));
             let mut opts: Options = lib.saved()?.get("options").and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
             opts.boot = desk::boots();
             a.manage(Desk::default());
             let study = Arc::new((Mutex::new(true), Condvar::new()));
-            a.manage(App { lib: lib.clone(), duck, away: away::Away::default(), crept: Mutex::new(None), talk: Arc::new(companion::Talk::new()), web: Web::new(), dir: Arc::new(Directory::new()), pods: Arc::new(Pods::new()), engine, shapes, big: Mutex::new(None), slim: Mutex::new(Shape::Full), veil: Arc::default(), opts: Mutex::new(opts.clone()), measuring: Arc::default(), study: study.clone(), given: Mutex::new(None), ear, air, guests, parcel: Mutex::new(None), stop: AtomicBool::new(false) });
+            a.manage(App { lib: lib.clone(), duck, hark, away: away::Away::default(), crept: Mutex::new(None), talk: Arc::new(companion::Talk::new()), web: Web::new(), dir: Arc::new(Directory::new()), pods: Arc::new(Pods::new()), engine, shapes, big: Mutex::new(None), slim: Mutex::new(Shape::Full), veil: Arc::default(), opts: Mutex::new(opts.clone()), measuring: Arc::default(), study: study.clone(), given: Mutex::new(None), ear, air, guests, parcel: Mutex::new(None), stop: AtomicBool::new(false) });
             let h = a.handle();
             desk::apply(h, &opts);
             h.state::<App>().guests.rules(opts.guests());
@@ -827,7 +833,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![away::leave, away::here, sing, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .invoke_handler(tauri::generate_handler![listen, away::leave, away::here, sing, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
         .build(tauri::generate_context!())
         .expect("Nocturne couldn't start")
         .run(|h, e| match e {

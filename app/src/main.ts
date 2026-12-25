@@ -31,6 +31,7 @@ import { current, LOOKS, onColors, shape, strip as bare, wear, type Changes, typ
 import { slim, type Act } from './slim'
 import { wheel } from './wheel'
 import { unpack } from './parcels'
+import { talking, order } from './voice'
 import { wants } from './wants'
 import { words } from './words'
 
@@ -187,11 +188,13 @@ act('Playing', {
   pods: ['Toggle podcast', 'KeyP', () => { if (!pods.swap()) pods.bring() }], faster: ['Podcast faster', 'BracketRight', () => pods.step(1)], slower: ['Podcast slower', 'BracketLeft', () => pods.step(-1)],
   shuffle: ['Shuffle', '', () => player.setShuffle(!player.shuffle)], repeat: ['Repeat', '', nextRepeat], last: ['Stop after this song', '', () => player.stopAfter(!player.last)],
 })
+act('Voice', { talk: ['Hold to talk', 'KeyV', () => {}] })
 act('Volume', { louder: ['Volume up', 'Ctrl+ArrowUp', () => player.volume(player.level + P().step)], quieter: ['Volume down', 'Ctrl+ArrowDown', () => player.volume(player.level - P().step)], mute: ['Mute', 'KeyM', () => player.mute()] })
 act('Equalizer', { eq: ['Equalizer on or off', '', toggleEq], eqNext: ['Next preset', '', () => nextPreset(1)], eqPrev: ['Previous preset', '', () => nextPreset(-1)], eqFlip: ['Compare A and B', '', flip] })
 act('Current song', { love: ['Heart', 'KeyL', () => (player.live ? void radio.heart(player.live.s) : mine((t) => lib.love([t], !t.love))())], ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`rate${n}`, [many(n, 'star'), `Ctrl+Digit${n}`, mine((t) => lib.rate([t], n))]])), want: ['Add to want list', 'KeyW', () => { const w = wants.on(); if (w) void wants.flip(w); else if (player.live && !player.live.name) tell('This station hasn’t said what’s on.', false); else if (player.track && !player.pod) tell('You have this one.', false) }], tags: ['Edit tags', 'KeyE', mine((t) => editTags([t]))], rate0: ['Clear rating', 'Ctrl+Digit0', mine((t) => lib.rate([t], 0))] })
 act('Nocturne', { find: ['Search', 'Ctrl+KeyF', find], wheel: ['Wheel', 'KeyQ', () => spin.show()], hall: ['Theater', 'KeyF', () => void watch(hall.toggle)], sing: ['Karaoke', 'KeyK', () => void watch(hall.karaoke)], settings: ['Settings', 'Ctrl+Comma', () => set.open()], full: ['Full window', '', () => resize('full')], slim: ['Small window', 'KeyS', small], swap: ['Swap Slim and Mini', '', other], through: ['Clickthrough', '', lets] })
-backend.on('press', (what) => (what === 'play' ? !player.on && player.toggle() : what === 'pause' ? player.on && player.toggle() : ACTS[what]?.run()))
+talking()
+backend.on('press', (what) => (order(what) ? undefined : what === 'play' ? !player.on && player.toggle() : what === 'pause' ? player.on && player.toggle() : ACTS[what]?.run()))
 addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement
   if (spin.open || document.querySelector('dialog[open]')) return

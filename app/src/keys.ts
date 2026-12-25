@@ -18,8 +18,8 @@ export const sayKeys = (c: string) => c.split('+').map(sayKey)
 /** Does what a key is for. Says whether it was for anything. */
 export function pressed(e: KeyboardEvent): boolean {
   const c = combo(e), id = Object.keys(ACTS).find((k) => keyOf(k) === c)
-  // The wheel listens for its own key, because it can be held.
-  if (!id || id === 'wheel') return false
+  // The wheel and the voice listen for their own keys, because they can be held.
+  if (!id || id === 'wheel' || id === 'talk') return false
   ACTS[id].run()
   return true
 }

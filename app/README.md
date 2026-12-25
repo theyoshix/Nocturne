@@ -176,6 +176,14 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 - While another program's playing, the volume in Nocturne is that program's volume in the mixer
 - `cargo test -- --ignored device_makes_room` plays noise at a volume of nothing and checks that it's noticed
 
+## Voice control
+
+- Hold V, say it, let go. For a key that works in a game, set the global one under Settings > Shortcuts. `src-tauri/src/hark.rs` has every
+  phrase (`SAY`) and what goes before a name (`VERBS`); what was asked for becomes a `press`, so it works while the window's gone
+- Windows' offline recognizer (SAPI) does the listening, with a grammar of those phrases and the library's names. Nothing goes online, and
+  the microphone's only open while the key's held. Names in other scripts can't be asked for
+- `src/voice.ts` does what a button can't: names, "volume fifty", and "something heavier" (`player.steer`, which goes by energy)
+
 ## New music and the want list
 
 - Drop a zip on the window, or songs that aren't in your folders yet, and Nocturne shows what's in there first: albums, format, and which songs
