@@ -91,12 +91,18 @@ export const long = (s: number) => { const m = Math.round(s / 60); return m < 60
 export const many = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
 
 let toast: HTMLElement | undefined, gone = 0
+/** In front of everything. An open dialog covers the page and takes its clicks, so the line goes inside it, and back out if it closes first. */
+function front(t: HTMLElement) {
+  const d = [...document.querySelectorAll<HTMLElement>('dialog[open]')].at(-1)
+  ;(d ?? document.body).append(t); t.showPopover()
+  d?.addEventListener('close', () => { if (t.parentElement === d && !t.hidden) front(t) }, { once: true })
+}
 /** A line that says something went wrong, or was done, then leaves. */
 /** `act` is a button on it, such as Undo. */
 export function tell(text: string, bad = true, act?: { say: string; run(): void }) {
-  toast ??= document.body.appendChild(el`<p class="toast" role="status"></p>`)
+  toast ??= el`<p class="toast" role="status" popover="manual"></p>`
   toast.textContent = text
   if (act) { const b = el`<button>${act.say}</button>`; b.onclick = () => { toast!.hidden = true; act.run() }; toast.append(b) }
-  toast.classList.toggle('bad', bad); toast.hidden = false
+  toast.classList.toggle('bad', bad); toast.hidden = false; front(toast)
   clearTimeout(gone); gone = window.setTimeout(() => (toast!.hidden = true), act ? 12000 : 6000)
 }
