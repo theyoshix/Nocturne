@@ -539,6 +539,19 @@ fn the_picture_of_the_sound() {
     assert!(s.look(20).iter().all(|v| *v == -120.0) && s.ring.lock().unwrap().0.is_empty());
     s.hear(&wave(1000.0, 48000, 0.3, 0.5), 2, 48000);
     assert!(s.look(120).iter().any(|v| *v > -12.0));
+    // A visualizer gets the pitches, and left and right after them: a tone on the left only stays there, whatever the rate.
+    for rate in [48000, 96000, 192000] {
+        let s = Scope::default();
+        s.picture(40);
+        let left: Vec<f32> = wave(1000.0, rate, 0.5, 0.5).chunks_exact(2).flat_map(|f| [f[0], 0.0]).collect();
+        s.hear(&left, 2, rate);
+        let v = s.picture(40);
+        assert_eq!(v.len(), 40 + WAVE * 2);
+        let high = v[40..].chunks_exact(2).fold([0f32; 2], |m, f| [m[0].max(f[0].abs()), m[1].max(f[1].abs())]);
+        // The same stretch of time, so as many waves: a thousand a second, for 2048 moments at 48 kHz.
+        let ups = v[40..].chunks_exact(2).map(|f| f[0]).collect::<Vec<_>>().windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        assert!((high[0] - 0.5).abs() < 0.02 && high[1] < 1e-6 && (41..=44).contains(&ups), "{rate}: {high:?} {ups}");
+    }
 }
 
 #[test]

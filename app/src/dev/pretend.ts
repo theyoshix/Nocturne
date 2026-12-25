@@ -116,6 +116,13 @@ export function pretend(): Backend {
     real: false,
     leave(plan) { const w = air && Number(air.url.split('/').pop()); sessionStorage.setItem('away', JSON.stringify({ plan, on, t, name: w === null ? '' : `${WHO[w % 16]} - ${A[(w * 3) % 16]} ${B[(w * 5) % 16]}`, url: air?.url ?? '', when: Date.now() })); location.reload() },
     here: async () => { const b = back(); gone = null; sessionStorage.removeItem('away'); return b },
+    // Drums, a bass line and a chord that drifts between the speakers.
+    sound: async (n) => {
+      const now = performance.now() / 1000, thump = Math.exp(-((now * 2) % 1) * 7), tick = Math.exp(-((now * 4 + 0.5) % 1) * 16), chord = [220, 277.2, 329.6][Math.floor(now / 2) % 3], out = new Float32Array(n + 4096)
+      for (let i = 0; i < n; i++) { const hz = 20 * 1000 ** (i / n), near = (f: number, w: number) => Math.exp(-((Math.log2(hz / f) / w) ** 2)); out[i] = -74 + 46 * near(58, 0.5) * thump + 34 * near(110, 0.3) + [1, 2, 3, 4, 6].reduce((s, h) => s + (26 / h ** 0.4) * near(chord * h, 0.1) * (0.6 + 0.4 * Math.sin(now * 1.7 + h)), 0) + 30 * near(8000, 1) * tick + 5 * Math.random() }
+      for (let i = 0; i < 2048; i++) { const s = now + i / 48000, w = Math.PI * 2 * s, b = 0.4 * thump * Math.sin(w * 58) + 0.12 * Math.sin(w * 110), z = 0.03 * tick * (Math.random() - 0.5); out[n + i * 2] = b + z + 0.16 * Math.sin(w * chord) + 0.07 * Math.sin(w * chord * 3); out[n + i * 2 + 1] = b + z + 0.16 * Math.sin(w * chord + now) + 0.07 * Math.sin(w * chord * 2) }
+      return out
+    },
     spectrum: async (n) => Array.from({ length: n }, (_, i) => -18 - (i / n) * 34 - 9 * Math.sin(i * 0.31 + t * 3) - 6 * Math.sin(i * 0.9 - t * 7)), readText: async () => text, writeText: async () => true,
     ...brain,
     // Every seventh song is mono.

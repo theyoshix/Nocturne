@@ -9,6 +9,7 @@ import type { Frame } from './experiments/frames'
 import type { SortKey } from './library'
 import type { Luna } from './lunaris'
 import type { SceneId } from './theater'
+import type { VisualId } from './visual'
 import type { Backdrop, Corners } from './theme'
 
 export interface Preset { name: string; bands: Band[]; pre: number }
@@ -56,7 +57,9 @@ export interface Prefs {
   /** Who's in Lunaris's place, if anybody, and what things looked like before they came. */
   mascot: string; before: { look: string; scene: Prefs['scene']; hall?: SceneId }
   /** The Theater: what it shows, whether over the whole screen, and how much of the singing karaoke leaves in, out of a hundred. */
-  hall: SceneId; hallFull: boolean; /** Holograms shows covers as they are, and not as solids. */ hallFlat: boolean; vocals: number
+  hall: SceneId; /** Holograms shows covers as they are, and not as solids. */ hallFlat: boolean; vocals: number
+  /** The visualizer: what its pane shows, the spectrum as a ring, the scope drawing left against right, and the cover's colors instead of the look's. */
+  vis: VisualId; visRing: boolean; visStereo: boolean; visCover: boolean
   /** How far along the song is, on the taskbar button. */
   taskbar: boolean
   /** Lunaris: which model she uses, and what she may do. */
@@ -72,7 +75,7 @@ export const PREFS: Prefs = {
   click: 'play', taps: 1, start: 'pause', shuffle: 'songs', favor: 'none', spread: true, dj: 'off', curve: 'ear', step: 5, skip: 10, ignore: 'the, a, an', presets: [],
   eqSpan: 12, eqLock: false, eqLive: true, eqOther: null, eqSlot: 'A', eqEach: false, eqBy: {}, scene: 'look', walls: [], wall: '', wallBlur: 0, wallDim: 30, wallFit: 'fill', wallAt: 'center', wallCrops: {}, inks: [],
   podSpeed: 1, podBack: 15, podAhead: 30, podAfter: 'stop', podTidy: false, podLook: false,
-  late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], zoom: 1, rays: true, drip: true, glide: 'on', corners: 'look', frame: 'off', apart: false, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, peek: false, pose: '', mascot: '', before: { look: 'hologram', scene: 'look' }, hall: 'cover', hallFull: true, hallFlat: false, vocals: 0, taskbar: true, keys: {},
+  late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], zoom: 1, rays: true, drip: true, glide: 'on', corners: 'look', frame: 'off', apart: false, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, peek: false, pose: '', mascot: '', before: { look: 'hologram', scene: 'look' }, hall: 'cover', hallFlat: false, vocals: 0, vis: 'spectrum', visRing: false, visStereo: false, visCover: false, taskbar: true, keys: {},
   luna: { from: 'here', here: '', other: '', way: 'openai', models: {}, can: { search: 'on', lists: 'ask', queue: 'ask', play: 'ask' }, review: true, remember: false },
   arts: [], art: '', artCrops: {}, artMoves: 'talk',
 }

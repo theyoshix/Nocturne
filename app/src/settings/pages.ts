@@ -23,6 +23,7 @@ import { AUDIO, OPTIONS, PREFS, setAudio, setOptions, setPrefs, store, type Pref
 import { changes, current, ink, KEYS, LOOKS, PARTS, recolor, reset, shape, toHex, wear, type LookId, type Token } from '../theme'
 import { undoTags } from '../tagedit'
 import { pickColor } from '../theme/picker'
+import { VISUAL_IDS, VISUALS } from '../visual'
 import { setLookup, words } from '../words'
 import { button, buttons, choice, list, slider, text, toggle, type Bind, type Control } from './controls'
 import * as stage from './stages'
@@ -330,6 +331,12 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('Position', '', pref('wallAt'), (b) => choice(b, [['center', 'Center'], ['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']]), { when: pictured, also: 'background wallpaper crop align' }),
         row('Light beams', 'Hologram and Daylight only.', pref('rays'), toggle, { also: 'light beams rays' }),
         ...(who.slime ? [row('Slime', '', pref('drip'), toggle, { when: drippy, also: 'slime drip' })] : []),
+      ] },
+      { title: 'Visualizer', wide: true, rows: [
+        row('Pane', 'Also in the Theater.', pref('vis'), (b) => choice(b, VISUAL_IDS.map((id) => [id, VISUALS[id].name])), { under: true, also: 'visualizer visualiser spectrum scope tunnel milkdrop oscilloscope analyzer' }),
+        row('Spectrum', '', pref('visRing'), (b) => choice({ ...b, get: () => (b.get() ? 'ring' : 'bars'), set: (v, keep) => b.set(v === 'ring', keep), first: 'bars' }, [['bars', 'Bars'], ['ring', 'Ring']]), { also: 'visualizer bars ring circle' }),
+        row('Scope', '', pref('visStereo'), (b) => choice({ ...b, get: () => (b.get() ? 'xy' : 'waves'), set: (v, keep) => b.set(v === 'xy', keep), first: 'waves' }, [['waves', 'Waves'], ['xy', 'Left against right']]), { also: 'visualizer oscilloscope stereo lissajous vectorscope' }),
+        row('Cover colors', '', pref('visCover'), toggle, { also: 'visualizer album color' }),
       ] },
       { title: 'Corners', wide: true, rows: [
         row('Shape', '', pref('corners'), (b) => choice(b, [['look', 'Default'], ['round', 'Round'], ['soft', 'Soft'], ['chamfer', 'Chamfer'], ['notch', 'Notch'], ['scoop', 'Scoop'], ['ticket', 'Ticket'], ['brackets', 'Brackets']]), { under: true, also: 'corner shape edge border radius rounded bevel' }),

@@ -213,10 +213,14 @@ impl Shaper {
     }
 }
 
-/// The last moment of sound that went out, for the picture behind the equalizer. Kept only while somebody's looking.
+/// The last moment of sound that went out, for visualizers and the picture behind the equalizer. Kept only while somebody's looking.
 #[derive(Default)]
-pub struct Scope { pub until: std::sync::atomic::AtomicU64, pub ring: std::sync::Mutex<(Vec<f32>, usize, u32)> }
+pub struct Scope { pub until: std::sync::atomic::AtomicU64, pub ring: std::sync::Mutex<(Vec<[f32; 2]>, usize, u32)> }
 const SCOPE: usize = 8192;
+/// Enough for `picture` at 192 kHz and up.
+const HELD: usize = 32768;
+/// How many moments of left and right a picture gets.
+pub const WAVE: usize = 2048;
 impl Scope {
     fn now() -> u64 { std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis() as u64) }
     /// Called with everything that's heard, so it must cost nothing while nobody looks, and never wait.
@@ -224,15 +228,36 @@ impl Scope {
         if self.until.load(std::sync::atomic::Ordering::Relaxed) < Self::now() { return }
         let Ok(mut r) = self.ring.try_lock() else { return };
         let (ring, at, had) = &mut *r;
-        if ring.len() != SCOPE { ring.resize(SCOPE, 0.0) }
+        if ring.len() != HELD { ring.resize(HELD, [0.0; 2]) }
         *had = rate;
-        for f in sound.chunks_exact(ch) { ring[*at] = f.iter().sum::<f32>() / ch as f32; *at = (*at + 1) % SCOPE }
+        for f in sound.chunks_exact(ch) {
+            // With more than two speakers, the middle is all of them and the difference is the front two's.
+            let (mid, side) = (f.iter().sum::<f32>() / ch as f32, if ch > 1 { (f[0] - f[1]) / 2.0 } else { 0.0 });
+            ring[*at] = [mid + side, mid - side]; *at = (*at + 1) % HELD
+        }
+    }
+    /// The last `n` moments, oldest first, and how many there are in a second.
+    fn last(&self, n: usize) -> Option<(Vec<[f32; 2]>, u32)> {
+        self.until.store(Self::now() + 600, std::sync::atomic::Ordering::Relaxed);
+        let r = self.ring.lock().unwrap_or_else(|e| e.into_inner());
+        if r.0.len() != HELD { return None }
+        Some((r.0[r.1..].iter().chain(&r.0[..r.1]).skip(HELD - n).copied().collect(), r.2))
     }
     /// How loud each of `n` steps from 20 Hz to 20 kHz is, in decibels under the loudest there can be.
     pub fn look(&self, n: usize) -> Vec<f32> {
-        self.until.store(Self::now() + 600, std::sync::atomic::Ordering::Relaxed);
-        let (sound, rate) = { let r = self.ring.lock().unwrap_or_else(|e| e.into_inner()); if r.0.len() != SCOPE { return vec![-120.0; n] } (r.0[r.1..].iter().chain(&r.0[..r.1]).copied().collect::<Vec<f32>>(), r.2) };
-        spectrum(&sound, rate, n)
+        let Some((sound, rate)) = self.last(SCOPE) else { return vec![-120.0; n] };
+        spectrum(&sound.iter().map(|f| (f[0] + f[1]) / 2.0).collect::<Vec<_>>(), rate, n)
+    }
+    /// For a visualizer: `n` steps as above but from half as long, so it's quicker, and then left and right as they went. Both are from about a
+    /// twelfth of a second back, because what's here has yet to come out of the speakers.
+    pub fn picture(&self, n: usize) -> Vec<f32> {
+        let every = |rate: u32| if rate > 100_000 { 4 } else if rate > 50_000 { 2 } else { 1 };
+        let Some((all, rate)) = self.last(SCOPE * 3) else { return [vec![-120.0; n], vec![0.0; WAVE * 2]].concat() };
+        let k = every(rate);
+        let all = &all[all.len() - 6144 * k..];
+        let mut out = spectrum(&all[..4096 * k].iter().map(|f| (f[0] + f[1]) / 2.0).collect::<Vec<_>>(), rate, n);
+        out.extend(all[1024 * k..(1024 + WAVE) * k].iter().step_by(k).flatten());
+        out
     }
 }
 fn spectrum(sound: &[f32], rate: u32, n: usize) -> Vec<f32> {

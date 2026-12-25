@@ -287,6 +287,8 @@ export interface Backend {
   awake(on: boolean): void
   /** How loud each of `n` pitches from 20 Hz to 20 kHz is right now, in decibels under the loudest there can be. */
   spectrum(n: number): Promise<number[]>
+  /** For a visualizer: `n` steps in decibels, and then 2048 pairs of left and right. */
+  sound(n: number): Promise<Float32Array>
   /** An equalizer setting, from a file you choose or to one. */
   readText(): Promise<string | null>
   writeText(name: string, text: string): Promise<boolean>
@@ -345,7 +347,7 @@ async function tauri(): Promise<Backend> {
     findTags: (ask) => invoke('find_tags', { ask }), openAlbum: (id, recording, songs) => invoke('open_album', { id, recording, songs }), findCover: (id, group) => invoke('find_cover', { id, group }),
     readTags: (ids) => invoke('read_tags', { ids }), writeTags: (edits) => invoke('write_tags', { edits }), undoTags: () => invoke('undo_tags'), lastEdit: () => invoke('last_edit'),
     async findPic() { const path = await open({ title: 'Choose a cover', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? { ...(await invoke<Pic>('peek_cover', { path })), path } : null },
-    spectrum: (n) => invoke('spectrum', { n }), sing: (on, left) => send('sing', { on, left }), full: (on) => send('full', { on }), awake: (on) => send('awake', { on }),
+    spectrum: (n) => invoke('spectrum', { n }), sound: async (n) => new Float32Array(await invoke<ArrayBuffer>('sound', { n })), sing: (on, left) => send('sing', { on, left }), full: (on) => send('full', { on }), awake: (on) => send('awake', { on }),
     async readText() { const path = await open({ title: 'Choose an equalizer setting', filters: [{ name: 'Equalizer settings', extensions: ['txt', 'peace', 'csv', 'cfg'] }] }); return path ? invoke('read_text', { path }) : null },
     async writeText(name, text) { const path = await save({ title: 'Save equalizer setting as', defaultPath: name.replace(/[\\/:*?"<>|]/g, '-'), filters: [{ name: 'Equalizer settings', extensions: ['txt'] }] }); if (path) await invoke('write_text', { path, text }); return !!path },
     async addWall() { const path = await open({ title: 'Choose a background', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? invoke('add_wall', { path }) : null },

@@ -164,9 +164,22 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
   lights go down over the eight beats before a drop, and come back on it. Radio and episodes only have what can be heard right now, and other
   programs' sound can't be heard at all, so there the picture just breathes
 - Cover: the art as light. The Strip: the queue as signs in a street in the rain; the mouse wheel walks down it, and a click plays a sign.
+  Its rain comes down harder where the sound is loud, low notes left and high ones right, lands on the beat, and hangs in the air before a drop.
+  The city behind it is `skyline.webp`, 640 pixels across, which `scripts/skyline.py` makes from a big painted one: it finds the real pixels, and
+  what's a window, a neon tube, a sign, a billboard or sky, so all of those can be lit by the music
   Voxel: the art in 4,096 columns, with the song lying around the front. Holograms: a solid for every kind of music, with the art wrapped around it
-- They're written for WebGL as it is, without a library. It draws 60 times a second at most, and not at all once the music's stopped. At 1440p
-  The Strip takes an RTX 4090 a quarter of a millisecond per picture. `sharp` in `gl.ts` measures that, and draws less sharply on slower cards
+- They're written for WebGL as it is, without a library. It draws 60 times a second at most, and not at all once the music's stopped. At 4K
+  The Strip takes an RTX 4090 half a millisecond per picture. `sharp` in `gl.ts` measures that, and draws less sharply on slower cards
+
+## Visualizers
+
+- Spectrum, Scope and Tunnel draw the sound itself. They're Theater scenes in `src/visual`, and `src/panes/visual.ts` shows them in a pane.
+  Going from one to the other, the same picture moves over and goes on
+- The window asks for the `sound` command with every picture: how loud each pitch is, then 2,048 moments of left and right. The engine keeps the
+  last bit of what it plays only while somebody asks, and sends what's coming out of the speakers about now
+- They draw 60 times a second at most, half that in the pane while you're in another program, and not at all when the music's paused or they're
+  out of sight. Without a graphics card it's 10 times a second and less sharp, because then the processor has to draw every dot
+- Colors are the `vis-` tokens, or the cover's
 
 ## Karaoke
 

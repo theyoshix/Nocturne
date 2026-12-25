@@ -11,6 +11,7 @@ import { ridge, songs } from './songs'
 import { stars } from './stars'
 import { board, tonight } from './tonight'
 import type { View } from './view'
+import { visual } from './visual'
 import { wantsPane } from './wants'
 
 /** Everything a pane can hold: its name, the least room it needs, and how to make one. */
@@ -30,6 +31,7 @@ export const PANES = {
   pods: { name: 'Podcasts', least: [340, 240], make: podsPane },
   wants: { name: 'Want list', least: [230, 170], make: wantsPane },
   history: { name: 'History', least: [330, 200], make: history },
+  vis: { name: 'Visualizer', least: [260, 150], make: visual },
   eq: { name: 'Equalizer', least: [380, 260], make: eqPane },
   lunaris: { name: 'Lunaris', least: [300, 260], make: lunaris },
   play: { name: 'Now playing', least: [300, 140], make: play },

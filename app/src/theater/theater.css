@@ -19,7 +19,7 @@
     .pos { position: absolute; left: 22px; right: 22px; width: auto; top: -13px; &::-webkit-slider-thumb { width: 7px; height: 18px; background: var(--spark); } }
     .voc { display: flex; align-items: center; gap: 8px; font-weight: 500; input { width: 110px; } output { width: 44px; font-variant-numeric: tabular-nums; } &.dead { opacity: .5; } } }
   &.idle footer { opacity: 0; translate: -50% 16px; pointer-events: none; } &.idle footer:focus-within { opacity: 1; translate: -50% 0; pointer-events: auto; }
-  @media (width < 900px) { footer { .mic span, .pick span, time { display: none; } } } @media (width < 620px) { footer { .voc span, .fs { display: none; } .voc input { width: 70px; } } }
+  @media (width < 900px) { footer { .mic span, .pick span, time { display: none; } } } @media (width < 620px) { footer { .voc span { display: none; } .voc input { width: 70px; } } }
 
   /* ---- karaoke */
   .sing { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(90% 62% at 50% 46%, var(--stage-shade), transparent); }

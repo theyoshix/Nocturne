@@ -15,6 +15,14 @@ export function surface(box: HTMLElement, lost: () => void, more: WebGLContextAt
   box.append(cv)
   return [cv, gl]
 }
+/** Copies one picture over another, whatever their sizes. */
+export function copy(gl: Gl, from: WebGLTexture, fw: number, fh: number, to: WebGLTexture, w: number, h: number) {
+  const a = gl.createFramebuffer(), b = gl.createFramebuffer()
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, a); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, from, 0)
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, b); gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to, 0)
+  gl.blitFramebuffer(0, 0, fw, fh, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.LINEAR)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(a); gl.deleteFramebuffer(b)
+}
 /** Lets go of everything at once, and not only when the browser gets around to it. */
 export const free = (cv: HTMLCanvasElement, gl: Gl) => { cv.remove(); gl.getExtension('WEBGL_lose_context')?.loseContext() }
 
@@ -160,9 +168,11 @@ export function covers(gl: Gl, size: 256 | 512, fresh: () => void) {
 }
 
 /** How many pixels to draw. It starts modest, looks at how long the graphics card takes for a picture, and stays where that's a few thousandths of a second. */
+/** Is there no graphics card behind this? Then the processor draws every dot, and all of its cores are busy with it. */
+export const cardless = (gl: Gl) => /basic render|swiftshader|llvmpipe|software/i.test(String(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)))
 export function sharp(gl: Gl, most: number) {
   const t = gl.getExtension('EXT_disjoint_timer_query_webgl2') as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null
-  let k = 0.75, q: WebGLQuery | null = null, going = false, took: number[] = [], waits = 0
+  let k = cardless(gl) ? 0.25 : 0.75, q: WebGLQuery | null = null, going = false, took: number[] = [], waits = 0
   return {
     /** Fits the canvas to its box, and says whether that changed it. */
     fit(cv: HTMLCanvasElement, W: number, H: number): boolean {

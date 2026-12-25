@@ -294,7 +294,7 @@ export function frame(root: HTMLElement) {
     /** Whether something's on screen. */
     has(k: Kind) { return !!P.get(k)?.on },
     /** Nothing here is on screen, so nothing here does any work. Afterwards everything catches up. */
-    rest(on: boolean) { if (resting === on) return; resting = on; if (on) return; tint(player.track?.album.palette ?? []); backdrop(back); size(); for (const p of shown()) hear(p, 'size', 'fresh', 'track', 'tick'); light() },
+    rest(on: boolean) { if (resting === on) return; resting = on; if (on) { for (const p of shown()) hear(p, 'rest'); return } tint(player.track?.album.palette ?? []); backdrop(back); size(); for (const p of shown()) hear(p, 'size', 'fresh', 'track', 'tick'); light() },
     start(first: string | undefined, panes: string | undefined) {
       try { Object.assign(own, JSON.parse(panes ?? '{}')) } catch { /* an arrangement that can't be read is just forgotten */ }
       set = first && first in SETS ? first : 'Browser'

@@ -12,6 +12,8 @@ export interface View {
   learned?(): void
   /** The pane changed size. */
   size?(): void
+  /** The Theater's about to cover it. */
+  rest?(): void
   /** The colors changed. Only panes with drawings need this. */
   skin?(): void
 }
