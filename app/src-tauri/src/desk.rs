@@ -93,12 +93,15 @@ pub fn apply(h: &AppHandle, o: &Options) -> Vec<String> {
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Whether Windows starts Nocturne, straight from where Windows looks.
 pub fn boots() -> bool { windows_registry::CURRENT_USER.open(RUN).and_then(|k| k.get_string("Nocturne")).is_ok() }
+/// The installed copy takes over from one that was only built.
 pub fn boot(on: bool) -> Result<(), String> {
-    if on == boots() { return Ok(()) }
+    let exe = std::env::current_exe().unwrap_or_default();
+    let ours = || windows_registry::CURRENT_USER.open(RUN).and_then(|k| k.get_string("Nocturne")).is_ok_and(|v| v.contains(&*exe.to_string_lossy()));
+    if on == boots() && (!on || ours() || !exe.with_file_name("uninstall.exe").exists()) { return Ok(()) }
     let go = || {
         let k = windows_registry::CURRENT_USER.create(RUN)?;
         if !on { return k.remove_value("Nocturne") }
-        k.set_string("Nocturne", format!("\"{}\" --boot", std::env::current_exe().unwrap_or_default().display()))
+        k.set_string("Nocturne", format!("\"{}\" --boot", exe.display()))
     };
     go().map_err(|e| e.message().to_string())
 }

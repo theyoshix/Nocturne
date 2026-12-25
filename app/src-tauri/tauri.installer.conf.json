@@ -1,0 +1,5 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "build": { "beforeBuildCommand": "npm run build && node scripts/notices.mjs" },
+  "bundle": { "publisher": "theyoshix", "homepage": "https://github.com/theyoshix/Nocturne", "copyright": "© 2026 theyoshix", "shortDescription": "Nocturne, a music player", "resources": { "notices.txt": "licenses.txt" } }
+}

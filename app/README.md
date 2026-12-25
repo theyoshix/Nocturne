@@ -13,6 +13,14 @@ cd src-tauri && cargo test   # the engine and the library
 `npm run dev` opens the window in a browser at `http://localhost:5190` with made-up albums and no sound (`?songs=20000` for a big
 collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another library folder, for testing.
 
+## Installer and releases
+
+- `npm run app:build` makes `src-tauri/target/release/bundle/nsis/Nocturne_…_x64-setup.exe`. Its settings are in `tauri.installer.conf.json`,
+  and `scripts/notices.mjs` collects everyone’s licenses for it (`licenses.txt` beside the program)
+- It installs for one person, without administrator rights. The library is in `%APPDATA%\app.nocturne.desktop`, which updates leave alone
+- `.github/workflows/release.yml` builds a draft release on GitHub, and says at the top how to make one. The files are signed so that Lunamere
+  can tell an update is real. Nocturne itself never looks for updates
+
 ## Colors
 
 - `src/theme/tokens.ts` is the list of every color: 12 **keys** each look must choose, and the **parts**, worked out from the keys
