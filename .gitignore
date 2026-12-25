@@ -3,3 +3,6 @@ dist
 
 # Full-size original pictures: too big for the repo. Only small copies go in.
 /art/
+
+# Mascot files are private: they go straight to whoever they are for.
+*.mascot
