@@ -4,7 +4,7 @@ use super::*;
 fn words(l: &[(&str, &str)]) -> Words { l.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect() }
 fn data(n: &str) -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("tests-data").join(n) }
 fn all(p: &Path) -> Vec<f32> { let mut s = Source::open(p).unwrap(); let mut o = vec![]; while let Some(b) = s.next().unwrap() { o.extend(b) } o }
-fn place(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("nocturne-{name}-{}", std::process::id())); let _ = fs::remove_dir_all(&d); fs::create_dir_all(d.join("m")).unwrap(); d }
+fn place(name: &str) -> PathBuf { let d = crate::tests_dir().join(format!("nocturne-{name}-{}", std::process::id())); let _ = fs::remove_dir_all(&d); fs::create_dir_all(d.join("m")).unwrap(); d }
 fn library(d: &Path) -> Library { let lib = Library::open(&d.join("data")).unwrap(); lib.add_folder(d.join("m").to_str().unwrap()).unwrap(); lib.scan(|_, _| {}).unwrap(); lib }
 fn art() -> Vec<u8> { let mut o = vec![]; image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(300, 300, |x, y| image::Rgb([x as u8, y as u8, (x * y) as u8]))).write_to(&mut Cursor::new(&mut o), image::ImageFormat::Png).unwrap(); assert!(o.len() > 65536); o }
 

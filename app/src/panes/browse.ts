@@ -4,6 +4,7 @@ import { $, $$, clamp, el, fit, html, many, rows } from '../dom'
 import { beat, byName, cover, genreOf, lib, type Album, type Track } from '../library'
 import { onMenu } from '../menu'
 import { player } from '../player'
+import { store } from '../store'
 import { ink } from '../theme'
 import type { View } from './view'
 
@@ -55,7 +56,7 @@ export function browse(box: HTMLElement): View {
       for (const x of albums.slice(i * across, (i + 1) * across)) { const b = el<HTMLButtonElement>`<button class="al" title="${[x.title, x.artist, x.year || ''].filter(Boolean).join(', ')}"><img alt="" src="${cover(x, across < 3 ? 640 : 128)}"><b>${x.title}</b></button>`; b.onclick = () => lib.set('album', x); b.ondblclick = () => player.play(x.tracks); onMenu(b, () => albumMenu(x)); r.append(b) }
       return r
     },
-    mark(r, i) { [...r.children].forEach((b, k) => { const x = albums[i * across + k]; b.classList.toggle('now', x === player.track?.album); b.ariaPressed = String(lib.pick.album === x) }) },
+    mark(r, i) { [...r.children].forEach((b, k) => { const x = albums[i * across + k]; b.classList.toggle('now', x === player.mine?.album); b.ariaPressed = String(lib.pick.album === x) }) },
   })
   const lay = () => { const w = c.clientWidth - 14; across = Math.max(1, Math.floor((w + 9) / 100)); const top = c.scrollTop; grid.set(Math.ceil(albums.length / across), Math.floor((w - (across - 1) * 9) / across) + 32); c.scrollTop = top; grid.paint() }
   return {
@@ -100,7 +101,7 @@ export function cascade(box: HTMLElement): View {
 /** Wall: every album, stacked on the year it came out. Long collections are gathered into runs of years. */
 export function wall(box: HTMLElement): View {
   let tiles = new Map<Album, HTMLElement>(), years: { y: number; albums: Album[]; e: HTMLElement }[] = [], of: Album[] | null = null, was = ''
-  const now = () => { for (const [a, b] of tiles) b.classList.toggle('now', a === player.track?.album) }
+  const now = () => { for (const [a, b] of tiles) b.classList.toggle('now', a === player.mine?.album) }
   const dim = () => {
     const on = new Set(lib.pool('album', 'year').map((t) => t.album)), { album, year } = lib.pick, bin = (a: Album) => (a.year ? Math.floor(a.year / lib.span) * lib.span : 0)
     for (const [a, b] of tiles) { b.classList.toggle('dim', !on.has(a) || (album !== undefined && album !== a) || (year !== undefined && year !== bin(a))); b.ariaPressed = String(album === a) }
@@ -142,10 +143,13 @@ export function wall(box: HTMLElement): View {
   return { track: now, size: lay, fresh: lay }
 }
 
+/** Why there's nothing to show of what's worked out from the sound. */
+export const unheard = () => (lib.all.some((t) => !t.energy) ? (store.options.study ? 'Songs are still being analyzed.' : 'Turn on Song analysis in Settings > Library.') : 'No steady beat in any of these.')
+
 /** Tempo: how many songs there are at each speed. Every point is a pick. */
 export function tempo(box: HTMLElement): View {
   const speeds = Array.from({ length: 13 }, (_, i) => 60 + i * 10)
-  box.append(el`<canvas></canvas>`, el`<div class="bins"></div>`, el`<p class="none">None of these songs say how fast they are.</p>`)
+  box.append(el`<canvas></canvas>`, el`<div class="bins"></div>`, el`<p class="none"></p>`)
   const cv = $<HTMLCanvasElement>('canvas', box), none = $('.none', box), bins = speeds.map((b) => { const e = el<HTMLButtonElement>`<button aria-label="${b} beats a minute"><span>${b}</span></button>`; e.onclick = () => lib.set('bpm', b); onMenu(e, () => pickMenu('bpm', b, `${b} bpm`, (t) => beat(t) === b)); return e })
   $('.bins', box).append(...bins)
   let v = speeds.map(() => 0)
@@ -162,14 +166,13 @@ export function tempo(box: HTMLElement): View {
     v.forEach((k, i) => { const on = lib.pick.bpm === speeds[i]; c.fillStyle = on ? ink('spark') : ink('chart-line'); c.beginPath(); c.arc(X(i), Y(k), on ? 6 : 3.6, 0, 7); c.fill() })
   }
   const label = () => bins.forEach((e, i) => { $('span', e).hidden = box.offsetWidth < 430 && i % 2 === 1 })
-  return {
-    skin: draw, size() { label(); draw() },
-    fresh() {
+  const fresh = () => {
       const m = count(lib.pool('bpm'), beat)
       v = speeds.map((b) => m.get(b) ?? 0)
+      none.textContent = unheard()
       none.hidden = v.some(Boolean); $('.bins', box).hidden = cv.hidden = !none.hidden
       bins.forEach((e, i) => { e.ariaPressed = String(lib.pick.bpm === speeds[i]); e.disabled = !v[i]; e.title = many(v[i], 'song') })
       draw()
-    },
   }
+  return { skin: draw, size() { label(); draw() }, fresh, learned: fresh }
 }

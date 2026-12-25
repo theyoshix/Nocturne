@@ -5,8 +5,10 @@ import '@fontsource/tektur/600.css'
 import '@fontsource/tektur/700.css'
 import './styles.css'
 import { queueList, stopping } from './actions'
+import { away, unpackBag } from './away'
 import { backend, type Given, type Shape } from './backend'
 import { desk } from './desk'
+import { theater } from './theater'
 import { $, $$, el, html, icon, many, tell } from './dom'
 import { frameItems } from './experiments/frames'
 import { frame } from './frame'
@@ -28,6 +30,8 @@ import { changed, load, setPrefs, store, type Prefs } from './store'
 import { current, LOOKS, onColors, shape, strip as bare, wear, type Changes, type LookId } from './theme'
 import { slim, type Act } from './slim'
 import { wheel } from './wheel'
+import { unpack } from './parcels'
+import { wants } from './wants'
 import { words } from './words'
 
 const app = $('#app')
@@ -53,32 +57,42 @@ if (column(sort)) { lib.sort = column(sort); lib.down = !!down }
 lib.fill(from.shelf)
 lib.setLists(from.lists)
 radio.start(from.stations, saved['ui.heard'])
-player.restore(saved, from.shows, from.waiting)
+wants.start()
+// Listening comes first: a file that's gone is reported at once.
+player.listen()
+await backend.ready()
+player.restore(saved, from.shows, from.waiting, from.back)
 pods.start(from.shows, from.waiting)
 words.lookup = saved['ui.lookup'] === 'on'
 luna.start(saved['ui.notes'], saved['ui.cloud'] === 'on')
-player.listen()
+const was = from.back ? unpackBag(from.back.bag) : 'full'
 
 app.append(
-  el`<header class="top" data-tauri-drag-region><b data-tauri-drag-region>Nocturne</b><span data-tauri-drag-region></span><button class="do" data-do="settings" aria-label="Settings" title="Settings">${icon.tune}</button><button class="do" data-do="small" aria-label="Small window" title="Small window">${icon.small}</button>${backend.real && html`<button data-w="min" aria-label="Minimize">${icon.min}</button><button data-w="max" aria-label="Maximize">${icon.grow}</button><button data-w="close" aria-label="Close">${icon.close}</button>`}</header>`,
+  el`<header class="top" data-tauri-drag-region><b data-tauri-drag-region>Nocturne</b><span data-tauri-drag-region></span><button class="do" data-do="hall" aria-label="Theater" title="Theater">${icon.hall}</button><button class="do" data-do="settings" aria-label="Settings" title="Settings">${icon.tune}</button><button class="do" data-do="small" aria-label="Small window" title="Small window">${icon.small}</button>${backend.real && html`<button data-w="min" aria-label="Minimize">${icon.min}</button><button data-w="max" aria-label="Maximize">${icon.grow}</button><button data-w="close" aria-label="Close">${icon.close}</button>`}</header>`,
   el`<main></main>`,
 )
-const main = $('main'), stage = frame(main), set = settings(app, from)
+const main = $('main'), stage = frame(main), set = settings(app, from), hall = theater(app, (on) => { stage.rest(on); drift() })
 
 // ---- how much of a window there is
-const resize = (to: Shape) => {
+const resize = async (to: Shape) => {
   if (to === size) return
-  const was = size
+  hall.close()
+  const before = size
   size = to
   document.body.classList.toggle('slimmed', to !== 'full')
   if (to !== 'full') { stage.rest(true); if (store.prefs.tiny !== to) setPrefs({ tiny: to }) }
   strip.show(to === 'slim'); little.show(to === 'mini')
   if (to === 'full') stage.rest(false)
-  if (store.prefs.zoom !== 1 && (was === 'full' || to === 'full')) apply.zoom!()
+  if (store.prefs.zoom !== 1 && (before === 'full' || to === 'full')) apply.zoom!()
+  drift()
   // Solid again before it grows, and only see-through once it's small.
   if (to === 'full') float(false)
-  void backend.small(to).then(() => { if (size === to && to !== 'full') float(true) }, (e) => tell(String(e)))
+  await backend.small(to).then(() => { if (size === to && to !== 'full') float(true) }, (e) => tell(String(e)))
 }
+/** For things that are on a pane: they can't be seen in a small window, nor behind the Theater. */
+const front = () => { hall.close(); void resize('full') }
+/** The Theater's in the full window too. */
+const watch = async (f: () => void) => { if (size !== 'full') await resize('full'); f() }
 const other = () => resize(size === 'slim' ? 'mini' : 'slim'), small = () => resize(size === 'full' ? store.prefs.tiny : 'full')
 const lets = () => setPrefs({ through: !store.prefs.through })
 const outside = (): (Do | '-')[] => [
@@ -90,6 +104,7 @@ const outside = (): (Do | '-')[] => [
 const acts = (): Act[] => [
   { say: `Shuffle: ${player.shuffle ? 'on' : 'off'}`, icon: 'shuffle', on: player.shuffle, stay: true, run: () => player.setShuffle(!player.shuffle) },
   { say: `Repeat: ${{ off: 'off', all: 'the list', one: 'this song' }[player.repeat]}`, icon: 'repeat', on: player.repeat !== 'off', stay: true, run: nextRepeat },
+  { say: `Lyrics: ${store.prefs.slimWords ? 'on' : 'off'}`, icon: 'words', on: store.prefs.slimWords, stay: true, run: () => setPrefs({ slimWords: !store.prefs.slimWords }) },
   { say: `Fade when idle: ${store.prefs.fade ? 'on' : 'off'}`, icon: 'fade', on: store.prefs.fade, stay: true, run: () => setPrefs({ fade: !store.prefs.fade }) },
   { say: `Clickthrough: ${store.prefs.through ? 'on' : 'off'}`, icon: 'through', on: store.prefs.through, run: lets },
   { say: 'Mini', icon: 'mini', run: other }, { say: 'Full window', icon: 'grow', run: () => resize('full') }, { say: 'Close Nocturne', icon: 'close', run: () => backend.window('close') },
@@ -99,13 +114,14 @@ changed.add((kind, k) => { if (kind === 'prefs' && k === 'tiny' && size !== 'ful
 const dress = (k: LookId) => { wear(k); backend.save('look', k) }
 const spin = wheel(app, () => ({
   looks: Object.entries(LOOKS).map(([k, l]) => ({ name: l.name, sub: 'Look', run: () => dress(k as LookId) })),
-  sets: stage.sets.map((k) => ({ name: k, sub: 'Arrangement', run: () => stage.arrange(k) })),
-  sizes: (['slim', 'mini'] as const).map((k) => ({ name: k === 'slim' ? 'Slim' : 'Mini', sub: 'Small window', run: () => resize(k) })),
+  sets: stage.sets.map((k) => ({ name: k, sub: 'Arrangement', run: () => { hall.close(); stage.arrange(k) } })),
+  sizes: [...(['slim', 'mini'] as const).map((k) => ({ name: k === 'slim' ? 'Slim' : 'Mini', sub: 'Small window', run: () => void resize(k) })), { name: 'Theater', sub: 'Full screen', run: () => hall.show() }],
 }), () => size === 'full')
-$('[data-do=settings]').onclick = () => set.open(); $('[data-do=small]').onclick = small
+$('[data-do=settings]').onclick = () => set.open(); $('[data-do=small]').onclick = small; $('[data-do=hall]').onclick = () => hall.show()
 for (const b of $$('[data-w]')) b.onclick = () => backend.window(b.dataset.w as 'min' | 'max' | 'close')
-pods.bring = () => { if (size !== 'full') resize('full'); if (!stage.has('pods')) stage.arrange('Podcasts') }
+pods.bring = () => { front(); if (!stage.has('pods')) stage.arrange('Podcasts') }
 luna.settings = () => set.open('lunaris')
+words.karaoke = () => void watch(() => hall.show(true))
 words.settings = () => set.open('lyrics', 'Look up missing lyrics online')
 menus(app, () => stage.tail())
 native()
@@ -113,7 +129,7 @@ native()
 onMenu(app, () => ({ items: [
   ...stage.tail(), { say: 'Look', more: () => Object.entries(LOOKS).map(([k, l]): Item => ({ say: l.name, on: k === current(), run: () => dress(k as LookId) })) }, { say: 'Frame experiments', more: frameItems }, '-',
   { say: player.on ? 'Pause' : 'Play', note: 'Space', run: () => player.toggle() }, { say: hops()[1], note: 'Ctrl →', run: () => player.go(1) }, { say: hops()[0], note: 'Ctrl ←', run: () => player.go(-1) }, stopping(), { say: 'Save queue as playlist…', off: !player.queue.length, run: queueList }, '-',
-  { say: 'Wheel', note: 'Q', run: () => spin.show() }, { say: 'Small window', note: 'S', run: small }, { say: 'Settings', note: 'Ctrl ,', run: () => set.open() },
+  { say: 'Theater', note: 'F', run: () => hall.show() }, { say: 'Karaoke', note: 'K', run: () => hall.show(true) }, { say: 'Wheel', note: 'Q', run: () => spin.show() }, { say: 'Small window', note: 'S', run: small }, { say: 'Settings', note: 'Ctrl ,', run: () => set.open() },
 ] }))
 
 const title = () => { document.title = player.track ? `${player.track.title} – ${player.track.artist}` : 'Nocturne' }
@@ -141,30 +157,40 @@ backend.on('scanned', () => void backend.shelf().then((s) => {
   lib.fill(s)
   player.refresh()
 }, (e) => tell(String(e))))
+backend.on('learned', (l) => lib.learn(l))
+backend.on('studied', ([, of]) => { if (!of) lib.again() })
 backend.on('trouble', (e) => tell(e))
 const mark = () => { document.documentElement.dataset.look = current() }
 onColors(mark); mark()
-// On an OLED screen, things that never move can leave a mark. For looks made for one, everything shifts by a hair every few minutes.
+// On an OLED screen, things that never move can leave a mark. For looks made for one, everything shifts by a hair every few minutes. A
+// small window sits in one place for hours, so that moves itself, by a pixel a minute.
 const SHIFTS = [[0, 0], [1, 1], [2, 0], [1, -1], [0, -2], [-1, -1], [-2, 0], [-1, 1]]
 let shift = 0, shifting = 0
-const drift = () => { clearInterval(shifting); shift = 0; const go = () => { app.style.translate = shape().drift ? SHIFTS[shift++ % SHIFTS.length].map((v) => `${v}px`).join(' ') : '' }; go(); if (shape().drift) shifting = window.setInterval(go, 180_000) }
+function drift() {
+  clearInterval(shifting); shift = 0
+  const full = size === 'full', on = shape().drift || hall.open || (!full && store.prefs.creep), go = () => { app.style.translate = on && full ? SHIFTS[shift++ % SHIFTS.length].map((v) => `${v}px`).join(' ') : '' }
+  go()
+  if (on) shifting = window.setInterval(full ? go : () => backend.creep(++shift), full ? 180_000 : 60_000)
+}
+apply.creep = drift
 onColors(drift); drift()
 
 // ---- what the keys do, here and anywhere
-const find = () => ($('.mp:not([hidden]) input[type=search]') as HTMLInputElement | null)?.select(), mine = (f: (t: NonNullable<typeof player.track>) => void) => () => { if (player.track && !player.aside) f(player.track) }
+const find = () => { if (hall.open) front(); ($('.mp:not([hidden]) input[type=search]') as HTMLInputElement | null)?.select() }, mine = (f: (t: NonNullable<typeof player.track>) => void) => () => { if (player.mine) f(player.mine) }
 const act = (group: string, l: Record<string, [name: string, key: string, run: () => void]>) => { for (const [id, [name, key, run]] of Object.entries(l)) ACTS[id] = { name, group, key, run } }
 act('Playing', {
   toggle: ['Play or pause', 'Space', () => player.toggle()], next: ['Next song', 'Ctrl+ArrowRight', () => player.go(1)], prev: ['Previous song', 'Ctrl+ArrowLeft', () => player.go(-1)],
   ahead: ['Seek forward', 'Shift+ArrowRight', () => player.seek(player.t + P().skip)], back: ['Seek back', 'Shift+ArrowLeft', () => player.seek(player.t - P().skip)],
-  radio: ['Toggle radio', 'KeyR', () => { if (!radio.swap()) { resize('full'); stage.arrange('Radio') } }],
-  lunaris: ['Lunaris', 'KeyT', () => { if (size !== 'full') resize('full'); if (!stage.has('lunaris')) stage.arrange('Lunaris'); setTimeout(() => $('.mp:not([hidden]) .lu textarea')?.focus(), 60) }],
+  radio: ['Toggle radio', 'KeyR', () => { if (!radio.swap()) { front(); stage.arrange('Radio') } }],
+  lunaris: ['Lunaris', 'KeyT', () => { front(); if (!stage.has('lunaris')) stage.arrange('Lunaris'); setTimeout(() => $('.mp:not([hidden]) .lu textarea')?.focus(), 60) }],
+  history: ['History', 'KeyH', () => { front(); if (!stage.has('history')) stage.arrange('History') }],
   pods: ['Toggle podcast', 'KeyP', () => { if (!pods.swap()) pods.bring() }], faster: ['Podcast faster', 'BracketRight', () => pods.step(1)], slower: ['Podcast slower', 'BracketLeft', () => pods.step(-1)],
   shuffle: ['Shuffle', '', () => player.setShuffle(!player.shuffle)], repeat: ['Repeat', '', nextRepeat], last: ['Stop after this song', '', () => player.stopAfter(!player.last)],
 })
-act('Volume', { louder: ['Volume up', 'Ctrl+ArrowUp', () => player.volume(player.vol + P().step)], quieter: ['Volume down', 'Ctrl+ArrowDown', () => player.volume(player.vol - P().step)], mute: ['Mute', 'KeyM', () => player.mute()] })
+act('Volume', { louder: ['Volume up', 'Ctrl+ArrowUp', () => player.volume(player.level + P().step)], quieter: ['Volume down', 'Ctrl+ArrowDown', () => player.volume(player.level - P().step)], mute: ['Mute', 'KeyM', () => player.mute()] })
 act('Equalizer', { eq: ['Equalizer on or off', '', toggleEq], eqNext: ['Next preset', '', () => nextPreset(1)], eqPrev: ['Previous preset', '', () => nextPreset(-1)], eqFlip: ['Compare A and B', '', flip] })
-act('Current song', { love: ['Heart', 'KeyL', () => (player.live ? void radio.heart(player.live.s) : mine((t) => lib.love([t], !t.love))())], ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`rate${n}`, [many(n, 'star'), `Ctrl+Digit${n}`, mine((t) => lib.rate([t], n))]])), tags: ['Edit tags', 'KeyE', mine((t) => editTags([t]))], rate0: ['Clear rating', 'Ctrl+Digit0', mine((t) => lib.rate([t], 0))] })
-act('Nocturne', { find: ['Search', 'Ctrl+KeyF', find], wheel: ['Wheel', 'KeyQ', () => spin.show()], settings: ['Settings', 'Ctrl+Comma', () => set.open()], full: ['Full window', '', () => resize('full')], slim: ['Small window', 'KeyS', small], swap: ['Swap Slim and Mini', '', other], through: ['Clickthrough', '', lets] })
+act('Current song', { love: ['Heart', 'KeyL', () => (player.live ? void radio.heart(player.live.s) : mine((t) => lib.love([t], !t.love))())], ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`rate${n}`, [many(n, 'star'), `Ctrl+Digit${n}`, mine((t) => lib.rate([t], n))]])), want: ['Add to want list', 'KeyW', () => { const w = wants.on(); if (w) void wants.flip(w); else if (player.live && !player.live.name) tell('This station hasn’t said what’s on.', false); else if (player.track && !player.pod) tell('You have this one.', false) }], tags: ['Edit tags', 'KeyE', mine((t) => editTags([t]))], rate0: ['Clear rating', 'Ctrl+Digit0', mine((t) => lib.rate([t], 0))] })
+act('Nocturne', { find: ['Search', 'Ctrl+KeyF', find], wheel: ['Wheel', 'KeyQ', () => spin.show()], hall: ['Theater', 'KeyF', () => void watch(hall.toggle)], sing: ['Karaoke', 'KeyK', () => void watch(hall.karaoke)], settings: ['Settings', 'Ctrl+Comma', () => set.open()], full: ['Full window', '', () => resize('full')], slim: ['Small window', 'KeyS', small], swap: ['Swap Slim and Mini', '', other], through: ['Clickthrough', '', lets] })
 backend.on('press', (what) => (what === 'play' ? !player.on && player.toggle() : what === 'pause' ? player.on && player.toggle() : ACTS[what]?.run()))
 addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement
@@ -181,11 +207,18 @@ const given = (g: Given) => {
   if (songs.length) player.play(songs)
   if (g.lists) void backend.lists().then((l) => lib.setLists(l), (e) => tell(String(e)))
   if (g.folders || g.lists) tell([g.folders && `${many(g.folders, 'folder')} added`, g.lists && `${many(g.lists, 'playlist')} added`].filter(Boolean).join(', ') + '.', false)
-  else if (g.lost) tell(songs.length ? `${many(g.lost, 'file')} skipped: only songs in your folders can be played.` : 'Nocturne plays songs from the folders you’ve added. Drop the folder it’s in, and it’ll be there.')
+  else if (g.lost) tell(`${many(g.lost, 'file')} skipped: not music.`)
+  if (g.parcel.length) { if (size !== 'full') resize('full'); void unpack(g.parcel) }
 }
 backend.on('given', given)
 
 await document.fonts.ready
 empty()
 stage.start(saved['ui.set'], saved['ui.panes'])
+// Back from the tray, it's as big as it was, and picks up what's on by now.
+if (was !== 'full') await resize(was)
+await backend.ready()
+const now = await backend.here()
+if (now) player.meet(now)
+away(() => { hall.close(); return size })
 if (from.given) given(from.given)

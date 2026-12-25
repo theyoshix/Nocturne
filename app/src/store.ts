@@ -6,7 +6,9 @@ import type { Part } from './crop'
 import { tell } from './dom'
 import { ten } from './eq'
 import type { Frame } from './experiments/frames'
+import type { SortKey } from './library'
 import type { Luna } from './lunaris'
+import type { SceneId } from './theater'
 import type { Backdrop, Corners } from './theme'
 
 export interface Preset { name: string; bands: Band[]; pre: number }
@@ -38,6 +40,8 @@ export interface Prefs {
   wallCrops: Record<string, Part>
   /** Colors you've picked lately. */
   inks: string[]
+  /** The columns of song lists. None means whichever fit. */
+  columns: SortKey[]
   zoom: number; rays: boolean; glide: 'windows' | 'on' | 'off'
   /** Corners other than the look's own. */
   corners: 'look' | Corners
@@ -45,12 +49,18 @@ export interface Prefs {
   frame: Frame; apart: boolean
   /** The small window: which one, whether it goes see-through when left alone, after how long and how far, and whether the mouse goes through it. */
   tiny: 'slim' | 'mini'; fade: boolean; fadeAfter: number; fadeTo: number; through: boolean
+  /** The line being sung in the slim one, and moving about by a pixel for OLED screens. */
+  slimWords: boolean; creep: boolean
+  /** The Theater: what it shows, whether over the whole screen, and how much of the singing karaoke leaves in, out of a hundred. */
+  hall: SceneId; hallFull: boolean; /** Holograms shows covers as they are, and not as solids. */ hallFlat: boolean; vocals: number
   /** How far along the song is, on the taskbar button. */
   taskbar: boolean
   /** Lunaris: which model she uses, and what she may do. */
   luna: Luna
   /** Pictures of her, besides her own: all of them, the one that's chosen, and how each is framed. */
   arts: string[]; art: string; artCrops: Record<string, Framed>
+  /** When she moves, if her picture can. */
+  artMoves: 'talk' | 'always' | 'off'
   /** What each key does while Nocturne is in front. Empty means no key. */
   keys: Record<string, string>
 }
@@ -58,15 +68,15 @@ export const PREFS: Prefs = {
   click: 'play', taps: 1, start: 'pause', shuffle: 'songs', favor: 'none', spread: true, dj: 'off', curve: 'ear', step: 5, skip: 10, ignore: 'the, a, an', presets: [],
   eqSpan: 12, eqLock: false, eqLive: true, eqOther: null, eqSlot: 'A', eqEach: false, eqBy: {}, scene: 'look', walls: [], wall: '', wallBlur: 0, wallDim: 30, wallFit: 'fill', wallAt: 'center', wallCrops: {}, inks: [],
   podSpeed: 1, podBack: 15, podAhead: 30, podAfter: 'stop', podTidy: false, podLook: false,
-  late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, zoom: 1, rays: true, glide: 'on', corners: 'look', frame: 'off', apart: false, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, taskbar: true, keys: {},
+  late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], zoom: 1, rays: true, glide: 'on', corners: 'look', frame: 'off', apart: false, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, hall: 'cover', hallFull: true, hallFlat: false, vocals: 0, taskbar: true, keys: {},
   luna: { from: 'here', here: '', other: '', way: 'openai', models: {}, can: { search: 'on', lists: 'ask', queue: 'ask', play: 'ask' }, review: true, remember: false },
-  arts: [], art: '', artCrops: {},
+  arts: [], art: '', artCrops: {}, artMoves: 'talk',
 }
 export const AUDIO: Audio = {
   device: null, mode: 'shared', timing: 'event', buffer_ms: 100, rate: null, level: 'off', preamp: 0, no_clip: true, unknown: -6, between: 'straight', cross: 5, gap: 2, cross_skip: false, cross_album: false, trim: false, fade_ms: 150,
   eq_on: false, bands: [], eq_pre: 0, eq_room: true, balance: 0, mono: false, feed: 0, radio: 2,
 }
-export const OPTIONS: Options = { count_part: 0.5, count_secs: 240, look: true, watch: true, short: 0, copies: true, tray: false, close: 'go', min: 'go', boot: false, quiet: false, media: true, tell: false, keys: {} }
+export const OPTIONS: Options = { count_part: 0.5, count_secs: 240, look: true, watch: true, study: true, duck: true, duck_to: 0.35, talk: {}, short: 0, copies: true, tray: false, rest: true, close: 'go', min: 'go', boot: false, quiet: false, media: true, history: true, follow: true, videos: false, skip: {}, tell: false, keys: {} }
 
 export const store = { audio: AUDIO, options: OPTIONS, prefs: PREFS, /** Shortcuts that another program already has. */ taken: [] as string[] }
 export type Kind = 'audio' | 'options' | 'prefs'
@@ -97,6 +107,8 @@ export function load(audio: Audio, options: Options, prefs: Partial<Prefs> & { f
   if (prefs.favour && !prefs.favor) prefs.favor = prefs.favour
   if (prefs.move === 'off' && !prefs.glide) prefs.glide = 'off'
   if (prefs.backdrop === false && !prefs.scene) prefs.scene = 'plain'
+  // Her picture ended at the hips once.
+  if (prefs.artCrops?.['']) { const { '': was, ...rest } = prefs.artCrops, all = was.body.w > 0.998 && was.body.h > 0.998, on = ({ x, y, w, h }: Part): Part => ({ x: (10 + x * 640) / 635, y: Math.max(0, (y * 710 - 10) / 1490), w: Math.min(1, (w * 640) / 635), h: (h * 710) / 1490 }); prefs.artCrops = { ...rest, her: { body: all ? was.body : on(was.body), face: on(was.face) } } }
   // Presets had ten bands once.
   if (prefs.presets) prefs.presets = prefs.presets.map((p) => { const eq = (p as { eq?: number[] }).eq; return p.bands ? p : { name: p.name, ...ten(eq ?? [], p.pre) } })
   store.audio = { ...AUDIO, ...audio }; store.options = { ...OPTIONS, ...options }

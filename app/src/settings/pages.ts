@@ -2,7 +2,7 @@
 import { listMenu, readList, sleeping } from '../actions'
 import { sure } from '../ask'
 import { backend, type Audio, type Device, type Options } from '../backend'
-import { cropWall, partly } from '../crop'
+import { cropWall, lay } from '../crop'
 import { $, $$, el, html, icon, many, PATHS, tell } from '../dom'
 import { PRESETS, room, small } from '../eq'
 import { preset, presets, savePreset, setEq, wearPreset } from '../eqedit'
@@ -11,6 +11,7 @@ import { ACTS, alone, assign, combo, keyOf, sayKeys } from '../keys'
 import { lib } from '../library'
 import { lunarisPage } from '../luna/page'
 import { luna } from '../lunaris'
+import { forgot } from '../panes/history'
 import { openMenu } from '../menu'
 import { player } from '../player'
 import { pods, times } from '../podcasts'
@@ -38,7 +39,7 @@ export interface Row {
 export interface Card { title: string; rows: Row[]; /** Takes the whole width. */ wide?: boolean }
 export interface Page { id: string; name: string; icon: keyof typeof PATHS; /** How things stand, in a few words. */ say(): string; stage(): Control; cards: Card[] }
 /** What the pages need from the window. */
-export interface Win { folders: string[]; podsFolder: string; version: string; data: string; devices: Device[]; scanning: string; measuring: [number, number]; go(page: string, row?: string): void; refresh(): void; addFolder(): void }
+export interface Win { folders: string[]; podsFolder: string; version: string; data: string; devices: Device[]; scanning: string; measuring: [number, number]; studying: [number, number]; close(): void; go(page: string, row?: string): void; refresh(): void; addFolder(): void }
 
 const oops = (e: unknown) => tell(`Couldn’t do that: ${e}.`)
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -50,6 +51,13 @@ const row = <T>(name: string, note: Row['note'], b: Bind<T>, make: (b: Bind<T>) 
 /** Something to press. */
 const doing = (name: string, note: Row['note'], make: () => Control, more: Partial<Row> = {}): Row => ({ name, note, make, ...more })
 const secs = (v: number) => `${v} s`, db = (v: number) => (v ? `${v > 0 ? '+' : '−'}${Math.abs(v)} dB` : '0 dB')
+
+/** The programs that turn the music down, besides or without the usual ones. */
+const heeds = () => { const l = Object.entries(store.options.talk), say = (on: boolean) => l.filter(([, v]) => v === on).map(([k]) => k.replace(/^./, (c) => c.toUpperCase())).join(', '), also = say(true), not = say(false); return `Discord, Zoom, Teams and other voice chat${also && `, and ${also}`}.${not && ` Not ${not}.`}` }
+async function talkers(by: HTMLElement) {
+  const l = await backend.talkers().catch(() => []), { talk } = store.options, had = Object.keys(talk).filter((k) => !l.some(([exe]) => exe === k)).map((k): [string, string, boolean] => [k, k.replace(/^./, (c) => c.toUpperCase()), false])
+  openMenu({ title: 'Playing sound now', items: [...l, ...had].length ? [...l, ...had].map(([exe, say, is]) => { const on = talk[exe] ?? is; return { say, on, run: () => { const { [exe]: _, ...rest } = store.options.talk; void setOptions({ talk: !on === is ? rest : { ...rest, [exe]: !on } }) } } }) : [{ say: 'Nothing else', off: true, run() {} }] }, by)
+}
 
 export function pages(win: Win): Page[] {
   let last: Awaited<ReturnType<typeof backend.lastEdit>> = null
@@ -75,12 +83,18 @@ export function pages(win: Win): Page[] {
       { title: 'Scanning', rows: [
         row('Scan on startup', '', opt('look'), toggle, { also: 'startup scan rescan' }),
         row('Watch folders', 'Picks up changes within seconds.', opt('watch'), toggle, { also: 'watch monitor folder automatic' }),
+        row('Song analysis', () => { const [n, of] = win.studying; return of && store.options.study ? `Song ${(n + 1).toLocaleString()} of ${of.toLocaleString()}` : 'Finds tempo, key, energy and fake lossless files. Pauses during games.' }, opt('study'), toggle, { also: 'bpm tempo key energy analyze analyse mood dynamic range' }),
+        doing('Fake lossless', () => { const n = lib.all.filter((t) => t.flaw).length; return n ? `${many(n, 'file')} ${n === 1 ? 'sounds' : 'sound'} like lower quality in a bigger file.` : 'None found.' }, () => button('Show', () => { win.close(); lib.only('list', { id: -99, name: 'Fake lossless', ids: [], smart: { all: true, rules: [{ f: 'flaw', op: 'yes', v: '' }], by: 'album', down: false, most: 0 } }) }, () => !lib.all.some((t) => t.flaw)), { also: 'transcode mp3 flac upsampled hi-res spectrum fake' }),
         row('Minimum length', 'Hides samples and sound effects.', opt('short'), (b) => slider({ ...b, set: (short, keep) => void setOptions({ short }, keep).then(async () => { if (keep) { lib.fill(await backend.shelf()); player.refresh() } }).catch(oops) }, { min: 0, max: 120, step: 5, say: (v) => (v ? `${v} s` : 'Off') }), { under: true, also: 'ignore length minimum duration' }),
       ] },
       { title: 'Sorting and play counts', rows: [
         row('Ignored words', '“The Quiet Arcade” sorts under Q.', pref('ignore'), (b) => text(b, 'None'), { under: true, also: 'ignore the a an articles prefix' }),
         row('Count as played at', '', opt('count_part'), (b) => slider(b, { min: 0.1, max: 1, step: 0.05, say: (v) => `${Math.round(v * 100)}%` }), { under: true, also: 'play count' }),
         row('Or after', 'Whichever comes first. Leaving within 20 s counts as a skip.', opt('count_secs'), (b) => slider(b, { min: 30, max: 900, step: 30, say: (v) => `${v / 60} min` }), { under: true, also: 'play count skip' }),
+      ] },
+      { title: 'History', rows: [
+        row('Keep history', 'What you play and when. Stays on this PC.', opt('history'), toggle, { also: 'listening history log stats statistics scrobble last.fm' }),
+        doing('Clear history', 'Play counts are kept.', () => button('Clear…', () => void sure('Clear your history?', 'What was played and when is forgotten for good. Play counts are kept.', 'Clear').then((yes) => { if (yes) void backend.forget(null).then(() => { for (const f of forgot) f(); tell('History cleared.', false) }, oops) })), { also: 'delete listening history privacy' }),
       ] },
       { title: 'Playlists', rows: [
         doing('Import', 'M3U or M3U8.', () => button('Choose file…', () => void readList()), { also: 'import m3u playlist' }),
@@ -110,6 +124,16 @@ export function pages(win: Win): Page[] {
         row('On startup', '', pref('start'), (b) => choice(b, [['pause', 'Resume paused'], ['play', 'Resume playing'], ['empty', 'Empty queue']]), { under: true, also: 'startup resume autoplay radio station' }),
         row('Pause fade', '', aud('fade_ms'), (b) => slider(b, { min: 0, max: 2000, step: 50, say: (v) => (v ? `${v} ms` : 'Off') }), { under: true, also: 'smooth fade stop pause' }),
         doing('Sleep timer', () => (player.last ? 'After this song.' : player.sleepAt ? `In ${Math.max(1, Math.round((player.sleepAt - Date.now()) / 60000))} minutes.` : 'Fades out over the last minute.'), () => { const b = button('Set…', () => openMenu({ items: sleeping() }, b.e)); return b }, { also: 'sleep timer stop after current' }),
+      ] },
+      { title: 'Other apps', rows: [
+        row('Show other apps', 'Spotify, browsers and other players, while nothing’s playing here.', opt('follow'), toggle, { also: 'spotify youtube music tidal apple browser chrome firefox media session smtc now playing external' }),
+        row('Browser videos', 'Music sites always show.', opt('videos'), toggle, { when: () => store.options.follow, also: 'youtube twitch video chrome firefox edge' }),
+        doing('Hidden apps', () => Object.values(store.options.skip).sort().join(', ') || 'None', () => { const b = button('Show again…', () => openMenu({ items: Object.entries(store.options.skip).map(([id, say]) => ({ say, run: () => { const { [id]: _, ...skip } = store.options.skip; setOptions({ skip }) } })) }, b.e), () => !Object.keys(store.options.skip).length); return b }, { when: () => store.options.follow, also: 'spotify ignore block' }),
+      ] },
+      { title: 'Voice chat', rows: [
+        row('Ducking', 'Lowers the music while someone’s talking.', opt('duck'), toggle, { also: 'discord teamspeak zoom teams slack call voice chat duck lower quieter attenuation talking game' }),
+        row('Music level', '', opt('duck_to'), (b) => slider(b, { min: 0, max: 0.9, step: 0.05, say: (v) => `${Math.round(v * 100)}%` }), { under: true, when: () => store.options.duck, also: 'duck amount volume voice' }),
+        doing('Programs', heeds, () => { const b = button('Choose…', () => void talkers(b.e)); return b }, { when: () => store.options.duck, also: 'discord teamspeak zoom teams slack skype voice chat apps browser' }),
       ] },
       { title: 'Song clicks', rows: [
         row('Click', '', pref('taps'), (b) => choice(b, [[1, 'Single'], [2, 'Double']]), { under: true, also: 'double click single' }),
@@ -235,7 +259,8 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         more.onclick = () => void backend.addWall().then((n) => { if (n) { setPrefs({ walls: [...store.prefs.walls.filter((w) => w !== n), n], wall: n, scene: 'picture' }); cropWall(n) } }, oops)
         e.replaceChildren(...walls.map((n) => {
           const w = el`<span><button aria-label="Background" data-w="${n}"><img alt="" src="${backend.wall(n, true)}"></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop background">${icon.crop}</button><button class="rm" title="Remove" aria-label="Remove background">${icon.close}</button></div></span>`
-          $('img', w).style.setProperty('object-view-box', partly(store.prefs.wallCrops[n]))
+          const i = $<HTMLImageElement>('img', w)
+          i.onload = () => lay(i, store.prefs.wallCrops[n], 9 / 16)
           $('button', w).onclick = () => setPrefs({ wall: n, scene: 'picture' })
           $('.cr', w).onclick = () => cropWall(n)
           $('.rm:not(.cr)', w).onclick = () => { const left = store.prefs.walls.filter((x) => x !== n), { [n]: _, ...wallCrops } = store.prefs.wallCrops; setPrefs({ walls: left, wallCrops, ...(store.prefs.wall === n && { wall: left.at(-1) ?? '' }) }); void backend.dropWall(n).catch(oops) }
@@ -326,6 +351,8 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
     id: 'small', name: 'Small window', icon: 'small', say: () => `${store.prefs.tiny === 'slim' ? 'Slim' : 'Mini'}${store.prefs.through ? ', clickthrough' : ''}`, stage: stage.floating, cards: [
       { title: 'Window', rows: [
         row('Style', () => (store.prefs.tiny === 'slim' ? 'Cover, song and progress.' : 'Full controls, with Up next or lyrics.'), pref('tiny'), (b) => choice(b, [['slim', 'Slim'], ['mini', 'Mini']]), { under: true, also: 'over a game compact overlay miniature' }),
+        row('Lyrics', 'Slim shows the line being sung.', pref('slimWords'), toggle, { also: 'lyric words karaoke slim line' }),
+        row('Pixel shift', 'For OLED screens. Always on with Blackout.', pref('creep'), toggle, { also: 'oled burn-in burn in move pixel shift orbit' }),
         doing('Shortcut', () => (keyOf('slim') ? `${sayKeys(keyOf('slim')).join(' ')} opens and closes it.` : 'None set.'), () => button('Change…', () => win.go('keys', ACTS.slim.name)), { also: 'always on top game overlay' }),
       ] },
       { title: 'Transparency', rows: [
@@ -381,6 +408,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('Close button', '', opt('close'), (b) => choice(b, [['go', 'Exit'], ['hide', 'Hide to tray']]), { under: true, also: 'close tray background exit' }),
         row('Minimize button', '', opt('min'), (b) => choice(b, [['go', 'Taskbar'], ['hide', 'Tray']]), { under: true, also: 'minimize tray background' }),
         row('Tray icon', 'Always there while the window is in the tray.', opt('tray'), toggle, { also: 'tray notification icon' }),
+        row('Memory saver', 'Unloads the window in the tray.', opt('rest'), toggle, { when: hides, also: 'ram memory unload background tray' }),
       ] },
       { title: 'Startup', rows: [
         row('Start with Windows', '', opt('boot'), toggle, { also: 'startup boot login autostart' }),

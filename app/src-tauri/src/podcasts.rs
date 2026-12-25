@@ -387,8 +387,8 @@ impl Pods {
         tell(Fetch { id, state: "coming", of: guess, ..Default::default() });
         let r = pull(&Url::parse(&url).map_err(say)?, &part, line, |done, of| tell(Fetch { id, state: "coming", done, of: if of > 0 { of } else { guess }, ..Default::default() }), &room).and_then(|_| {
             let kind = sniff(&part).or_else(|| Some(feeds::ending(&url)).filter(|e| crate::audio::decode::EXTENSIONS.contains(&e.as_str()))).unwrap_or_else(|| "mp3".into());
-            let name = safe(&if at > 0 { format!("{} {title}", feeds::day(at)) } else { title }, 110);
-            let home = dir.join(safe(&show, 60));
+            let name = safe(&if at > 0 { format!("{} {title}", feeds::day(at)) } else { title }, 110, "Podcast");
+            let home = dir.join(safe(&show, 60, "Podcast"));
             std::fs::create_dir_all(&home).map_err(room)?;
             let to = (1..).map(|n| home.join(if n == 1 { format!("{name}.{kind}") } else { format!("{name} ({n}).{kind}") })).find(|p| !p.exists()).unwrap_or_default();
             std::fs::rename(&part, &to).map_err(room)?;
@@ -481,13 +481,13 @@ fn count(p: &Path) -> Option<f64> {
     }
 }
 
-/// A name Windows will take for a file or a folder.
-fn safe(s: &str, most: usize) -> String {
+/// A name Windows will take for a file or a folder. `or` is for when there's nothing left of it.
+pub(crate) fn safe(s: &str, most: usize, or: &str) -> String {
     let s: String = s.replace(": ", " - ").chars().map(|c| match c { '/' | '\\' | '|' | ':' => '-', '"' => '\'', '<' | '>' | '*' | '?' => ' ', c if c.is_control() => ' ', c => c }).collect();
     let s: String = s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(most).collect();
     let s = s.trim_matches(|c: char| c == '.' || c == ' ');
     let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
-    if s.is_empty() { "Podcast".into() } else if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT"))) { format!("_{s}") } else { s.into() }
+    if s.is_empty() { or.into() } else if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT"))) { format!("_{s}") } else { s.into() }
 }
 
 #[cfg(test)]
@@ -495,7 +495,7 @@ mod tests {
     use super::*;
     use std::{net::TcpListener, sync::mpsc::{Receiver, channel}};
 
-    fn lib(n: &str) -> Arc<Library> { let d = std::env::temp_dir().join(format!("nocturne-pods-{n}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); Arc::new(Library::open(&d).unwrap()) }
+    fn lib(n: &str) -> Arc<Library> { let d = crate::tests_dir().join(format!("nocturne-pods-{n}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); Arc::new(Library::open(&d).unwrap()) }
     /// Its number, headers and body, and how many bytes to send before hanging up.
     type Answer = (u16, Vec<(&'static str, String)>, Vec<u8>, usize);
     /// A pretend podcast site. `f` gets the path and everything that was asked.
@@ -692,8 +692,8 @@ mod tests {
 
     #[test]
     fn names_windows_will_take() {
-        for (a, b) in [("Part 1: The \"End\"?", "Part 1 - The 'End'"), ("a/b\\c|d", "a-b-c-d"), ("  ...  ", "Podcast"), ("con", "_con"), ("NUL.txt", "_NUL.txt"), ("Fine.", "Fine")] { assert_eq!(safe(a, 60), b) }
-        assert_eq!(safe(&"é".repeat(500), 60).chars().count(), 60);
+        for (a, b) in [("Part 1: The \"End\"?", "Part 1 - The 'End'"), ("a/b\\c|d", "a-b-c-d"), ("  ...  ", "Podcast"), ("con", "_con"), ("NUL.txt", "_NUL.txt"), ("Fine.", "Fine")] { assert_eq!(safe(a, 60, "Podcast"), b) }
+        assert_eq!(safe(&"é".repeat(500), 60, "").chars().count(), 60);
     }
 
     #[test]

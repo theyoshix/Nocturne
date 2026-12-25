@@ -32,6 +32,8 @@ export const PATHS = {
   flask: 'M8 1h8v3h-1v6l6.500 11a1.500 1.500 0 0 1-1.300 2.300H3.800A1.500 1.500 0 0 1 2.500 21L9 10V4H8zM11.500 4v7l-3 5h7l-3-5V4z',
   crop: 'M6 1h3v14h14v3h-5v5h-3v-5H6V9H1V6h5zM11 6h7v7h-3V9h-4z', send: 'M2 3l20 9-20 9 3-7.500 9-1.500-9-1.500z', stop: 'M5 5h14v14H5z',
   lunaris: 'M3 1.500l6 4.500h6l6-4.500V13a9 9.500 0 0 1-18 0zM8.300 11a1.500 2.200 0 1 0 0 4.400a1.500 2.200 0 1 0 0-4.400zM15.700 11a1.500 2.200 0 1 0 0 4.400a1.500 2.200 0 1 0 0-4.400z',
+  hall: 'M2 2h20v4H2zM3 7h7c-.300 6-2.500 10-7 12zM21 7h-7c.300 6 2.500 10 7 12zM2 20h20v2H2z',
+  want: 'M5 2h14v20l-7-5.500L5 22z', trail: 'M2 16h6v6H2zM9 2h6v6H9zM16 16h6v6h-6zM5.500 15l4-7 2 1-4 7zM12.500 9l2-1 4 7-2 1z',
   look: 'M12 2a10 10 0 1 0 0 20zM14 2.200v19.600A10 10 0 0 0 14 2.200z', lay: 'M3 3h18v7H3zM3 12h10v9H3zM15 12h6v9h-6z', small: 'M3 3h18v18H3zM12 12v7h7v-7z',
 }
 export const icon = Object.fromEntries(Object.entries(PATHS).map(([k, d]) => [k, svg(d)])) as Record<keyof typeof PATHS, Markup>

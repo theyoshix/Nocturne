@@ -1,15 +1,16 @@
 // What can be done with a song, an album or a whole group of songs. Every pane's right-click menu is put together here.
-import { backend, EPISODE, type Episode, type Show, type Station } from './backend'
+import { backend, EPISODE, type Episode, type Show, type Station, type Want } from './backend'
 import { ask, sure } from './ask'
-import { html, long, many, tell } from './dom'
+import { html, icon, long, many, tell } from './dom'
 import { genreOf, lib, summary, type Album, type Picked, type Pick, type Track } from './library'
 import { openMenu, type Item, type Menu } from './menu'
-import { player } from './player'
+import { parts, player, type Visit } from './player'
 import { pods, SPEEDS, times } from './podcasts'
 import { radio, type Past } from './radio'
 import { sayRules, type List } from './smart'
 import { editSmart } from './smartedit'
-import { store } from './store'
+import { setOptions, store } from './store'
+import { STORES, wants, type Wish } from './wants'
 import { editTags, MOST } from './tagedit'
 
 const oops = (e: unknown) => tell(`Couldn’t do that: ${e}.`)
@@ -28,13 +29,21 @@ export function act(l: Track[], i: number) {
 export const tap = (e: MouseEvent, l: Track[], i: number) => { if (store.prefs.taps === 1 ? e.detail < 2 : e.detail === 2) act(l, i) }
 /** The station this stands for, if it isn't a song. */
 const airing = (t: Track) => (player.live?.track === t ? player.live.s : undefined)
-/** Five stars and a heart as one small thing to click. Stations only have the heart, and episodes have how fast they go instead. */
-export const marks = (t: Track) => { const s = airing(t); return player.pod?.track === t ? html`<button class="pace" aria-haspopup="menu" title="Speed">${times(player.speed)}</button>` : s ? html`<button class="ht ${radio.kept(s) && 'lit'}" tabindex="-1" aria-label="${radio.kept(s) ? 'On the dial' : 'Not on the dial'}" title="${radio.kept(s) ? 'Take it off the dial' : 'Put it on the dial'}">♥</button>` : html`<button class="st" tabindex="-1" aria-label="${many(t.rating, 'star')}" title="Click to give stars"><b>${'★'.repeat(t.rating)}</b>${'★'.repeat(5 - t.rating)}</button><button class="ht ${t.love && 'lit'}" tabindex="-1" aria-label="${t.love ? 'Loved' : 'Not loved'}" title="Heart">♥</button>` }
+/** The same for another program's song. */
+const visiting = (t: Track) => (player.guest?.track === t ? player.guest : undefined)
+const heart = (t: Track) => html`<button class="ht ${t.love && 'lit'}" tabindex="-1" aria-label="${t.love ? 'Loved' : 'Not loved'}" title="Heart">♥</button>`
+/** For a song that's on and isn't yours yet. */
+const wish = () => { const w = wants.on(), had = w && wants.has(w.title, w.artist); return w && html`<button class="wt ${had && 'lit'}" tabindex="-1" aria-label="${had ? 'On your want list' : 'Not on your want list'}" title="${had ? 'Take it off the want list' : 'Add to want list'}">${icon.want}</button>` }
+/** Five stars and a heart as one small thing to click. Stations only have the heart, episodes have how fast they go instead, and a song from another program says which one. */
+export const marks = (t: Track) => { const s = airing(t), v = visiting(t); return v ? html`<button class="pace" aria-haspopup="menu" title="Playing in ${v.g.name}">${v.g.name}</button>${v.mine ? heart(v.mine) : wish()}` : player.pod?.track === t ? html`<button class="pace" aria-haspopup="menu" title="Speed">${times(player.speed)}</button>` : s ? html`<button class="ht ${radio.kept(s) && 'lit'}" tabindex="-1" aria-label="${radio.kept(s) ? 'On the dial' : 'Not on the dial'}" title="${radio.kept(s) ? 'Take it off the dial' : 'Put it on the dial'}">♥</button>${wish()}` : html`<button class="st" tabindex="-1" aria-label="${many(t.rating, 'star')}" title="Click to give stars"><b>${'★'.repeat(t.rating)}</b>${'★'.repeat(5 - t.rating)}</button>${heart(t)}` }
 /** Whether a click was on one of those, having dealt with it. */
 export function marked(e: MouseEvent, t: Track): boolean {
   const on = e.target as Element, s = on.closest('.st'), p = on.closest('.pace')
+  if (on.closest('.wt')) { const w = wants.on(); if (w) void wants.flip(w); return true }
+  const v = visiting(t)
+  if (p && v) { openMenu(guestMenu(v), p); return true }
   if (p && player.pod) { openMenu({ title: 'Speed', items: pacing(player.pod.show) }, p); return true }
-  if (on.closest('.ht')) { const a = airing(t); if (a) void radio.heart(a); else lib.love([t], !t.love); return true }
+  if (on.closest('.ht')) { const a = airing(t), x = v?.mine ?? t; if (a) void radio.heart(a); else lib.love([x], !x.love); return true }
   if (!s) return false
   const b = s.getBoundingClientRect(), n = Math.min(5, Math.max(1, Math.ceil(((e.clientX - b.left) / b.width) * 5)))
   lib.rate([t], n === t.rating ? 0 : n)
@@ -72,7 +81,7 @@ const placing = (i: number): Item[] => { const l = lib.ordered; return l && !l.s
 
 // ---- stopping
 export const sleeping = (): Item[] => [
-  { say: 'When this song ends', on: player.last, run: () => player.stopAfter(!player.last) },
+  { say: 'When this song ends', on: player.last, off: !!player.guest, run: () => player.stopAfter(!player.last) },
   ...[15, 30, 45, 60, 90, 120].map((m) => ({ say: m < 60 ? `In ${m} minutes` : m === 60 ? 'In an hour' : `In ${m / 60} hours`, run: () => player.sleep(m) })),
   '-', { say: 'Don’t stop', off: !player.sleepAt && !player.last, run: () => { player.sleep(0); player.stopAfter(false) } },
 ]
@@ -102,9 +111,34 @@ export const covers = (a: Album): Item[] => [
 /** `i` is its place in the list on screen, if that's where it was clicked. */
 export const trackMenu = (t: Track, play: () => void, i = -1): Menu => ({ title: t.title, items: [given([t]), { say: 'Play', run: play }, ...queueing([t]), '-', ...about(t), ...(i >= 0 && lib.items.length > 1 ? [tags(lib.items, `Edit tags of all ${lib.items.length.toLocaleString()}…`)] : []), ...placing(i)] })
 /** The song that's on. */
-export const nowMenu = (t: Track): Menu => player.pod?.track === t ? episodeMenu(player.pod.e) : airing(t) ? stationMenu(airing(t)!) : ({ title: t.title, items: [given([t]), { say: player.on ? 'Pause' : 'Play', run: () => player.toggle() }, { say: 'Restart', run: () => player.seek(0) }, stopping(), '-', ...about(t), '-', ...covers(t.album)] })
+export const nowMenu = (t: Track): Menu => visiting(t) ? guestMenu(visiting(t)!) : player.pod?.track === t ? episodeMenu(player.pod.e) : airing(t) ? stationMenu(airing(t)!) : ({ title: t.title, items: [given([t]), { say: player.on ? 'Pause' : 'Play', run: () => player.toggle() }, { say: 'Restart', run: () => player.seek(0) }, stopping(), '-', ...about(t), '-', ...covers(t.album)] })
 const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => tell('Copied.', false), oops)
-const named = (name: string): Item[] => { const t = radio.copy(name); return [{ say: 'Copy the song’s name', run: () => copy(name) }, t ? { say: 'Play your copy of it', run: () => player.play([t]) } : { say: 'You don’t have this one', off: true, run() {} }] }
+/** What can be done about a song you don't have. */
+const missing = (w: Wish): Item[] => [
+  { say: wants.has(w.title, w.artist) ? 'Take off want list' : 'Add to want list', run: () => void wants.flip(w) },
+  { say: 'Find it on', more: () => STORES.map(([say, url]) => ({ say, run: () => backend.openLink(url(encodeURIComponent([w.artist, w.title].filter(Boolean).join(' ')))) })) },
+]
+const named = (name: string, source: string, cover: string): Item[] => { const t = radio.copy(name); return [...(t ? [{ say: 'Play your copy', run: () => player.play([t]) }] : missing({ ...parts(name), album: '', source, cover })), { say: 'Copy the song’s name', run: () => copy(name) }] }
+/** A card on the want list. */
+export function wantMenu(w: Want): Menu {
+  const mine = w.got === null ? undefined : lib.byId.get(w.got)
+  return { title: w.title, items: [
+    ...(mine ? [{ say: 'Play', run: () => player.play([mine]) }, ...queueing([mine]), { say: 'Show its album', run: () => lib.only('album', mine.album) }] : missing(w).slice(1)),
+    { say: 'Copy the song’s name', run: () => copy([w.artist, w.title].filter(Boolean).join(' - ')) }, '-', { say: 'Remove', run: () => void wants.drop([w.id]) },
+  ] }
+}
+/** What another program is playing. */
+function guestMenu({ g, mine }: Visit): Menu {
+  return { title: g.title, items: [
+    ...(mine ? [given([mine])] : []),
+    { say: player.on ? 'Pause' : 'Play', run: () => player.toggle() }, { say: 'Resume music', off: !player.ours.track, run: () => player.leave() }, stopping(), '-',
+    ...(mine ? [{ say: 'Play your copy', run: () => player.play([mine]) }, { say: 'Show its album', run: () => lib.only('album', mine.album) }] : missing({ title: g.title, artist: g.artist, album: g.album, source: g.name, cover: g.cover })),
+    { say: 'Copy the song’s name', run: () => copy([g.artist, g.title].filter(Boolean).join(' - ')) }, '-',
+    ...(g.web ? [] : [{ say: `Open ${g.name}`, run: () => void backend.guestOpen(g.app).catch(oops) }]),
+    { say: 'Dismiss', run: () => player.dismiss() },
+    { say: `Never show ${g.name}`, run: () => { setOptions({ skip: { ...store.options.skip, [g.app]: g.name } }); tell(`${g.name} won’t show up any more.`, false, { say: 'Undo', run: () => { const { [g.app]: _, ...skip } = store.options.skip; setOptions({ skip }) } }) } },
+  ] }
+}
 export function stationMenu(s: Station): Menu {
   const on = radio.on(s), kept = radio.kept(s), i = player.kept.indexOf(kept!), name = on ? player.live!.name : ''
   return { title: s.name, items: [
@@ -112,7 +146,7 @@ export function stationMenu(s: Station): Menu {
     ...(on ? [{ say: 'Resume music', off: !player.queue.length, run: () => player.leave() }, stopping()] : []), '-',
     { say: kept ? 'Take it off the dial' : 'Put it on the dial', run: () => void radio.heart(s) },
     ...(kept ? [{ say: 'Rename…', run: () => radio.rename(kept) }, { say: 'Move left', note: 'Alt ←', off: !i, run: () => radio.move(kept, -1) }, { say: 'Move right', note: 'Alt →', off: i === player.kept.length - 1, run: () => radio.move(kept, 1) }] : []),
-    { say: 'Copy its address', run: () => copy(s.url) }, ...(name ? ['-' as const, ...named(name)] : []),
+    { say: 'Copy its address', run: () => copy(s.url) }, ...(name ? ['-' as const, ...named(name, s.name, s.cover)] : []),
   ] }
 }
 /** How fast a show goes, or back to how fast they all do. */
@@ -150,7 +184,9 @@ export function showMenu(s: Show): Menu {
   ] }
 }
 /** A song that was on the radio. */
-export const pastMenu = (p: Past): Menu => ({ title: p.name, items: [...named(p.name), '-', { say: `From ${p.from}`, off: true, run() {} }, { say: 'Clear history…', run: () => radio.clear() }] })
+export const pastMenu = (p: Past, kept = true): Menu => ({ title: p.name, items: [...named(p.name, p.from, p.cover), '-', { say: `From ${p.from}`, off: true, run() {} }, ...(kept ? [{ say: 'Clear history…', run: () => radio.clear() }] : [])] })
+/** A song that was heard but isn't in your library. */
+export const awayMenu = (title: string, artist: string, from = '', cover = ''): Menu => ({ title, items: [...missing({ title, artist, album: '', source: from, cover }), { say: 'Copy the song’s name', run: () => copy([artist, title].filter(Boolean).join(' - ')) }, ...(from ? ['-' as const, { say: `From ${from}`, off: true, run() {} }] : [])] })
 /** A song waiting in the queue, at place n. */
 export function queueMenu(n: number): Menu | null {
   const t = player.queue[n]

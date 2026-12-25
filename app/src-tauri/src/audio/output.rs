@@ -72,7 +72,7 @@ pub fn pick(s: &AudioSettings, rate: u32, ch: usize) -> Res<OutFormat> {
 struct Dev { client: AudioClient, render: AudioRenderClient, event: Option<Handle>, fmt: OutFormat, frames: usize, running: bool, written: u64, buffer: Duration, full: bool, rev: u64, shaper: Shaper, limit: Limit }
 
 impl Dev {
-    fn open(s: &AudioSettings, fmt: OutFormat, rev: u64) -> Res<Dev> {
+    fn open(s: &AudioSettings, fmt: OutFormat, rev: u64, room: bool) -> Res<Dev> {
         let d = device(s.device.as_deref())?;
         let mut c = d.get_iaudioclient().map_err(say)?;
         let (usual, _) = c.get_device_period().map_err(say)?;
@@ -95,6 +95,8 @@ impl Dev {
             let mode = if events { StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: want } } else { StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: want } };
             c.initialize_client(&w, Direction::Render, mode, None).map_err(say)?;
         }
+        // Windows can turn other sound down for a whole call. If we do it, only while someone talks, once is enough.
+        if !fmt.exclusive && let Ok(k) = c.get_audiosessioncontrol() { let _ = k.set_ducking_preference(room); }
         let event = if events { Some(c.set_get_eventhandle().map_err(say)?) } else { None };
         let frames = c.get_buffer_size().map_err(say)? as usize;
         Ok(Dev { render: c.get_audiorenderclient().map_err(say)?, client: c, event, fmt, frames, running: false, written: 0, buffer: Duration::from_secs_f64(frames as f64 / fmt.rate as f64), full: fmt.exclusive && events, rev, shaper: Shaper::new(fmt.rate, fmt.ch, Tone::new(s, fmt.rate)), limit: Limit::new() })
@@ -118,6 +120,16 @@ impl Dev {
 /// Where in which song a frame came from, so the position on screen matches what's coming out of the speakers.
 struct Mark { frame: u64, song: u64, at: f64, /** How much of the song goes by in a second: none, once the sound's run out. */ speed: f64 }
 
+/// Takes some of the singing out, sliding there so it can't click. Where nobody's looked for any, the sound's left alone.
+pub fn hush(mixed: &mut [f32], ch: usize, sung: &mut Vec<f32>, less: &mut f32, want: f32, step: f32) {
+    if sung.is_empty() { if !mixed.is_empty() { *less = 0.0 } return }
+    for (f, s) in mixed.chunks_exact_mut(ch).zip(sung.iter()) {
+        *less += (want - *less).clamp(-step, step);
+        for x in &mut f[..2] { *x -= *less * s }
+    }
+    sung.clear();
+}
+
 /// Seconds, wherever sound is cut off or picked up in the middle.
 const FADE: f64 = 0.008;
 
@@ -127,8 +139,10 @@ pub fn run(sh: Arc<Shared>, tell: Sender<Event>) {
     let mut dev: Option<Dev> = None;
     let (mut marks, mut heard_song, mut said) = (VecDeque::<Mark>::new(), 0u64, Instant::now());
     let (mut mixed, mut bytes, mut seed) = (Vec::<f32>::new(), Vec::<u8>::new(), 0x9E37_79B9u32);
-    let mut gain = f32::from_bits(sh.volume.load(Relaxed));
+    let (mut gain, mut dip) = (f32::from_bits(sh.volume.load(Relaxed)), f32::from_bits(sh.dip.load(Relaxed)));
     let mut last: Vec<f32> = vec![]; // the last frame sent, to fade from when something is cut off
+    // The singing in this round, if it's known, and how much of it is being taken out.
+    let (mut sung, mut less) = (Vec::<f32>::new(), 0f32);
     let (mut tail, mut rise, mut gen_seen) = (0usize, 0usize, 0u64);
     // How far up the sound is, for pausing and carrying on, and the tone that was asked for last.
     let (mut level, mut tone) = (0f32, (AudioSettings::default(), 0, Tone::default()));
@@ -142,6 +156,8 @@ pub fn run(sh: Arc<Shared>, tell: Sender<Event>) {
                 if q.quit { return }
                 if q.playing && !q.blocks.is_empty() { break }
                 if dev.as_ref().is_some_and(|d| d.running) { break }
+                // Nothing on the list would open, so there's no sound to wait for.
+                if q.playing && q.over && !q.busy && q.cmds.is_empty() { q.playing = false; heard_song = 0; let _ = tell.send(Event::Ended); }
                 q = sh.out.wait(q).unwrap_or_else(|e| e.into_inner());
             }
             // Blocks from before a jump are worthless.
@@ -155,7 +171,7 @@ pub fn run(sh: Arc<Shared>, tell: Sender<Event>) {
                 if d.running { drain(&d, d.written); let _ = d.client.stop_stream(); }
             }
             marks.clear();
-            match Dev::open(&settings, f, rev) {
+            match Dev::open(&settings, f, rev, sh.room.load(Relaxed)) {
                 Ok(d) => { fails = 0; dev = Some(d); last = vec![0.0; f.ch]; }
                 Err(e) => { sh.pause(); let _ = tell.send(Event::Trouble(e)); continue }
             }
@@ -193,6 +209,7 @@ pub fn run(sh: Arc<Shared>, tell: Sender<Event>) {
                     let n = (most * ch - mixed.len()).min(b.data.len() - used);
                     let (song, speed, at) = (b.song, b.speed, b.at + (used / ch) as f64 / b.fmt.rate as f64 * b.speed);
                     marks.push_back(Mark { frame: d.written + (mixed.len() / ch) as u64, song, at, speed });
+                    if !b.voice.is_empty() { sung.resize(mixed.len() / ch, 0.0); sung.extend_from_slice(&b.voice[used / ch..(used + n) / ch]) }
                     mixed.extend_from_slice(&b.data[used..used + n]);
                     let done = used + n == b.data.len();
                     q.taken = (song, at + (n / ch) as f64 / d.fmt.rate as f64 * speed);
@@ -200,17 +217,21 @@ pub fn run(sh: Arc<Shared>, tell: Sender<Event>) {
                 }
                 if most > 0 { sh.feed.notify_one() }
                 let (up, down) = (1.0 / long.min(d.fmt.rate as f32 * 0.25), 1.0 / long);
+                // Down at once when someone starts talking, back up gently.
+                let (room, quick, slow) = (f32::from_bits(sh.dip.load(Relaxed)), 1.0 / (d.fmt.rate as f32 * 0.05), 1.0 / (d.fmt.rate as f32 * 0.45));
                 let playing = q.playing;
                 let over = q.over && q.blocks.is_empty();
                 drop(q);
 
+                hush(&mut mixed, ch, &mut sung, &mut less, 1.0 - f32::from_bits(sh.sing.load(Relaxed)), 1.0 / (d.fmt.rate as f32 * 0.06));
                 d.shaper.run(&mut mixed, &tone.2);
                 sh.scope.hear(&mixed, ch, d.fmt.rate);
                 for f in mixed.chunks_exact_mut(ch) {
                     if gain != want { gain += (want - gain) * 0.004; if (want - gain).abs() < 1e-5 { gain = want } }
+                    if dip != room { dip += (room - dip) * if room < dip { quick } else { slow }; if (room - dip).abs() < 1e-4 { dip = room } }
                     let in_ = if rise > 0 { rise -= 1; 1.0 - rise as f32 / whole } else { 1.0 };
                     level = if playing { (level + up).min(1.0) } else { (level - down).max(0.0) };
-                    let k = gain * in_ * level * level;
+                    let k = gain * dip * in_ * level * level;
                     if k != 1.0 { for s in f { *s *= k } }
                 }
                 d.limit.run(&mut mixed, ch, d.fmt.rate);
@@ -270,7 +291,7 @@ pub fn run(sh: Arc<Shared>, tell: Sender<Event>) {
         let stop = match done {
             Ok(ended) => {
                 let mut q = sh.lock();
-                if ended && q.over && q.blocks.is_empty() { q.playing = false; heard_song = 0; level = 0.0; let _ = tell.send(Event::Ended); }
+                if ended && q.over && q.blocks.is_empty() && !q.busy && q.cmds.is_empty() { q.playing = false; heard_song = 0; level = 0.0; let _ = tell.send(Event::Ended); }
                 !q.playing && level == 0.0
             }
             Err(e) => {

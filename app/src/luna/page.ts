@@ -1,12 +1,12 @@
 // Lunaris's settings: which model she uses, what she may do, and what leaves this PC. Also the window that shows a request before it goes.
-import { addArt, chosen, dress, dropArt, frameArt } from './art'
+import { addArt, alive, chosen, dress, dropArt, frameArt } from './art'
 import { sure } from '../ask'
 import { backend, type Model } from '../backend'
 import { $, $$, el, html, icon, many, tell } from '../dom'
 import { CLOUDS, luna, sentence, type Can, type From, type Luna, type May } from '../lunaris'
 import { button, choice, text, toggle, type Bind, type Control } from '../settings/controls'
 import type { Page, Row } from '../settings/pages'
-import { PREFS, setPrefs, store } from '../store'
+import { moves, PREFS, setPrefs, store, type Prefs } from '../store'
 
 const oops = (e: unknown) => tell(`Couldn’t do that: ${e}.`)
 const p = () => store.prefs.luna, put = (v: Partial<Luna>) => setPrefs({ luna: { ...p(), ...v } })
@@ -26,8 +26,8 @@ luna.show = (host, body) => new Promise((done) => {
 })
 
 const stage = (): Control => {
-  const e = el`<div class="s-luna"><img alt=""><div><h3>Lunaris</h3><p></p><small></small></div></div>`
-  return { e, read() { dress($<HTMLImageElement>('img', e), 'body'); const at = luna.where(); $('p', e).textContent = at?.model ?? 'No model chosen'; $('small', e).textContent = !at ? '' : p().from === 'here' ? `${at.name}, on this PC` : at.name } }
+  const e = el`<div class="s-luna"><i><img alt=""></i><div><h3>Lunaris</h3><p></p><small></small></div></div>`
+  return { e, read() { dress($<HTMLImageElement>('img', e), 'body', chosen(), 0.62); const at = luna.where(); $('p', e).textContent = at?.model ?? 'No model chosen'; $('small', e).textContent = !at ? '' : p().from === 'here' ? `${at.name}, on this PC` : at.name } }
 }
 
 /** Models at an address, asked for once, and what went wrong if it did. */
@@ -128,7 +128,8 @@ export function lunarisPage(refresh: () => void): Page {
         { name: 'Notes', note: '', under: true, when: () => p().remember || luna.notes.length > 0, make: notes, also: 'remember forget' },
         { name: 'Forget everything', note: '', when: () => luna.notes.length > 0, make: () => button('Forget…', () => void sure('Forget everything?', `${many(luna.notes.length, 'note')} will be deleted.`, 'Forget').then((y) => { if (y) { luna.keep([]); refresh() } })), also: 'wipe clear delete memory' },
       ] },
-      { title: 'Picture', wide: true, rows: [{ name: 'Lunaris’s picture', note: 'Transparent PNG or WebP works best.', under: true, make: pictures, also: 'art portrait avatar image face character' }] },
+      { title: 'Picture', wide: true, rows: [{ name: 'Lunaris’s picture', note: 'A transparent PNG or WebP, or a Vis Anima model.', under: true, make: pictures, also: 'art portrait avatar image face character anima model live2d' },
+        row<Prefs['artMoves']>('Motion', () => (moves() ? '' : 'Animations are off, so she stays still.'), { get: () => store.prefs.artMoves, set: (v) => setPrefs({ artMoves: v }), first: PREFS.artMoves }, (b) => choice(b, [['talk', 'While talking'], ['always', 'Always'], ['off', 'Off']]), { when: () => alive(), also: 'live animate move dance gesture vis anima' })] },
     ],
   }
 }

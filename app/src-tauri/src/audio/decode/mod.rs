@@ -26,7 +26,7 @@ trait Decode {
 pub struct Source { d: Box<dyn Decode>, pub rate: u32, pub ch: usize, pub bits: Option<u32> }
 
 impl Source {
-    pub fn open(path: &Path) -> Result<Source, String> { careful(|| Source::find(path)) }
+    pub fn open(path: &Path) -> Result<Source, String> { careful(|| Source::find(path)).map_err(|e| if far(path).exists() { e } else { "its file can’t be found".into() }) }
     fn find(path: &Path) -> Result<Source, String> {
         let kind = path.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
         let d: Box<dyn Decode> = match kind.as_str() {

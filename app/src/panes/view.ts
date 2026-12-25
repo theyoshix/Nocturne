@@ -8,6 +8,8 @@ export interface View {
   tick?(): void
   /** Someone gave a song stars or a heart. */
   marks?(): void
+  /** More is known about how some songs sound. */
+  learned?(): void
   /** The pane changed size. */
   size?(): void
   /** The colors changed. Only panes with drawings need this. */

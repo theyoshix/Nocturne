@@ -12,7 +12,7 @@ type Res<T> = Result<T, String>;
 #[serde(default)]
 pub struct Station { pub id: i64, pub uuid: String, pub name: String, pub url: String, pub home: String, pub logo: String, pub tags: String, pub country: String, pub codec: String, pub kbps: u32, pub clicks: u32, pub cover: String, pub palette: Option<Palette> }
 #[derive(Serialize, Clone, Debug)]
-pub struct Look { pub cover: String, palette: Palette }
+pub struct Look { pub cover: String, pub palette: Palette }
 
 /// The directory's own words for things.
 #[derive(Deserialize)]
@@ -115,7 +115,7 @@ impl Library {
         tx.commit().map_err(say)
     }
 
-    fn face(&self, cover: &str) -> Option<Look> {
+    pub(crate) fn face(&self, cover: &str) -> Option<Look> {
         if !self.covers.join(format!("{cover}-{}.jpg", covers::SIZES[0])).exists() { return None }
         self.db().query_row("SELECT a,b,c FROM covers WHERE name=?", [cover], |r| Ok(Look { cover: cover.into(), palette: [r.get(0)?, r.get(1)?, r.get(2)?] })).ok()
     }
@@ -143,7 +143,7 @@ impl Library {
     /// Lets go of logos from searches long ago.
     pub fn sweep_logos(&self) -> Res<()> {
         let db = self.db();
-        let old: Vec<String> = { let mut q = db.prepare("SELECT cover FROM logos WHERE at<?1 AND cover<>'' AND cover NOT IN (SELECT cover FROM stations UNION SELECT cover FROM shows) AND cover NOT IN (SELECT cover FROM logos WHERE at>=?1) AND NOT EXISTS(SELECT 1 FROM albums a WHERE a.cover=logos.cover OR a.own=logos.cover)").map_err(say)?; q.query_map([crate::library::now() - STALE], |r| r.get(0)).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
+        let old: Vec<String> = { let mut q = db.prepare("SELECT cover FROM logos WHERE at<?1 AND cover<>'' AND cover NOT IN (SELECT cover FROM stations UNION SELECT cover FROM shows UNION SELECT cover FROM heard UNION SELECT cover FROM wants) AND cover NOT IN (SELECT cover FROM logos WHERE at>=?1) AND NOT EXISTS(SELECT 1 FROM albums a WHERE a.cover=logos.cover OR a.own=logos.cover)").map_err(say)?; q.query_map([crate::library::now() - STALE], |r| r.get(0)).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
         for c in old {
             for z in covers::SIZES { let _ = std::fs::remove_file(self.covers.join(format!("{c}-{z}.jpg"))); }
             db.execute("DELETE FROM covers WHERE name=?", [&c]).map_err(say)?;
@@ -158,7 +158,7 @@ mod tests {
     use super::*;
     use std::{io::{Read, Write}, net::TcpListener, sync::{Arc, Mutex}};
 
-    fn lib(n: &str) -> Library { let d = std::env::temp_dir().join(format!("nocturne-radio-{n}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); Library::open(&d).unwrap() }
+    fn lib(n: &str) -> Library { let d = crate::tests_dir().join(format!("nocturne-radio-{n}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); Library::open(&d).unwrap() }
     /// A pretend directory. Answers with whatever `f` makes of the address, and remembers what it was asked.
     fn web(f: impl Fn(&str) -> (u16, Vec<u8>) + Send + 'static) -> (String, Arc<Mutex<Vec<String>>>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();

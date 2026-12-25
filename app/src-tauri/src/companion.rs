@@ -148,7 +148,7 @@ mod tests {
     use std::{io::Write, net::TcpListener, sync::Arc};
 
     fn library(name: &str) -> (Library, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("nocturne-companion-{name}-{}", std::process::id()));
+        let dir = crate::tests_dir().join(format!("nocturne-companion-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         (Library::open(&dir).unwrap(), dir)

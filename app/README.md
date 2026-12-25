@@ -29,6 +29,8 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
 - `src/library.ts`: one list, one sort and one set of filters for every pane. `src/player.ts`: what's playing and what's next
 - `src/wheel.ts`: the wheel (Q). What lights up is worked out from the same rings it's drawn with, so it's always what's under the mouse
 - `src/slim.ts` and `src/mini.ts`: the two small windows, one line or the whole player. The full window does no work while one's showing
+- While someone's singing, Slim shows the line that's being sung, which counts as having lyrics open. For OLED screens a small window moves by a
+  pixel a minute (`creep` in `lib.rs`), and where you put it is still what's remembered
 - `src/float.ts`: how a small window turns see-through when left alone, and lets clicks through. Windows does both (`Veil` in `lib.rs`)
 - `src/mix.ts`: shuffle, repeat and volume, inside Now playing
 - `src/experiments/`: things being tried out, off to begin with (Settings > Experiments). `frames.ts` has outlines that aren't boxes, and says how to
@@ -97,11 +99,107 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 - Chats aren't saved. Notes about your taste are only kept with Memory on
 - `src/dev/brain.ts` is a pretend model for the browser preview. `cargo test -- companion` checks the rules above against pretend servers
 
+### How she moves
+
+- When there's room for all of her in the pane, she moves: `src/luna/live.ts` plays `src/luna/lunaris.anima`, the same drawing cut into 31 pieces
+  and rigged. What she puts between asterisks is acted out (`ACTS`, matched by words, so *ears droop* and *smiles and waves* both work), she
+  talks, thinks and listens, her eyes follow the mouse over her, and a click gets a gesture. None of that needs a language model but the talking
+- She's drawn only while she's doing something and for a few seconds after. Settings > Lunaris > Motion can have her moving all the time, when she
+  also sways to the beat, or never. With Animations off she doesn't move either
+- Your own picture can be a transparent PNG or WebP, which stays still, or a model exported from Vis Anima (`.anima`), which moves. A model gets
+  a still picture of itself for everywhere else, made when it's added
+- `node scripts/lunaris/build.mjs` makes her model and `lunaris.webp` again from the drawing. `cut.py` cuts it up and paints what was hidden, by
+  points placed by hand, so it's for this one drawing only: a new one is easier to rig in Vis Anima itself and add in Settings. It needs Vis Anima
+  beside this project, or its folder in `VIS_ANIMA`, and Python with numpy and Pillow
+- `node scripts/lunaris/build.mjs player` bundles the part of Vis Anima that plays her, as `vendor/vis-anima.js`
+
 ## Backgrounds and colors
 
-- `src/crop.ts` crops a background. The picture is never cut: only the part that shows is remembered
+- `src/crop.ts` crops a background. The picture is never cut: only the part that shows is remembered. `lay` shows that part in a small box
 - `src/luna/art.ts` is Lunaris's picture. Yours are kept in `art/` in the library's folder, framed once for her portrait and once for her face
 - `src/theme/picker.ts` is the color picker, everywhere there's a color to pick
+
+## History
+
+- `src-tauri/src/history.rs` writes down every listen: what it was, when, how much of it was heard, and where it came from. A listen is saved
+  once it's gone on for five seconds and brought up to date every twenty, so a crash costs next to nothing. `Ear` follows one at a time
+- Songs you have go by what they're called now. Songs that aren't yours (radio, other programs) keep the name they came with
+- `src/panes/history.ts` is the pane (H): a lunar calendar, a moon for each day, lit by how long there was music. A full moon is one of your
+  longer days, and the pane says how long that is. It's drawn on a canvas, with one button that follows the mouse and the arrow keys over it
+- It feeds “On repeat” and “Forgotten” under the playlists, and Lunaris can look things up in it. Settings > Library turns it off or clears it
+
+## Other programs
+
+- `src-tauri/src/guests.rs` listens to what Windows is told by Spotify, browsers and other players, the same news that's behind the volume
+  pop-up. It sleeps until Windows has something to say, and nothing goes online. Nocturne shows it while it's quiet itself: cover, colors,
+  lyrics (if finding them online is on), Slim, history and the seek bar where the program allows it. The equalizer can't touch it
+- In browsers, music sites always count and plain videos don't, unless “Browser videos” is on. Video names are tidied into artist and song
+- `player.guest` in the window sits on top of whatever Nocturne had on, and that comes back paused when it goes. `player.mine` is the song in
+  your library that's on, whoever's playing it, and `player.ours` is what Nocturne has on itself, which is all Windows is told about
+- `cargo test -- --ignored device_hears_another_program` plays silence the way other programs do and checks that it's noticed
+
+## The Theater
+
+- F, or the button in the title bar: one picture that moves with the music, over the whole screen, which stays awake while music plays. Right-click
+  or the bar picks the scene, and Esc goes back. `src/theater/index.ts` is all of that. `SCENES` in it is the list, and a scene is one file
+- `mood.ts` says what the music's doing. Your own songs have been heard to the end before they start, so the beats and drops are known ahead: the
+  lights go down over the eight beats before a drop, and come back on it. Radio and episodes only have what can be heard right now, and other
+  programs' sound can't be heard at all, so there the picture just breathes
+- Cover: the art as light. The Strip: the queue as signs in a street in the rain; the mouse wheel walks down it, and a click plays a sign.
+  Voxel: the art in 4,096 columns, with the song lying around the front. Holograms: a solid for every kind of music, with the art wrapped around it
+- They're written for WebGL as it is, without a library. It draws 60 times a second at most, and not at all once the music's stopped. At 1440p
+  The Strip takes an RTX 4090 a quarter of a millisecond per picture. `sharp` in `gl.ts` measures that, and draws less sharply on slower cards
+
+## Karaoke
+
+- K: the lyrics as big as they fit, filling up word by word over whichever scene you like, with a count of four before the singing starts. It
+  counts as having lyrics open. `src/theater/karaoke.ts`
+- Vocals, in the bar, is how much of the singer is left. `src-tauri/src/audio/voice.rs` takes whatever's in the middle, in the range of a voice
+  and not a drum hit. That's a good guess and no more: a lead guitar in the middle goes too, and echoes to the sides stay. Mono songs have no
+  sides to compare, so they're left alone
+- While it's off, or Vocals is at 100%, the sound isn't touched, and that's tested to the bit. `cargo test -- voice`
+
+## In the tray
+
+- Twenty seconds after the window's hidden it's taken down completely (`src-tauri/src/away.rs`), which brings Nocturne from about 460 MB to 50.
+  Rust plays on by itself from the same queue. Settings > Windows > Memory saver turns this off
+- The window's asked first (`src/away.ts`), and it stays for whatever only it can do: a sleep timer, an episode, a download, a question that's
+  still open. Should Rust need it later on, it comes back without being shown
+- A minimized window asks its browser for less memory as well. `?tray` in the preview plays all of this through
+
+## Voice chat and the mixer
+
+- `src-tauri/src/mixer.rs` reads Windows' volume mixer. While someone talks on Discord, Zoom, Teams and so on, the music goes down to a level you
+  pick, and back up about a second after they stop. It only looks while music plays, and only often (14 times a second) while a call is on
+- A program has to have had its sound open for three seconds before it counts, so the ping of a message doesn't do it
+- Windows has its own way of turning music down during calls. With Ducking on, Nocturne tells Windows not to, so it doesn't happen twice
+- While another program's playing, the volume in Nocturne is that program's volume in the mixer
+- `cargo test -- --ignored device_makes_room` plays noise at a volume of nothing and checks that it's noticed
+
+## New music and the want list
+
+- Drop a zip on the window, or songs that aren't in your folders yet, and Nocturne shows what's in there first: albums, format, and which songs
+  you have already (those start out unticked). Add files them under your music folder as `Artist\Album`, which you can change. Nothing you have is
+  ever overwritten, the zip stays where it is, and calling it off takes away what was written so far
+- `src-tauri/src/parcels.rs` reads zips itself. Only music, pictures and booklets come out of one, under names made here, so a path in a zip can't
+  reach outside the folder. `cargo test -- parcels`; `real_zips` is skipped unless `NOCTURNE_ZIPS` names a folder of zips from elsewhere
+- `src/parcels.ts` is the window for it
+- The want list (`src-tauri/src/wants.rs`, `src/wants.ts`, `src/panes/wants.ts`) keeps songs you heard on the radio or in another app and don't
+  have. W, or the bookmark in Now playing, puts the current one on it. Bandcamp or Qobuz opens in your browser only when you pick it from the
+  menu. A song that turns up in your library, from a zip or any other way, is marked as found
+
+## What it hears
+
+- `src-tauri/src/audio/ears.rs` listens to a whole song and works out its tempo, key, energy (1 to 100) and dynamic range, and whether a lossless
+  file was made from something worse: an MP3 (its highs stop dead), a lower sample rate, or 16 bits. MP3s at 256 kbps and up can't be told apart
+  this way, so finding nothing isn't proof
+- Tempo is tried against the genre first, because nobody can agree whether jungle is 170 or 85. A tempo in the file's own tags always wins
+- It happens in the background, one song at a time with a rest as long after each, and waits while something fills the screen, such as a game.
+  Settings > Library > Song analysis turns it off. Raise `VERSION` in `ears.rs` to have every song heard again
+- `src/panes/stars.ts` is the Star map: fast songs to the right, lively ones up, each in the color of its cover. Click one to play it and its
+  neighbors; draw a line and the songs along it become a playlist
+- Right-click the column titles in Songs to pick columns. Smart playlists, autoplay and Lunaris use all of this as well
+- `cargo test -- ears` makes ten songs with known tempos and keys and has them heard. `write_songs` and `files` are for trying it on real files
 
 ## Editing tags
 
@@ -156,4 +254,3 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 - From MusicBee: finding tags and covers online, sorting files into folders, ASIO, VST and Winamp plugins, playing songs faster or slower,
   spreading stereo over 5.1, ripping CDs, syncing devices, scrobbling to Last.fm or ListenBrainz
 - Nocturne isn't offered under "Open with" in Explorer by itself yet. Files handed to it do play
-- Working out tempo from the sound, The Strip and Voxel as visualizers

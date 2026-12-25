@@ -8,8 +8,16 @@ import { setPrefs, store } from './store'
 export interface Part { x: number; y: number; w: number; h: number }
 const ALL: Part = { x: 0, y: 0, w: 1, h: 1 }, LEAST = 0.05
 const whole = (r: Part) => r.w > 0.998 && r.h > 0.998, same = (a: Part, b: Part) => (['x', 'y', 'w', 'h'] as const).every((k) => Math.abs(a[k] - b[k]) < 0.002)
-/** Shows that part of an image and nothing else, as a style. */
-export const partly = (r?: Part) => (r ? `inset(${r.y * 100}% ${(1 - r.x - r.w) * 100}% ${(1 - r.y - r.h) * 100}% ${r.x * 100}%)` : 'none')
+
+/**
+ * Lays a picture over a box so that a part of it covers the box, or fits in it and stands at the bottom. The whole picture's there, and what's not
+ * wanted is hidden: drawing only a part of one isn't smooth when it's small. `shape` is the box's height for its width, and what fits may be `over`
+ * times as wide as the box.
+ */
+export function lay(img: HTMLImageElement, p: Part = ALL, shape = 1, cover = true, over = 1) {
+  const tall = (img.naturalHeight || 1) / (img.naturalWidth || 1), high = shape / (p.h * tall), w = cover ? Math.max(high, 1 / p.w) : Math.min(high, over / p.w), h = (w * tall) / shape, at = (n: number) => `${n * 100}%`
+  Object.assign(img.style, { position: 'absolute', maxWidth: 'none', width: at(w), height: at(h), left: at(0.5 - (p.x + p.w / 2) * w), top: at(cover ? 0.5 - (p.y + p.h / 2) * h : 1 - (p.y + p.h) * h), clipPath: whole(p) ? '' : `inset(${at(p.y)} ${at(1 - p.x - p.w)} ${at(1 - p.y - p.h)} ${at(p.x)})` })
+}
 
 /** Pulls a side or a corner of `s`. `k` is the width for each unit of height, when the shape is fixed, and the far side stays where it is. */
 export function pull(s: Part, dx: number, dy: number, mx: number, my: number, k: number | null): Part {

@@ -1,12 +1,13 @@
 //! Nocturne's place in Windows: the icon by the clock, media keys and the panel that comes with them, shortcuts that work in any program,
-//! starting with the PC, and noticing when music is added. Whatever is pressed out there goes to the window as a `press`.
-use crate::{App, scan};
+//! starting with the PC, and noticing when music is added. Whatever is pressed out there goes to the window as a `press`, or to `away.rs` while
+//! there isn't one.
+use crate::{App, away, guests::Rules, scan};
 use notify::{EventKind, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path, sync::{Mutex, mpsc::channel}, time::Duration};
+use std::{collections::BTreeMap, path::Path, sync::{Mutex, atomic::Ordering::Relaxed, mpsc::channel}, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, menu::{MenuBuilder, MenuItemBuilder}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use windows::{Foundation::{TimeSpan, TypedEventHandler}, Media::*, Storage::{StorageFile, Streams::RandomAccessStreamReference}, Win32::{Foundation::HWND, System::WinRT::ISystemMediaTransportControlsInterop}, core::{HSTRING, factory}};
+use windows::{Foundation::{TimeSpan, TypedEventHandler}, Media::*, Storage::{StorageFile, Streams::RandomAccessStreamReference}, Win32::{System::WinRT::ISystemMediaTransportControlsInterop, UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_POPUP}}, core::{HSTRING, factory, w}};
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)] #[serde(rename_all = "lowercase")]
 pub enum Leave { Go, Hide }
@@ -21,36 +22,62 @@ pub struct Options {
     /// Look for new music when starting, and whenever something in the folders changes.
     pub look: bool,
     pub watch: bool,
+    /// Work out tempo, key and energy from the sound, in the background.
+    pub study: bool,
     /// Songs shorter than this many seconds are left out.
     pub short: f64,
     /// A copy of the library every week.
     pub copies: bool,
     pub tray: bool,
+    /// Let go of the window after a while in the tray, to give back its memory.
+    pub rest: bool,
     pub close: Leave,
     pub min: Leave,
     /// Start with Windows, and do so without opening the window.
     pub boot: bool,
     pub quiet: bool,
     pub media: bool,
+    /// Write down what's heard, and when.
+    pub history: bool,
+    /// Show what other programs are playing, and videos in browsers as well as music. `skip` are the ones to leave alone, and their names.
+    pub follow: bool,
+    pub videos: bool,
+    pub skip: BTreeMap<String, String>,
+    /// Turn the music down to this much (nought to one) while someone talks on Discord or the like, and the programs added or taken out.
+    pub duck: bool,
+    pub duck_to: f64,
+    pub talk: BTreeMap<String, bool>,
     /// Tell the station directory when a station's played, so it knows what's popular.
     pub tell: bool,
     /// What each shortcut that works everywhere does.
     pub keys: BTreeMap<String, String>,
 }
 impl Default for Options {
-    fn default() -> Self { Options { count_part: 0.5, count_secs: 240.0, look: true, watch: true, short: 0.0, copies: true, tray: false, close: Leave::Go, min: Leave::Go, boot: false, quiet: false, media: true, tell: false, keys: BTreeMap::new() } }
+    fn default() -> Self { Options { count_part: 0.5, count_secs: 240.0, look: true, watch: true, study: true, short: 0.0, copies: true, tray: false, rest: true, close: Leave::Go, min: Leave::Go, boot: false, quiet: false, media: true, history: true, follow: true, videos: false, skip: BTreeMap::new(), duck: true, duck_to: 0.35, talk: BTreeMap::new(), tell: false, keys: BTreeMap::new() } }
 }
-impl Options { pub fn icon(&self) -> bool { self.tray || self.close == Leave::Hide || self.min == Leave::Hide } }
+impl Options {
+    pub fn icon(&self) -> bool { self.tray || self.close == Leave::Hide || self.min == Leave::Hide }
+    pub fn room(&self) -> crate::mixer::Rules { crate::mixer::Rules { on: self.duck, to: self.duck_to.clamp(0.0, 1.0) as f32, talk: self.talk.clone() } }
+    pub fn guests(&self) -> Rules { Rules { on: self.follow, videos: self.videos, skip: self.skip.keys().cloned().collect(), history: self.history, part: self.count_part, secs: self.count_secs } }
+}
 
 /// What's playing, for Windows to show.
 #[derive(Deserialize, Default)]
-pub struct Now { title: String, artist: String, album: String, cover: String, on: bool, at: f64, length: f64 }
+pub struct Now { pub title: String, pub artist: String, pub album: String, pub cover: String, pub on: bool, pub at: f64, pub length: f64 }
 
 #[derive(Default)]
 pub struct Desk { media: Mutex<Option<SystemMediaTransportControls>>, watcher: Mutex<Option<notify::RecommendedWatcher>>, shown: Mutex<String> }
 
-fn press(h: &AppHandle, what: &str) { let _ = h.emit("press", what); }
-pub fn show(h: &AppHandle) { if let Some(w) = h.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); } }
+fn press(h: &AppHandle, what: &str) { if !away::press(h, what) { let _ = h.emit("press", what); } }
+pub fn show(h: &AppHandle) { away::back(h, true) }
+/// Puts the window away, by the clock. Going back from full screen brings a hidden window up again, so that comes first.
+pub fn hide(h: &AppHandle) {
+    let (app, Some(w)) = (h.state::<App>(), h.get_webview_window("main")) else { return };
+    if w.is_fullscreen().unwrap_or(false) { app.away.filled.store(true, Relaxed); let _ = w.set_fullscreen(false); }
+    let _ = w.hide();
+    away::lean(&app, &w, true);
+    away::hid(h);
+}
 
 /// Puts the options into effect. Hands back the shortcuts Windows wouldn't give us, which other programs already have.
 pub fn apply(h: &AppHandle, o: &Options) -> Vec<String> {
@@ -87,7 +114,7 @@ fn tray(h: &AppHandle, on: bool) {
             .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
                 let h = t.app_handle();
                 // Click it again to put the window away.
-                match h.get_webview_window("main") { Some(w) if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) => { let _ = w.hide(); } _ => show(h) }
+                match h.get_webview_window("main") { Some(w) if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) => hide(h), _ => show(h) }
             });
         if let Some(i) = h.default_window_icon() { t = t.icon(i.clone()) }
         t.build(h).map(drop)
@@ -100,8 +127,9 @@ fn media(h: &AppHandle, on: bool) -> Result<(), Box<dyn std::error::Error>> {
     let mut had = desk.media.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(c) = &*had { c.SetIsEnabled(on)?; return Ok(()) }
     if !on { return Ok(()) }
-    let w = h.get_webview_window("main").ok_or("no window")?;
-    let c: SystemMediaTransportControls = unsafe { factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?.GetForWindow(HWND(w.hwnd()?.0 as _))? };
+    // It belongs to a window. One of its own that's never seen, because the real one comes and goes.
+    let w = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Nocturne"), WS_POPUP, 0, 0, 0, 0, None, None, None, None)? };
+    let c: SystemMediaTransportControls = unsafe { factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?.GetForWindow(w)? };
     for f in [SystemMediaTransportControls::SetIsPlayEnabled, SystemMediaTransportControls::SetIsPauseEnabled, SystemMediaTransportControls::SetIsNextEnabled, SystemMediaTransportControls::SetIsPreviousEnabled, SystemMediaTransportControls::SetIsStopEnabled] { f(&c, true)? }
     let h2 = h.clone();
     c.ButtonPressed(&TypedEventHandler::new(move |_, e: windows::core::Ref<'_, SystemMediaTransportControlsButtonPressedEventArgs>| {
@@ -111,7 +139,7 @@ fn media(h: &AppHandle, on: bool) -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
     }))?;
     let h2 = h.clone();
-    c.PlaybackPositionChangeRequested(&TypedEventHandler::new(move |_, e: windows::core::Ref<'_, PlaybackPositionChangeRequestedEventArgs>| { if let Some(e) = &*e { let _ = h2.emit("place", e.RequestedPlaybackPosition()?.Duration as f64 / 1e7); } Ok(()) }))?;
+    c.PlaybackPositionChangeRequested(&TypedEventHandler::new(move |_, e: windows::core::Ref<'_, PlaybackPositionChangeRequestedEventArgs>| { if let Some(e) = &*e { let at = e.RequestedPlaybackPosition()?.Duration as f64 / 1e7; if !away::seek(&h2, at) { let _ = h2.emit("place", at); } } Ok(()) }))?;
     *had = Some(c);
     Ok(())
 }

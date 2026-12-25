@@ -1,12 +1,12 @@
 // Playlists. Yours are a list of songs; smart ones are a few rules, worked out afresh every time the collection changes.
 import type { RawList } from './backend'
 import { many } from './dom'
-import type { SortKey, Track } from './library'
+import { keyName, type SortKey, type Track } from './library'
 
-type Words = 'title' | 'artist' | 'album' | 'genre' | 'format'
-type Numbers = 'year' | 'bpm' | 'plays' | 'skips' | 'rating' | 'minutes' | 'kbps'
+type Words = 'title' | 'artist' | 'album' | 'genre' | 'format' | 'key'
+type Numbers = 'year' | 'bpm' | 'plays' | 'month' | 'skips' | 'rating' | 'minutes' | 'kbps' | 'energy' | 'range'
 type Days = 'added' | 'played'
-export type Field = Words | Numbers | Days | 'love'
+export type Field = Words | Numbers | Days | 'love' | 'flaw'
 export type Op = 'is' | 'not' | 'has' | 'hasnt' | '>=' | '<=' | '=' | 'within' | 'before' | 'yes' | 'no'
 export interface Rule { f: Field; op: Op; v: string | number }
 export interface Smart { all: boolean; rules: Rule[]; by: SortKey | 'random'; down: boolean; /** 0 is all of them. */ most: number }
@@ -17,8 +17,8 @@ const TEXT: Partial<Record<Op, string>> = { is: 'is', not: 'isn’t', has: 'cont
 export const FIELDS: Record<Field, { name: string; ops: Partial<Record<Op, string>>; unit?: string; get(t: Track): string | number }> = {
   title: { name: 'Title', ops: TEXT, get: (t) => t.title }, artist: { name: 'Artist', ops: TEXT, get: (t) => `${t.artist}\n${t.album.artist}` }, album: { name: 'Album', ops: TEXT, get: (t) => t.album.title }, genre: { name: 'Genre', ops: TEXT, get: (t) => t.genre }, format: { name: 'Format', ops: TEXT, get: (t) => t.format },
   rating: { name: 'Stars', ops: NUM, get: (t) => t.rating }, love: { name: 'Heart', ops: { yes: 'given', no: 'not given' }, get: (t) => Number(t.love) },
-  plays: { name: 'Plays', ops: NUM, get: (t) => t.plays }, skips: { name: 'Skips', ops: NUM, get: (t) => t.skips }, played: { name: 'Played', ops: DAY, unit: 'days', get: (t) => t.played || 0 }, added: { name: 'Added', ops: DAY, unit: 'days', get: (t) => t.added },
-  year: { name: 'Year', ops: NUM, get: (t) => t.year }, bpm: { name: 'Tempo', ops: NUM, unit: 'bpm', get: (t) => t.bpm }, minutes: { name: 'Length', ops: NUM, unit: 'min', get: (t) => t.duration / 60 }, kbps: { name: 'Quality', ops: NUM, unit: 'kbps', get: (t) => t.kbps },
+  plays: { name: 'Plays', ops: NUM, get: (t) => t.plays }, month: { name: 'Plays, 30 days', ops: NUM, get: (t) => t.month }, skips: { name: 'Skips', ops: NUM, get: (t) => t.skips }, played: { name: 'Played', ops: DAY, unit: 'days', get: (t) => t.played || 0 }, added: { name: 'Added', ops: DAY, unit: 'days', get: (t) => t.added },
+  year: { name: 'Year', ops: NUM, get: (t) => t.year }, bpm: { name: 'Tempo', ops: NUM, unit: 'bpm', get: (t) => t.bpm }, energy: { name: 'Energy', ops: NUM, get: (t) => t.energy }, key: { name: 'Key', ops: TEXT, get: (t) => keyName(t.key) }, range: { name: 'Dynamic range', ops: NUM, get: (t) => t.range }, minutes: { name: 'Length', ops: NUM, unit: 'min', get: (t) => t.duration / 60 }, kbps: { name: 'Quality', ops: NUM, unit: 'kbps', get: (t) => t.kbps }, flaw: { name: 'File', ops: { yes: 'looks fake', no: 'looks genuine' }, get: (t) => t.flaw },
 }
 function test({ f, op, v }: Rule): (t: Track) => boolean {
   const { get } = FIELDS[f], say = String(v).trim().toLowerCase(), n = Number(v) || 0
@@ -31,7 +31,7 @@ function test({ f, op, v }: Rule): (t: Track) => boolean {
     case 'hasnt': return (t) => !say || !lines(t).some((x) => x.includes(say))
     case '>=': return (t) => Number(get(t)) >= n
     // Nought means nobody wrote it down, which isn't the same as very old or very slow.
-    case '<=': return (t) => Number(get(t)) <= n && (!['year', 'bpm', 'kbps'].includes(f) || !!get(t))
+    case '<=': return (t) => Number(get(t)) <= n && (!['year', 'bpm', 'kbps', 'energy', 'range'].includes(f) || !!get(t))
     case '=': return (t) => (f === 'minutes' ? Math.floor(Number(get(t))) : Number(get(t))) === n
     case 'within': return (t) => Number(get(t)) >= since
     case 'before': return (t) => Number(get(t)) < since
@@ -49,8 +49,10 @@ export const READY: List[] = [
   smart(-1, 'Loved', 'artist', false, 0, { f: 'love', op: 'yes', v: '' }),
   smart(-2, 'Four stars and up', 'rating', true, 0, { f: 'rating', op: '>=', v: 4 }),
   smart(-3, 'Most played', 'plays', true, 100, { f: 'plays', op: '>=', v: 1 }),
+  smart(-7, 'On repeat', 'month', true, 50, { f: 'month', op: '>=', v: 3 }),
   smart(-4, 'Lately', 'played', true, 100, { f: 'played', op: 'within', v: 30 }),
   smart(-5, 'New here', 'added', true, 200, { f: 'added', op: 'within', v: 60 }),
+  smart(-8, 'Forgotten', 'plays', true, 100, { f: 'plays', op: '>=', v: 5 }, { f: 'played', op: 'before', v: 90 }),
   smart(-6, 'Never played', 'added', true, 0, { f: 'plays', op: '=', v: 0 }),
 ]
 export function fromRaw(l: RawList): List {

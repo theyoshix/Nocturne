@@ -26,9 +26,9 @@ export function lists(box: HTMLElement): View {
   const mark = () => $$('.pc', page).forEach((e, i) => (e.ariaPressed = String(lib.pick.list === now[i])))
   const build = () => {
     if (!box.offsetWidth) return
-    const mine = lib.lists.filter((l) => l.id > 0), ready = lib.lists.filter((l) => l.id < 0), y = page.scrollTop
+    const mine = lib.lists.filter((l) => l.id > 0), ready = lib.lists.filter((l) => l.id < 0 && (l === lib.pick.list || lib.songs(l).length > 0)), y = page.scrollTop
     now = [...mine, ...ready]
-    page.replaceChildren(...(mine.length ? mine.map(card) : [el`<p class="none">Right-click any song or album to start a playlist with it. A smart one follows rules, like “four stars, not played lately”.</p>`]), el`<h2>Made for you</h2>`, ...ready.map(card))
+    page.replaceChildren(...(mine.length ? mine.map(card) : [el`<p class="none">Right-click any song or album to start a playlist with it. A smart one follows rules, like “four stars, not played lately”.</p>`]), ...(ready.length ? [el`<h2>Made for you</h2>`] : []), ...ready.map(card))
     page.scrollTop = y
     mark()
   }

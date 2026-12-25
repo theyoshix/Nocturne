@@ -6,13 +6,13 @@ import { player } from './player'
 import { store } from './store'
 
 type From = Words['from'] | 'looking' | 'trouble' | ''
-export const words = { lines: [] as Line[], from: '' as From, of: 0, why: '', shift: 0, more: false, lookup: false, settings: () => {} }
+export const words = { lines: [] as Line[], from: '' as From, of: 0, why: '', shift: 0, more: false, lookup: false, settings: () => {}, karaoke: () => {} }
 export const wordSubs = new Set<() => void>()
 let since = 0
 
 const put = (id: number, w: { lines?: Line[]; from: From; shift?: number; more?: boolean }, why = '') => { if (id !== words.of) return; words.lines = w.lines ?? []; words.from = w.from; words.shift = w.shift ?? 0; words.more = w.more ?? false; words.why = why; for (const f of wordSubs) f() }
 export function getWords() {
-  const id = player.aside ? 0 : (player.track?.id ?? 0)
+  const id = player.guest ? player.guest.g.of : player.aside ? 0 : (player.track?.id ?? 0)
   if (id === words.of) return
   words.of = id; words.lines = []; words.from = ''; words.shift = 0; words.more = false; since = performance.now()
   if (id) void backend.lyrics(id).then((w) => put(id, w), () => {})
@@ -27,7 +27,7 @@ export function lookWords(pane: HTMLElement) {
   const id = words.of
   void backend.findLyrics(id, false).then((w) => put(id, w), () => {})
 }
-export const seen = (e: HTMLElement) => { const full = document.querySelector('.mp.max'); return !document.hidden && e.offsetWidth > 0 && (!full || full.contains(e)) }
+export const seen = (e: HTMLElement) => { const full = document.querySelector<HTMLElement>('.mp.max'); return !document.hidden && e.offsetWidth > 0 && (!full?.offsetWidth || full.contains(e)) }
 function look(again: boolean) { const id = words.of; put(id, { from: 'looking' }); void backend.findLyrics(id, again).then((w) => put(id, w), (e) => put(id, { from: 'trouble' }, String(e))) }
 export async function setLookup(on: boolean) {
   await backend.lookup(on)
@@ -41,6 +41,7 @@ export async function setLookup(on: boolean) {
 const LINE = 0.35, WORD = 0.04
 /** Seconds into the lyrics, which can be nudged against the song. Wireless headphones play everything a little late, so lyrics can wait too. */
 const now = () => player.t - words.shift - store.prefs.late
+export const wordTime = now
 /** The line being sung, if the lyrics come with times. */
 export const lineNow = () => { let k = -1; const t = now() + LINE; words.lines.forEach((l, i) => { if (l.at !== null && l.at <= t) k = i }); return k }
 export const toLine = (l: Line) => player.seek(l.at! + words.shift)
@@ -60,6 +61,14 @@ export function beats(i: number): Beat[] {
 export const sung = (b: Beat[]) => { const t = now() + WORD; let k = -1; b.forEach((w, i) => { if (w.at <= t) k = i }); return k }
 /** Over, with the next line still to come. */
 export const over = (l: Line | undefined) => !!l && l.end !== null && l.end <= now()
+
+/** Nothing's being sung: a break, or long after a line and long before the next. Where a line ends is mostly a guess. */
+export function pause(i: number, b: Beat[]) {
+  const l = words.lines[i]
+  if (!l?.text || l.at === null) return true
+  const done = l.end ?? (b.at(-1)?.at ?? l.at) + 2
+  return now() > done && (words.lines[i + 1]?.at ?? Infinity) - done > 6
+}
 
 /** Calls `f` right when the next line or word is due. In between, nothing runs. Reports arrive twice a second, so it never plans further. */
 export function due(box: HTMLElement, f: () => void) {
@@ -85,7 +94,7 @@ export function noWords(): { say: string; act?: Do } {
   const s = words.lookup ? search('Search for them…') : undefined
   if (player.live) return { say: 'Stations don’t say how far into a song they are, so there are no lyrics to follow here.' }
   switch (words.from) {
-    case 'unknown': return words.lookup ? { say: 'No lyrics came with this song.' } : { say: 'No lyrics came with this song.', act: { say: 'Find online…', run: () => words.settings() } }
+    case 'unknown': { const say = player.guest ? `${player.guest.g.name} doesn’t pass its lyrics on.` : 'No lyrics came with this song.'; return words.lookup ? { say } : { say, act: { say: 'Find online…', run: () => words.settings() } } }
     case 'untagged': return { say: 'This song isn’t tagged with a title and artist, so it can’t be looked up.', act: s }
     case 'looking': return { say: 'Looking for lyrics…' }
     case 'missing': return { say: 'LRCLIB doesn’t have lyrics for this one.', act: s }
@@ -98,9 +107,9 @@ export function noWords(): { say: string; act?: Do } {
 const nudge = (by: number) => { const id = words.of; void backend.shiftLyrics(id, Math.round((words.shift + by) * 10) / 10).then((w) => put(id, w), (e) => tell(`Couldn’t do that: ${e}.`)) }
 export function wordsMenu(): Menu | null {
   const t = player.track
-  if (!t || player.aside) return null
+  if (!t || !words.of) return null
   const f = words.from, items: Item[] = []
-  if (words.lines.length) items.push(search('Choose different lyrics…'), { say: f === 'web' ? 'Remove these lyrics' : 'Hide these lyrics', run: () => hide(true) })
+  if (words.lines.length) items.push({ say: 'Karaoke', note: 'K', run: () => words.karaoke() }, '-', search('Choose different lyrics…'), { say: f === 'web' ? 'Remove these lyrics' : 'Hide these lyrics', run: () => hide(true) })
   else {
     if (f === 'hidden') items.push({ say: 'Restore lyrics', run: () => hide(false) })
     if (words.lookup && (f === 'missing' || f === 'trouble' || f === 'unknown')) items.push({ say: 'Search again', run: () => look(true) })
@@ -119,8 +128,8 @@ export function wordsMenu(): Menu | null {
 // ---- choosing
 let box: HTMLDialogElement | undefined
 function choose() {
-  const t = player.track
-  if (!t) return
+  const t = player.track, id = words.of
+  if (!t || !id) return
   box?.remove()
   const d = (box = el<HTMLDialogElement>`<dialog class="set find" aria-label="Search for lyrics"><header><b>Lyrics for ${t.title}</b><button class="done">Close</button></header><div class="body"><form><input type="search" aria-label="Song and artist"><button class="main">Search</button></form><p role="status"></p><div class="found"></div></div></dialog>`)
   const q = $<HTMLInputElement>('input', d), says = $('p', d), list = $('.found', d)
@@ -128,11 +137,11 @@ function choose() {
   const go = () => {
     const me = ++turn
     list.replaceChildren(); says.textContent = 'Looking…'
-    void backend.searchLyrics(q.value).then((l) => { if (me === turn) { says.textContent = l.length ? `This song is ${time(t.duration)} long. Lyrics for one of the same length fit best.` : 'Nothing found. Try fewer words.'; list.replaceChildren(...l.map(row)) } }, (e) => { if (me === turn) says.textContent = `That didn’t work: ${e}.` })
+    void backend.searchLyrics(q.value).then((l) => { if (me === turn) { says.textContent = l.length ? (t.duration ? `This song is ${time(t.duration)} long. Lyrics for one of the same length fit best.` : '') : 'Nothing found. Try fewer words.'; list.replaceChildren(...l.map(row)) } }, (e) => { if (me === turn) says.textContent = `That didn’t work: ${e}.` })
   }
   const row = (m: Match) => {
     const b = el<HTMLButtonElement>`<button><span><b>${m.title}</b><small>${[m.artist, m.album].filter(Boolean).join(', ')}</small></span><span><b>${time(m.duration)}</b><small>${m.instrumental ? 'Instrumental' : m.words ? 'Follows every word' : m.timed ? 'Follows every line' : 'Doesn’t follow'}</small></span></button>`
-    b.onclick = () => { b.disabled = true; void backend.pickLyrics(t.id, m.id).then((w) => { put(t.id, w); d.close() }, (e) => { b.disabled = false; says.textContent = `That didn’t work: ${e}.` }) }
+    b.onclick = () => { b.disabled = true; void backend.pickLyrics(id, m.id).then((w) => { put(id, w); d.close() }, (e) => { b.disabled = false; says.textContent = `That didn’t work: ${e}.` }) }
     return b
   }
   q.value = t.artist === 'Unknown artist' ? t.title : `${t.title} ${t.artist}`

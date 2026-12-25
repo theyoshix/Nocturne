@@ -1,37 +1,63 @@
 //! Nocturne's back half: the sound engine, the music library, and what the window may ask of them.
 mod asf;
 mod audio;
+mod away;
 mod companion;
 mod covers;
 mod desk;
 mod feeds;
+mod guests;
+mod history;
 mod library;
+mod mixer;
+mod parcels;
 mod podcasts;
 mod stations;
 mod tags;
+mod wants;
 mod words;
 
 use audio::{engine::{AudioSettings, Cmd, Engine, Event, Item, Repeat}, output::{self, DeviceInfo}};
 use desk::{Desk, Leave, Options};
+use guests::{Guest, Guests};
+use history::{Day, Ear, Listen, Past};
 use library::{Album, Library, List, Shelf};
+use parcels::{Order, Parcel};
 use podcasts::{Episode, Fetch, Found, Peek, Pods, Show};
 use stations::{Directory, Look, Station};
+use wants::Want;
 use words::{Match, Web, Words};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Condvar, Mutex, atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed}, mpsc::channel}, time::{Duration, Instant}};
 use windows::Win32::{Foundation::{COLORREF, HWND}, UI::WindowsAndMessaging::{GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, LWA_ALPHA, SetLayeredWindowAttributes, SetWindowLongPtrW, WS_EX_LAYERED, WS_EX_TRANSPARENT}};
-use tauri::{AppHandle, DragDropEvent, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent, window::{ProgressBarState, ProgressBarStatus}};
+use tauri::{AppHandle, DragDropEvent, Emitter, LogicalSize, Manager, PhysicalPosition, RunEvent, State, WebviewWindow, WindowEvent, window::{ProgressBarState, ProgressBarStatus}};
 
 type Res<T> = Result<T, String>;
 
-struct App { lib: Arc<Library>, talk: Arc<companion::Talk>, web: Web, dir: Arc<Directory>, pods: Arc<Pods>, engine: Engine, shapes: Arc<(Mutex<Vec<i64>>, Condvar)>, big: Mutex<Option<Big>>, slim: Mutex<Shape>, veil: Arc<Veil>, opts: Mutex<Options>, measuring: Arc<AtomicBool>, given: Mutex<Option<Given>> }
+struct App { lib: Arc<Library>, duck: mixer::Duck, away: away::Away, /** Where a small window was put, and where it's been moved to since by a few pixels. */ crept: Mutex<Option<[(i32, i32); 2]>>, talk: Arc<companion::Talk>, web: Web, dir: Arc<Directory>, pods: Arc<Pods>, engine: Engine, shapes: Arc<(Mutex<Vec<i64>>, Condvar)>, big: Mutex<Option<Big>>, slim: Mutex<Shape>, veil: Arc<Veil>, opts: Mutex<Options>, measuring: Arc<AtomicBool>, /** Says there may be songs to listen to. */ study: Arc<(Mutex<bool>, Condvar)>, given: Mutex<Option<Given>>, ear: Arc<Mutex<Ear>>, air: Arc<Mutex<Air>>, guests: Guests, parcel: Mutex<Option<parcels::Open>>, stop: AtomicBool }
+/// The station that's on, for the history: what it's called, and its picture.
+#[derive(Default, Clone)]
+struct Air { name: String, cover: String }
 impl App { fn opts(&self) -> Options { self.opts.lock().unwrap_or_else(|e| e.into_inner()).clone() } }
+
+/// Where tests put their files. Whatever earlier runs left there goes once it's an hour old.
+#[cfg(test)]
+pub(crate) fn tests_dir() -> PathBuf {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    let d = std::env::temp_dir().join("nocturne-tests");
+    std::fs::create_dir_all(&d).unwrap();
+    ONCE.call_once(|| for e in std::fs::read_dir(&d).unwrap().flatten() {
+        let p = e.path();
+        if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t.as_secs() > 3600)) { let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) }; }
+    });
+    d
+}
 
 /// The full window, while a small one stands in for it.
 struct Big { size: LogicalSize<f64>, at: PhysicalPosition<i32>, max: bool }
-#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[derive(Deserialize, Clone, Copy, PartialEq, Default, Debug)]
 #[serde(rename_all = "lowercase")]
-enum Shape { Full, Slim, Mini }
+enum Shape { #[default] Full, Slim, Mini }
 
 /// How see-through the small window is, and whether the mouse goes through it.
 #[derive(Default)]
@@ -56,11 +82,11 @@ impl Veil {
 }
 
 #[derive(Serialize)]
-struct Start { shelf: Shelf, folders: Vec<String>, saved: HashMap<String, String>, covers: PathBuf, audio: AudioSettings, options: Options, lists: Vec<List>, stations: Vec<Station>, shows: Vec<Show>, waiting: Vec<Episode>, given: Option<Given>, version: &'static str, data: PathBuf }
+struct Start { shelf: Shelf, folders: Vec<String>, saved: HashMap<String, String>, covers: PathBuf, audio: AudioSettings, options: Options, lists: Vec<List>, stations: Vec<Station>, shows: Vec<Show>, waiting: Vec<Episode>, given: Option<Given>, version: &'static str, data: PathBuf, /** Only after the window's been away. */ back: Option<away::Back> }
 
-/// Files and folders dropped on the window, or handed over by Explorer.
+/// Files and folders dropped on the window, or handed over by Explorer. `parcel` is music that isn't in the library yet.
 #[derive(Serialize, Clone, Default)]
-struct Given { folders: usize, songs: Vec<i64>, lists: usize, lost: usize }
+struct Given { folders: usize, songs: Vec<i64>, lists: usize, lost: usize, parcel: Vec<PathBuf> }
 
 #[derive(Serialize, Clone)]
 struct Playing { id: i64, i: usize, at: f64 }
@@ -71,14 +97,24 @@ struct Heard { id: i64, at: f64, name: String }
 #[tauri::command(async)]
 fn start(app: State<App>) -> Res<Start> {
     let options = app.opts();
-    Ok(Start { shelf: app.lib.shelf(options.short)?, folders: app.lib.folders()?, saved: app.lib.saved()?, covers: app.lib.covers.clone(), audio: app.engine.sh.lock().settings.clone(), options, lists: app.lib.lists()?, stations: app.lib.stations()?, shows: app.lib.shows()?, waiting: app.lib.waiting()?, given: app.given.lock().unwrap_or_else(|e| e.into_inner()).take(), version: env!("CARGO_PKG_VERSION"), data: app.lib.dir.clone() })
+    let on = app.engine.sh.lock().playing;
+    // Whatever the last window was in the middle of, karaoke isn't on in this one.
+    app.engine.sh.sing.store(1f32.to_bits(), Relaxed);
+    app.engine.sh.send(Cmd::Sing(false));
+    Ok(Start { back: app.away.left(on), shelf: app.lib.shelf(options.short)?, folders: app.lib.folders()?, saved: app.lib.saved()?, covers: app.lib.covers.clone(), audio: app.engine.sh.lock().settings.clone(), options, lists: app.lib.lists()?, stations: app.lib.stations()?, shows: app.lib.shows()?, waiting: app.lib.waiting()?, given: app.given.lock().unwrap_or_else(|e| e.into_inner()).take(), version: env!("CARGO_PKG_VERSION"), data: app.lib.dir.clone() })
 }
 /// Saves the options and puts them to work. Hands back the shortcuts that other programs already have.
 #[tauri::command]
 fn options(h: AppHandle, app: State<App>, set: Options) -> Res<Vec<String>> {
     desk::boot(set.boot)?;
     app.lib.save("options", &serde_json::to_string(&set).map_err(|e| e.to_string())?)?;
+    // What's on when history's switched off is left out from there.
+    if !set.history { app.ear.lock().unwrap_or_else(|e| e.into_inner()).start(None) }
+    app.guests.rules(set.guests());
+    app.engine.sh.room.store(set.duck, Relaxed);
+    app.duck.rules(set.room());
     *app.opts.lock().unwrap_or_else(|e| e.into_inner()) = set.clone();
+    if set.study { nudge(&app.study) }
     Ok(desk::apply(&h, &set))
 }
 #[tauri::command(async)]
@@ -98,18 +134,26 @@ fn scan(h: &AppHandle) {
         let lib = h.state::<App>().lib.clone();
         let r = lib.scan(|done, of| { let _ = h.emit("scan", (done, of)); });
         if let Err(e) = r { let _ = h.emit("trouble", format!("Couldn't finish looking through your music: {e}")); }
+        found(&h);
         let _ = h.emit("scanned", ());
+        nudge(&h.state::<App>().study);
     });
 }
+/// Says so if something on the want list has turned up.
+fn found(h: &AppHandle) { if let Ok(l) = h.state::<App>().lib.settle() && !l.is_empty() { let _ = h.emit("got", l); } }
 /// Whatever was dropped on the window: folders are added, songs are played, playlists are read.
 fn take(h: &AppHandle, paths: &[PathBuf]) -> Given {
-    let (lib, mut g) = (&h.state::<App>().lib, Given::default());
+    let (lib, mut g, mut loose) = (&h.state::<App>().lib, Given::default(), vec![]);
     for p in paths {
         let kind = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
         if p.is_dir() { if p.to_str().is_some_and(|p| lib.add_folder(p).is_ok()) { g.folders += 1 } }
         else if kind == "m3u" || kind == "m3u8" { match lib.read_list(p) { Ok(_) => g.lists += 1, Err(_) => g.lost += 1 } }
-        else { match lib.find(p) { Some(id) => g.songs.push(id), None => g.lost += 1 } }
+        else if let Some(id) = lib.find(p) { g.songs.push(id) }
+        else if p.is_file() && (kind == "zip" || parcels::is_song(p)) { g.parcel.push(p.clone()) }
+        else { loose.push(p.clone()) }
     }
+    // A cover or a booklet goes along with the songs it was dropped with. By itself there's nothing to do with one.
+    if g.parcel.iter().any(|p| parcels::is_song(p)) { g.parcel.extend(loose) } else { g.lost += loose.len() }
     if g.folders > 0 { scan(h); desk::watch(h, h.state::<App>().opts().watch) }
     g
 }
@@ -189,12 +233,26 @@ fn drop_wall(app: State<App>, name: String) -> Res<()> {
     Ok(())
 }
 #[tauri::command(async)]
-fn add_art(app: State<App>, path: String) -> Res<String> { covers::portrait(&app.lib.dir.join("art"), &std::fs::read(&path).map_err(|e| e.to_string())?) }
+fn add_art(app: State<App>, path: String) -> Res<String> {
+    if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > covers::MODEL as u64 { return Err("that file is too big".into()) }
+    covers::portrait(&app.lib.dir.join("art"), &std::fs::read(&path).map_err(|e| e.to_string())?)
+}
+/// The names of her pictures are ours: letters and digits.
+fn plain(name: &str) -> Res<&str> { if !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric()) { Ok(name) } else { Err("that isn’t one of the pictures".into()) } }
+/// A model of her, as it is.
+#[tauri::command(async)]
+fn read_art(app: State<App>, name: String) -> Res<tauri::ipc::Response> { Ok(tauri::ipc::Response::new(std::fs::read(app.lib.dir.join("art").join(format!("{}.anima", plain(&name)?))).map_err(|_| "that model’s file is missing".to_string())?)) }
+/// The picture comes as it is, and its name beside it.
+#[tauri::command(async)]
+fn keep_still(app: State<App>, request: tauri::ipc::Request) -> Res<()> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("there’s no picture".into()) };
+    let name = request.headers().get("name").and_then(|n| n.to_str().ok()).unwrap_or("");
+    covers::still(&app.lib.dir.join("art"), plain(name)?, data)
+}
 /// Lets go of our copy, like a background's.
 #[tauri::command(async)]
 fn drop_art(app: State<App>, name: String) -> Res<()> {
-    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric()) { return Err("that isn’t one of the pictures".into()) }
-    let _ = std::fs::remove_file(app.lib.dir.join("art").join(format!("{name}.webp")));
+    for end in ["webp", "anima"] { let _ = std::fs::remove_file(app.lib.dir.join("art").join(format!("{}.{end}", plain(&name)?))); }
     Ok(())
 }
 #[tauri::command(async)]
@@ -276,6 +334,65 @@ async fn ai_ask(app: State<'_, App>, id: u64, kind: companion::Kind, url: String
 #[tauri::command]
 fn ai_stop(app: State<App>, id: u64) { app.talk.stop(id) }
 
+// ---- what's been heard. Days are said like 2026-12-24, and the last one in a stretch isn't part of it
+/// What another program is playing, up to this moment.
+#[tauri::command]
+fn guest(app: State<App>) -> Option<Guest> { app.guests.now() }
+#[tauri::command(async)]
+fn guest_do(app: State<App>, what: String, at: Option<f64>) -> Res<()> { app.guests.press(&what, at.unwrap_or(0.0)) }
+#[tauri::command(async)]
+fn guest_open(id: String) -> Res<()> { guests::open(&id) }
+/// How loud another program is in Windows' mixer, and turning it up or down.
+#[tauri::command(async)]
+fn guest_volume(id: String, v: Option<f32>) -> Option<f32> { mixer::volume(&id, v) }
+/// The programs in the mixer: their file, their name, and whether people talk on them.
+#[tauri::command(async)]
+fn talkers() -> Vec<(String, String, bool)> { mixer::programs() }
+
+#[tauri::command(async)]
+fn days(app: State<App>) -> Res<Vec<Day>> { app.lib.days() }
+#[tauri::command(async)]
+fn past(app: State<App>, from: String, to: String) -> Res<Past> { app.lib.past(&from, &to) }
+#[tauri::command(async)]
+fn listens(app: State<App>, from: String, to: String, skip: u32) -> Res<Vec<Listen>> { app.lib.listens(&from, &to, skip) }
+#[tauri::command(async)]
+fn forget(app: State<App>, id: Option<i64>) -> Res<()> { app.lib.forget(id) }
+
+// ---- the want list, and music that arrives as a download
+#[tauri::command(async)]
+fn wants(app: State<App>) -> Res<Vec<Want>> { app.lib.wants() }
+#[tauri::command(async)]
+fn want(app: State<App>, song: Want) -> Res<Vec<Want>> { app.lib.want(&song) }
+#[tauri::command(async)]
+fn unwant(app: State<App>, ids: Vec<i64>) -> Res<Vec<Want>> { app.lib.unwant(&ids) }
+/// How much of a parcel's been read or written, a few times a second.
+fn unpacking(h: AppHandle) -> impl Fn(u64, u64) { let last = Mutex::new(Instant::now()); move |n, of| { let mut l = last.lock().unwrap_or_else(|e| e.into_inner()); if n >= of || l.elapsed().as_millis() > 80 { *l = Instant::now(); let _ = h.emit("unpacking", (n, of)); } } }
+#[tauri::command(async)]
+fn look_through(h: AppHandle, app: State<App>, paths: Vec<PathBuf>) -> Res<Parcel> {
+    app.stop.store(false, Relaxed);
+    let tell = unpacking(h.clone());
+    let (p, open) = app.lib.look_through(&paths, &|n, of| { tell(n, of); !app.stop.load(Relaxed) })?;
+    *app.parcel.lock().unwrap_or_else(|e| e.into_inner()) = Some(open);
+    Ok(p)
+}
+/// Files what was picked, and says which songs they are now.
+#[tauri::command(async)]
+fn file_away(h: AppHandle, app: State<App>, orders: Vec<Order>) -> Res<Vec<i64>> {
+    app.stop.store(false, Relaxed);
+    let had = app.parcel.lock().unwrap_or_else(|e| e.into_inner());
+    let l = app.lib.file_away(had.as_ref().ok_or("there’s nothing to add any more")?, &orders, &unpacking(h.clone()), &app.stop)?;
+    drop(had);
+    found(&h);
+    nudge(&app.study);
+    Ok(l.iter().filter_map(|p| app.lib.find(p)).collect())
+}
+/// How a song goes from moment to moment, for pictures that move with it.
+#[tauri::command(async)]
+fn score(app: State<App>, id: i64) -> Res<audio::ears::Score> { app.lib.score(id) }
+/// Calls off whatever's being read or written.
+#[tauri::command]
+fn stop_filing(app: State<App>) { app.stop.store(true, Relaxed) }
+
 // ---- radio
 #[tauri::command(async)]
 fn find_stations(app: State<App>, q: String, tag: String, country: String, from: usize) -> Res<(Vec<Station>, bool)> { app.dir.find(&q, &tag, &country, from) }
@@ -290,7 +407,9 @@ fn order_stations(app: State<App>, ids: Vec<i64>) -> Res<()> { app.lib.order_sta
 fn logo(app: State<App>, url: String, or: Option<String>) -> Res<Option<Look>> { app.lib.logo(&app.dir, &url, or.as_deref()) }
 /// Plays a station. The window makes up the id, below nought so it can't be mistaken for a song's.
 #[tauri::command]
-fn tune(app: State<App>, id: i64, url: String, uuid: String, play: bool) {
+fn tune(app: State<App>, id: i64, url: String, uuid: String, play: bool, name: String, cover: String) {
+    *app.air.lock().unwrap_or_else(|e| e.into_inner()) = Air { name, cover };
+    app.away.tuned(id.min(-1));
     app.engine.sh.send(Cmd::Queue { items: vec![Item { id: id.min(-1), live: Some(url.into()), ..Default::default() }], i: 0, at: Some(0.0), play });
     if play && app.opts().tell { let d = app.dir.clone(); std::thread::spawn(move || d.count(&uuid)); }
 }
@@ -367,6 +486,12 @@ fn repeat(app: State<App>, how: Repeat) { app.engine.sh.send(Cmd::Repeat(how)) }
 /// 0 to 1, as the sound is multiplied. At 1 it isn't touched at all.
 #[tauri::command]
 fn volume(app: State<App>, v: f32) { app.engine.sh.volume.store(v.clamp(0.0, 1.0).to_bits(), Relaxed) }
+/// Karaoke: whether to look for the singing, and how much of it to leave in, 0 to 1.
+#[tauri::command]
+fn sing(app: State<App>, on: bool, left: f32) {
+    app.engine.sh.sing.store(if on { left.clamp(0.0, 1.0) } else { 1.0 }.to_bits(), Relaxed);
+    app.engine.sh.send(Cmd::Sing(on));
+}
 #[tauri::command(async)]
 fn devices() -> Res<Vec<DeviceInfo>> { output::devices() }
 /// While something's being dragged there's no need to write down every step of the way.
@@ -382,7 +507,42 @@ fn keep_spot(w: &WebviewWindow) {
     let app = w.state::<App>();
     let name = match *app.slim.lock().unwrap_or_else(|e| e.into_inner()) { Shape::Full => return, Shape::Slim => "slim", Shape::Mini => "mini" };
     if w.is_minimized().unwrap_or(true) { return }
-    if let (Ok(p), Ok(s), Ok(k)) = (w.outer_position(), w.inner_size(), w.scale_factor()) { let s = s.to_logical::<f64>(k); let _ = app.lib.save(name, &format!("[{},{},{},{}]", p.x, p.y, s.width.round(), s.height.round())); }
+    if let (Ok(p), Ok(s), Ok(k)) = (w.outer_position(), w.inner_size(), w.scale_factor()) { let ((x, y), s) = (home(&app, p), s.to_logical::<f64>(k)); let _ = app.lib.save(name, &format!("[{x},{y},{},{}]", s.width.round(), s.height.round())); }
+}
+/// Where a small window belongs: where you put it, even if it's been moved a few pixels since.
+fn home(app: &App, at: PhysicalPosition<i32>) -> (i32, i32) { let at = (at.x, at.y); match *app.crept.lock().unwrap_or_else(|e| e.into_inner()) { Some([home, now]) if now == at => home, _ => at } }
+/// Moves a small window by a pixel, so nothing sits on the same spot of an OLED screen for hours. It wanders over a few pixels and back,
+/// away from the edge of the screen.
+#[tauri::command]
+fn creep(app: State<App>, w: WebviewWindow, step: i32) {
+    if *app.slim.lock().unwrap_or_else(|e| e.into_inner()) == Shape::Full || w.is_minimized().unwrap_or(true) || !w.is_visible().unwrap_or(false) { return }
+    let (Ok(at), Ok(s), Ok(Some(m))) = (w.outer_position(), w.outer_size(), w.current_monitor()) else { return };
+    let home = home(&app, at);
+    let to = wander(step, home, (s.width as i32, s.height as i32), (m.position().x, m.position().y), (m.size().width as i32, m.size().height as i32));
+    *app.crept.lock().unwrap_or_else(|e| e.into_inner()) = (to != home).then_some([home, to]);
+    let _ = w.set_position(PhysicalPosition::new(to.0, to.1));
+}
+/// Seven places across, five down, never more than a pixel at a time.
+fn wander(step: i32, home: (i32, i32), size: (i32, i32), at: (i32, i32), room: (i32, i32)) -> (i32, i32) {
+    let there_and_back = |n: i32, far: i32| far - (n.rem_euclid(far * 2) - far).abs();
+    let inwards = |home: i32, size: i32, at: i32, room: i32| if home + size / 2 > at + room / 2 { -1 } else { 1 };
+    (home.0 + there_and_back(step, 6) * inwards(home.0, size.0, at.0, room.0), home.1 + there_and_back(step / 7, 4) * inwards(home.1, size.1, at.1, room.1))
+}
+
+#[cfg(test)]
+#[test]
+fn small_windows_move_a_pixel_at_a_time() {
+    // In the bottom right corner of a 4K screen, and at the top left of a second one beside it.
+    for (home, at, sign) in [((3476, 2072), (0, 0), -1), ((3850, 10), (3840, 0), 1)] {
+        let (mut was, mut seen) = (home, std::collections::HashSet::new());
+        for step in 0..200 {
+            let to = wander(step, home, (340, 64), at, (3840, 2160));
+            assert!((to.0 - was.0).abs() <= 1 && (to.1 - was.1).abs() <= 1, "step {step}: {was:?} to {to:?}");
+            assert!((0..=6).contains(&((to.0 - home.0) * sign)) && (0..=4).contains(&((to.1 - home.1) * sign)));
+            was = to; seen.insert(to);
+        }
+        assert!(seen.len() > 30, "it only goes to {} places", seen.len());
+    }
 }
 
 /// The words on the clipboard. Asking the page for them would have the browser put up a question of its own.
@@ -434,9 +594,23 @@ fn veil(app: State<App>, w: WebviewWindow, solid: f64, through: bool, glide: boo
     front
 }
 
+/// Over the whole screen, taskbar and all, for the Theater. While the window's hidden that has to wait: going back would bring it up.
+#[tauri::command]
+fn full(app: State<App>, w: WebviewWindow, on: bool) -> Res<()> {
+    if !w.is_visible().unwrap_or(true) { app.away.filled.store(on, Relaxed); return Ok(()) }
+    if w.is_fullscreen().unwrap_or(false) == on { Ok(()) } else { w.set_fullscreen(on).map_err(|e| e.to_string()) }
+}
+/// Keeps the screen from going to sleep. Windows holds whoever asked to it, so that has to be a thread that stays: the main one.
+#[tauri::command]
+fn awake(on: bool) {
+    use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, SetThreadExecutionState};
+    unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_DISPLAY_REQUIRED } else { ES_CONTINUOUS }) };
+}
+
 /// The full window, or one of the small ones that stay on top: slim, only what's playing, or mini, the whole player.
 #[tauri::command]
 fn small(app: State<App>, w: WebviewWindow, to: Shape) -> Res<()> {
+    if w.is_fullscreen().unwrap_or(false) { let _ = w.set_fullscreen(false); }
     keep_spot(&w);
     let go = || -> tauri::Result<()> {
         let from = std::mem::replace(&mut *app.slim.lock().unwrap_or_else(|e| e.into_inner()), to);
@@ -446,7 +620,8 @@ fn small(app: State<App>, w: WebviewWindow, to: Shape) -> Res<()> {
             if max { w.unmaximize()? }
             *big = Some(Big { size: w.inner_size()?.to_logical(w.scale_factor()?), at: w.outer_position()?, max });
         }
-        let (p, s) = (w.outer_position()?, w.outer_size()?);
+        let ((x, y), s) = (home(&app, w.outer_position()?), w.outer_size()?);
+        *app.crept.lock().unwrap_or_else(|e| e.into_inner()) = None;
         w.set_always_on_top(to != Shape::Full)?;
         w.set_shadow(to == Shape::Full)?;
         w.set_max_size(None::<LogicalSize<f64>>)?;
@@ -477,7 +652,7 @@ fn small(app: State<App>, w: WebviewWindow, to: Shape) -> Res<()> {
         if from != Shape::Full && let Some(a) = area {
             // Swapped for the other small one: it stays put, held by the corner nearest a corner of the screen.
             let near = |at: i32, len: i32, new: i32, lo: i32, room: i32| (if at + len / 2 > lo + room / 2 { at + len - new } else { at }).clamp(lo, (lo + room - new).max(lo));
-            w.set_position(PhysicalPosition::new(near(p.x, s.width as i32, wide, a.position.x, a.size.width as i32), near(p.y, s.height as i32, tall, a.position.y, a.size.height as i32)))?;
+            w.set_position(PhysicalPosition::new(near(x, s.width as i32, wide, a.position.x, a.size.width as i32), near(y, s.height as i32, tall, a.position.y, a.size.height as i32)))?;
         } else if let Some((x, y)) = there { w.set_position(PhysicalPosition::new(x, y))? } else if let Some(a) = area {
             let gap = (24.0 * k) as i32;
             w.set_position(PhysicalPosition::new(a.position.x + a.size.width as i32 - wide - gap, a.position.y + a.size.height as i32 - tall - gap))?;
@@ -488,32 +663,45 @@ fn small(app: State<App>, w: WebviewWindow, to: Shape) -> Res<()> {
 }
 
 /// Passes on what the engine says, and counts a play once enough of a song has been heard. Leaving it before 20 seconds counts as a skip.
-fn herald(h: AppHandle, rx: std::sync::mpsc::Receiver<Event>, items: Arc<Library>, sh: Arc<audio::engine::Shared>) {
-    let (mut id, mut heard, mut last, mut need) = (0i64, 0.0, 0.0, f64::MAX);
+fn herald(h: AppHandle, rx: std::sync::mpsc::Receiver<Event>, items: Arc<Library>, sh: Arc<audio::engine::Shared>, ear: Arc<Mutex<Ear>>, air: Arc<Mutex<Air>>) {
+    let (mut id, mut heard, mut last, mut need, mut said) = (0i64, 0.0, 0.0, f64::MAX, None);
+    let ear = || ear.lock().unwrap_or_else(|e| e.into_inner());
+    let keeps = || h.state::<App>().opts().history;
     let enough = |d: f64| { let o = h.state::<App>().opts(); (d * o.count_part.clamp(0.05, 1.0)).min(o.count_secs.max(5.0)).min(d * 0.98) };
     for e in rx {
+        match &e { Event::Signal(id, s) => away::signal(&h, *id, *s), Event::About(id, a) => away::about(&h, *id, a), Event::Route(r) => away::route(&h, r), Event::Trouble(_) => away::stopped(&h, false), _ => {} }
         match e {
             Event::Song(song, at) => {
                 let (Some((i, new)), name) = ({ let q = sh.lock(); (q.songs.get(&song).copied(), q.names.get(&song).cloned()) }) else { continue };
                 // A jump inside a song starts it afresh in the engine. It's still the same listen, unless it went back to the start.
-                if new != id || at < 1.0 {
-                    if new != id && id != 0 && need < f64::MAX && last < 20.0 { let _ = items.skipped(id); }
+                // On a station, every name is another song.
+                if new != id || at < 1.0 || (id < 0 && name != said) {
+                    if new != id && id > 0 && need < f64::MAX && last < 20.0 { let _ = items.skipped(id); }
                     id = new; heard = 0.0; need = items.length(id).map_or(f64::MAX, enough);
+                    // A station's song is one it named. Nobody knows how long those are, so a minute of one counts.
+                    let what = if !keeps() { None } else if id < 0 { items.aired(name.as_deref().unwrap_or(""), &air.lock().unwrap_or_else(|e| e.into_inner())) } else { items.what(id) };
+                    if id < 0 && what.is_some() { need = 60.0 }
+                    ear().start(what);
+                    said = name.clone();
                 }
                 last = at;
+                away::song(&h, id, i, at, name.as_deref().unwrap_or(""));
                 if id < 0 { let _ = h.emit("heard", Heard { id, at, name: name.unwrap_or_default() }); continue }
                 let _ = h.emit("song", Playing { id, i, at });
             }
             Event::At(at) => {
-                if at > last && at - last < 2.0 { heard += at - last }
+                if at > last && at - last < 2.0 { heard += at - last; ear().more(at - last) }
                 last = at;
-                if heard >= need { need = f64::MAX; if items.played(id).is_ok() { let _ = h.emit("played", id); } }
+                h.state::<App>().duck.playing();
+                away::at(&h, at);
+                if heard >= need { need = f64::MAX; ear().counts(); if id > 0 && items.played(id).is_ok() { let _ = h.emit("played", id); } }
                 let _ = h.emit("at", at);
             }
-            Event::Ended => { id = 0; let _ = h.emit("ended", ()); }
+            Event::Ended => { id = 0; ear().start(None); away::stopped(&h, true); let _ = h.emit("ended", ()); }
             Event::Trouble(e) => { let _ = h.emit("stopped", e); }
             Event::Unplayable(id, e) => { let _ = h.emit("unplayable", (id, e)); }
             Event::Route(r) => { let _ = h.emit("route", r); }
+            Event::Flat(on) => { let _ = h.emit("flat", on); }
             Event::Signal(id, s) => { let _ = h.emit("signal", (id, s)); }
             Event::About(id, a) => { let _ = h.emit("about", (id, a)); }
         }
@@ -522,6 +710,29 @@ fn herald(h: AppHandle, rx: std::sync::mpsc::Receiver<Event>, items: Arc<Library
 
 /// Puts this thread behind everything else the PC is doing.
 fn calm() { use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST}; let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST) }; }
+
+fn nudge(s: &(Mutex<bool>, Condvar)) { *s.0.lock().unwrap_or_else(|e| e.into_inner()) = true; s.1.notify_one(); }
+/// Whether something fills the whole screen, such as a game.
+fn filled() -> bool { use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState}; unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| [QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN].contains(&s)) }
+/// Listens to new songs in the background, one at a time, with a rest as long after each. It never gets in the way: Windows gives it the
+/// processor and the disk only when nothing else wants them, and it stops while a game's on.
+fn student(h: AppHandle, lib: Arc<Library>, more: Arc<(Mutex<bool>, Condvar)>) {
+    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END};
+    loop {
+        { let mut m = more.0.lock().unwrap_or_else(|e| e.into_inner()); while !*m { m = more.1.wait(m).unwrap_or_else(|e| e.into_inner()) } *m = false }
+        let todo = if h.state::<App>().opts().study { lib.unheard().unwrap_or_default() } else { continue };
+        for (n, id) in todo.iter().enumerate() {
+            while filled() && h.state::<App>().opts().study { std::thread::sleep(Duration::from_secs(15)) }
+            if !h.state::<App>().opts().study { break }
+            let _ = h.emit("studied", (n, todo.len()));
+            let at = std::time::Instant::now();
+            let l = lib.study(*id, &mut |f| { unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); } f(); unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END); } });
+            if let Ok(l) = l { let _ = h.emit("learned", l); }
+            std::thread::sleep(at.elapsed().clamp(Duration::from_millis(100), Duration::from_secs(20)));
+        }
+        if !todo.is_empty() { let _ = h.emit("studied", (0, 0)); }
+    }
+}
 
 /// Works through the songs whose shape was asked for, out of the way of everything else.
 fn shaper(h: AppHandle, lib: Arc<Library>, want: Arc<(Mutex<Vec<i64>>, Condvar)>) {
@@ -549,8 +760,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|h, args, _| {
             let l: Vec<PathBuf> = args.iter().skip(1).filter(|a| !a.starts_with("--")).map(PathBuf::from).collect();
-            if l.is_empty() { return desk::show(h) }
-            let _ = h.emit("given", take(h, &l));
+            if !l.is_empty() {
+                // Without a window there's nobody to give it to yet.
+                let g = take(h, &l);
+                if h.state::<App>().away.alone() { *h.state::<App>().given.lock().unwrap_or_else(|e| e.into_inner()) = Some(g) } else { let _ = h.emit("given", g); }
+            }
+            desk::show(h)
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -567,41 +782,58 @@ pub fn run() {
             let set = AudioSettings::read(lib.saved()?.get("audio"));
             let (tx, rx) = channel();
             let engine = Engine::start(set, tx);
-            let (h, l, sh) = (a.handle().clone(), lib.clone(), engine.sh.clone());
+            let (ear, air) = (Arc::new(Mutex::new(Ear::new(lib.clone()))), Arc::new(Mutex::new(Air::default())));
+            let (h, l, sh, e2, a2) = (a.handle().clone(), lib.clone(), engine.sh.clone(), ear.clone(), air.clone());
             let shapes = Arc::new((Mutex::new(vec![]), Condvar::new()));
-            std::thread::spawn(move || herald(h, rx, l, sh));
+            std::thread::spawn(move || herald(h, rx, l, sh, e2, a2));
             let (h, l, s) = (a.handle().clone(), lib.clone(), shapes.clone());
             std::thread::spawn(move || shaper(h, l, s));
             follow_default(engine.sh.clone());
             let any = !lib.folders()?.is_empty();
+            let (h, sh) = (a.handle().clone(), engine.sh.clone());
+            let guests = Guests::start(lib.clone(), move || { let q = sh.lock(); q.playing && !q.over }, move |g| { let _ = h.emit("guest", g); });
+            let h = a.handle().clone();
+            let duck = mixer::Duck::start(engine.sh.clone(), move |who| { let _ = h.emit("ducked", who); });
             let mut opts: Options = lib.saved()?.get("options").and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
             opts.boot = desk::boots();
             a.manage(Desk::default());
-            a.manage(App { lib: lib.clone(), talk: Arc::new(companion::Talk::new()), web: Web::new(), dir: Arc::new(Directory::new()), pods: Arc::new(Pods::new()), engine, shapes, big: Mutex::new(None), slim: Mutex::new(Shape::Full), veil: Arc::default(), opts: Mutex::new(opts.clone()), measuring: Arc::default(), given: Mutex::new(None) });
+            let study = Arc::new((Mutex::new(true), Condvar::new()));
+            a.manage(App { lib: lib.clone(), duck, away: away::Away::default(), crept: Mutex::new(None), talk: Arc::new(companion::Talk::new()), web: Web::new(), dir: Arc::new(Directory::new()), pods: Arc::new(Pods::new()), engine, shapes, big: Mutex::new(None), slim: Mutex::new(Shape::Full), veil: Arc::default(), opts: Mutex::new(opts.clone()), measuring: Arc::default(), study: study.clone(), given: Mutex::new(None), ear, air, guests, parcel: Mutex::new(None), stop: AtomicBool::new(false) });
             let h = a.handle();
             desk::apply(h, &opts);
+            h.state::<App>().guests.rules(opts.guests());
+            h.state::<App>().engine.sh.room.store(opts.duck, Relaxed);
+            h.state::<App>().duck.rules(opts.room());
             let l: Vec<PathBuf> = std::env::args_os().skip(1).filter(|a| !a.to_string_lossy().starts_with("--")).map(PathBuf::from).collect();
             if !l.is_empty() { *h.state::<App>().given.lock().unwrap_or_else(|e| e.into_inner()) = Some(take(h, &l)) }
             if any && opts.look { scan(h) }
+            let (h2, l) = (h.clone(), lib.clone());
+            std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(20)); student(h2, l, study) });
             let (l, h2) = (lib.clone(), h.clone());
-            std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(90)); let _ = l.sweep_logos(); h2.state::<App>().pods.sweep(&l); });
+            std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(90)); let _ = l.sweep_logos(); let _ = l.sweep_strangers(); h2.state::<App>().pods.sweep(&l); });
             if opts.copies { std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(60)); if let Err(e) = lib.weekly() { eprintln!("weekly copy: {e}") } }); }
-            if !(opts.quiet && opts.icon() && std::env::args().any(|a| a == "--boot")) && let Some(w) = a.get_webview_window("main") { w.show()? }
+            if !(opts.quiet && opts.icon() && std::env::args().any(|a| a == "--boot")) { if let Some(w) = a.get_webview_window("main") { w.show()? } } else { away::hid(a.handle()) }
             Ok(())
         })
         .on_window_event(|w, e| {
             let (h, Some(v)) = (w.app_handle(), w.get_webview_window("main")) else { return };
             let Some(app) = h.try_state::<App>() else { return };
             match e {
-                WindowEvent::CloseRequested { api, .. } => { keep_spot(&v); if app.opts().close == Leave::Hide { api.prevent_close(); let _ = v.hide(); } }
-                WindowEvent::Resized(_) if app.opts().min == Leave::Hide && v.is_minimized().unwrap_or(false) => { let _ = v.hide(); }
+                WindowEvent::CloseRequested { api, .. } => { keep_spot(&v); if app.opts().close == Leave::Hide { api.prevent_close(); desk::hide(h); } }
+                WindowEvent::Resized(_) => { let low = v.is_minimized().unwrap_or(false); if low && app.opts().min == Leave::Hide { desk::hide(h) } else if v.is_visible().unwrap_or(false) { away::lean(&app, &v, low) } }
                 // Which window's in front is only settled a moment after this.
                 WindowEvent::Focused(_) if app.veil.on.load(Relaxed) => { let (veil, h) = (app.veil.clone(), h.clone()); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(60)); let _ = h.emit("front", veil.put(&v)); }); }
                 WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => { let (h, l) = (h.clone(), paths.clone()); std::thread::spawn(move || { let g = take(&h, &l); let _ = h.emit("given", g); }); }
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![start, save, options, now, progress, zoom, veil, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
-        .run(tauri::generate_context!())
-        .expect("Nocturne couldn't start");
+        .invoke_handler(tauri::generate_handler![away::leave, away::here, sing, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .build(tauri::generate_context!())
+        .expect("Nocturne couldn't start")
+        .run(|h, e| match e {
+            // The last window going isn't the end, if it's only making room.
+            RunEvent::ExitRequested { api, code: None, .. } if h.state::<App>().away.alone() => api.prevent_exit(),
+            RunEvent::Exit => away::last(h),
+            _ => {}
+        });
 }

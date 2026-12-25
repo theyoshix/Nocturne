@@ -1,13 +1,14 @@
-// Lunaris's pane: what's been said, and what she'd like to do. Nothing in it moves unless she's busy.
+// Lunaris's pane: what's been said, and what she'd like to do. Nothing in it moves unless she's busy, and she's still when nobody's talking.
 import '../luna/lunaris.css'
-import { dress } from '../luna/art'
+import { alive, chosen, dress, place } from '../luna/art'
+import type { Her } from '../luna/live'
 import { trackMenu } from '../actions'
 import { $, $$, el, html, icon, long, many, time } from '../dom'
 import { cover, total } from '../library'
 import { ideas, luna, songs, type Bit, type Card } from '../lunaris'
 import { onMenu, openMenu, type Item } from '../menu'
 import { player } from '../player'
-import { changed, store } from '../store'
+import { changed, moves, store } from '../store'
 import type { View } from './view'
 
 /** Her words: plain, but for gestures like *this*. */
@@ -37,7 +38,7 @@ function drawCard(c: Card): HTMLElement {
   }), ...(!all && l.length > 60 ? [(() => { const b = el`<button class="mo-re">${many(l.length - 60, 'more song')}</button>`; b.onclick = () => some(true); return b })()] : []))
   some(false)
   const b = (say: string, run: () => void, main = false) => { const x = el`<button class="${main && 'go'}">${say}</button>`; x.onclick = run; foot.append(x); return x }
-  if (open || c.state === 'busy') { const y = b(c.yes, () => void luna.decide(c, true), true) as HTMLButtonElement; y.disabled = c.state === 'busy' || (!l.length && c.what !== 'play' && c.what !== 'search'); (b(c.then ? 'Not now' : 'Discard', () => void luna.decide(c, false)) as HTMLButtonElement).disabled = c.state === 'busy' }
+  if (open || c.state === 'busy') { const y = b(c.yes, () => void luna.decide(c, true), true) as HTMLButtonElement; y.disabled = c.state === 'busy' || (!l.length && !c.bare); (b(c.then ? 'Not now' : 'Discard', () => void luna.decide(c, false)) as HTMLButtonElement).disabled = c.state === 'busy' }
   else { foot.append(el`<span>${{ done: c.done, no: c.then ? 'Not allowed' : 'Discarded', undone: 'Undone', old: 'Replaced', open: '', busy: '' }[c.state]}</span>`); if (c.state === 'done' && c.undo) b('Undo', () => luna.undo(c)) }
   return e
 }
@@ -52,7 +53,7 @@ function draw(b: Bit): HTMLElement {
 }
 
 export function lunaris(box: HTMLElement): View {
-  box.append(el`<div class="lu"><figure><img alt="Lunaris"></figure>
+  box.append(el`<div class="lu"><figure><div><img alt="Lunaris"></div></figure>
     <div class="lu-bar"><i><img alt=""></i><span><b>Lunaris</b><button class="which" aria-haspopup="menu" title="Model"></button></span><button class="new" title="New chat" aria-label="New chat">${icon.add}</button></div>
     <div class="say" role="log" aria-label="Chat with Lunaris"></div>
     <form><textarea rows="1" maxlength="4000" placeholder="Ask Lunaris" aria-label="Ask Lunaris"></textarea><button title="Send" aria-label="Send"></button></form></div>`)
@@ -73,9 +74,43 @@ export function lunaris(box: HTMLElement): View {
     else { e.append(el`<p>Lunaris needs a language model.</p>`, el`<small>${luna.around.length ? `${luna.around[0].name} is running, but has no model yet. Download one there` : 'Start LM Studio, Ollama or KoboldCpp on this PC'}, then look again.</small>`); b('Look again', () => void luna.look()); b('Settings', () => luna.settings(), 'soft') }
     say.replaceChildren(e); had = []
   }
+  // ---- the way she moves, while there's room for all of her
+  const stand = $('figure div', box), still = $<HTMLImageElement>('figure img', box)
+  let her: Her | null = null, of = '', turn = 0, waved = false, told: Bit | null = null
+  const leave = () => { turn++; her?.off(); her = null; of = '' }
+  const live = () => {
+    const name = chosen()
+    if (!stand.offsetWidth) return leave()
+    place(stand, still, name)
+    if (!alive(name) || store.prefs.artMoves === 'off' || !moves()) return leave()
+    if (of === `:${name}`) return her?.size()
+    leave(); of = `:${name}`
+    const mine = turn
+    // What's already been said isn't acted out again.
+    told = luna.talk.at(-1) ?? null
+    // The still picture has to be there first: she's put exactly where it is.
+    void Promise.all([import('../luna/live'), still.decode().catch(() => {})]).then(([l]) => (mine === turn ? l.bring(stand, still, name, () => { if (mine === turn) { leave(); live() } }) : null)).then((h) => {
+      if (mine !== turn) return h?.off()
+      her = h
+      if (!waved && !luna.talk.length) her?.hello()
+      waved = true; act()
+    }).catch((e) => { if (mine === turn) { her = null; console.warn('Lunaris stays still:', e) } })
+  }
+  const act = () => {
+    if (!her) return
+    const b = luna.talk.at(-1)
+    if (b?.k === 'her' && b !== told) her.says(b.text); else if (b?.k !== 'her') { told = null; her.says('') }
+    her.thinks(!!luna.busy && b?.k !== 'her' && luna.busy !== 'Waiting for you')
+  }
+  new ResizeObserver(live).observe(stand)
+  stand.onclick = () => her?.poke()
+  stand.onpointermove = (e) => her?.look({ x: e.clientX, y: e.clientY })
+  stand.onpointerleave = () => her?.look(null)
+
   const near = () => say.scrollHeight - say.scrollTop - say.clientHeight < 60
   const build = (only = false) => {
     if (!box.offsetWidth) return
+    act()
     const l = luna.talk, stay = !near()
     if (only) { const h = had.at(-1), b = l.at(-1); if (h && h.b === b && b.k === 'her') { h.e.innerHTML = html`${words(b.text)}`.html; h.key = b.text; if (!stay) say.scrollTop = say.scrollHeight; return } }
     const at = luna.where(), busy = !!luna.busy
@@ -97,15 +132,15 @@ export function lunaris(box: HTMLElement): View {
   const tall = () => { text.style.height = '0'; text.style.height = `${Math.min(text.scrollHeight, 130)}px` }
   const send = () => { if (luna.busy || !text.value.trim()) return; const v = text.value; text.value = ''; tall(); void luna.send(v) }
   form.onsubmit = (e) => { e.preventDefault(); if (luna.busy) luna.stop(); else send() }
-  text.oninput = tall
+  text.oninput = () => { tall(); her?.listens() }
   text.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } else if (e.key === 'Escape' && luna.busy) { e.preventDefault(); luna.stop() } }
   fresh.onclick = () => { luna.fresh(); text.focus() }
   which.onclick = () => openMenu({ title: 'Model', items: modelMenu() }, which)
   onMenu(box, () => ({ title: 'Lunaris', items: [{ say: 'New chat', off: !luna.talk.length, run: () => luna.fresh() }, { say: 'Model', more: modelMenu }, { say: 'Lunaris settings…', run: () => luna.settings() }] }))
-  const art = () => { dress($<HTMLImageElement>('figure img', box), 'body'); dress($<HTMLImageElement>('.lu-bar img', box), 'face') }
+  const art = () => { dress(still, 'body'); const laid = still.onload; still.onload = (e) => { laid?.call(still, e); live() }; dress($<HTMLImageElement>('.lu-bar img', box), 'face'); live() }
   art()
   luna.subs.add(build)
-  changed.add((kind, k) => { if (kind !== 'prefs') return; if (k === 'luna') build(); else if (k === 'art' || k === 'artCrops') art() })
+  changed.add((kind, k) => { if (kind !== 'prefs') return; if (k === 'luna') build(); else if (k === 'art' || k === 'artCrops') art(); else if (k === 'artMoves' || k === 'glide') live() })
   // Nothing's looked for until she's first on screen.
   const seen = () => { build(); tall(); if (box.offsetWidth && !luna.around) void luna.look() }
   return { size: seen, fresh: () => { if ($$('.cd', say).length || !luna.talk.length) build() } }

@@ -30,7 +30,7 @@ export function mini(root: HTMLElement, full: () => void, swap: () => void, menu
   $('.big', box).onclick = full
   drags(box, full, '.low')
   box.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openMenu({ items: menu() }, { x: e.clientX, y: e.clientY }, e.button !== 2) }
-  const dressed = () => { const t = player.track; $('[data-t=next]', box).textContent = player.live ? 'Just played' : 'Up next'; wash.hidden = !t?.album.cover; if (!wash.hidden) wash.src = cover(t!.album) }
+  const dressed = () => { const t = player.track; $('[data-t=next]', box).textContent = player.live || player.guest ? 'Just played' : 'Up next'; wash.hidden = !t?.album.cover; if (!wash.hidden) wash.src = cover(t!.album) }
   player.subs.add((song) => { if (box.hidden) return; if (song) { dressed(); each('track') } each('tick') })
   onColors(() => each('skin'))
   return { show(on: boolean) {

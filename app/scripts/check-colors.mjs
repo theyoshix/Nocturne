@@ -10,7 +10,7 @@ const bad = []
 
 for (const f of files) {
   const text = readFileSync(f, 'utf8')
-  for (const m of text.matchAll(/var\(--([\w-]+)|ink\('([\w-]+)'\)/g)) used.add(m[1] ?? m[2])
+  for (const m of text.matchAll(/var\(--([\w-]+)|(?:ink|token)\('([\w-]+)'\)/g)) used.add(m[1] ?? m[2])
   // Covers for the pretend library are pictures, not the app's colors.
   if (f.startsWith('src/theme/') || f.startsWith('src/dev/')) continue
   const css = f.endsWith('.css'), own = new Set([...text.matchAll(/--([\w-]+):/g)].map((m) => m[1]))

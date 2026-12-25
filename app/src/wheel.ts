@@ -52,9 +52,9 @@ export function wheel(root: HTMLElement, more: () => { looks: Kid[]; sets: Kid[]
   const light = () => {
     const name = hot && (hot.j === null ? `${hot.i}` : `${hot.i}.${hot.j}`), it = hot && list[hot.i], k = it && hot!.j !== null ? it.kids?.[hot!.j!] : null
     for (const c of $$('.cell', veil)) c.classList.toggle('on', c.dataset.at === name)
-    $('.vol', ring).setAttribute('stroke-dasharray', `${player.vol} 100`)
+    $('.vol', ring).setAttribute('stroke-dasharray', `${player.level} 100`)
     veil.classList.toggle('can', !!hot)
-    ha.textContent = k ? it!.name : hot ? '' : `Volume ${player.vol}`
+    ha.textContent = k ? it!.name : hot ? '' : `Volume ${player.level}`
     hb.textContent = k?.name ?? it?.name ?? player.track?.title ?? 'Nocturne'
     hc.textContent = k?.sub ?? (it ? (it.kids ? (it.kids.length ? many(it.kids.length, 'choice') : 'Nothing here yet') : '') : (player.track?.artist ?? ''))
   }
@@ -127,7 +127,7 @@ export function wheel(root: HTMLElement, more: () => { looks: Kid[]; sets: Kid[]
     if (!tap) act()
   })
   addEventListener('blur', () => { if (held) close() })
-  root.addEventListener('wheel', (e) => { if (!open) return; e.preventDefault(); player.volume(player.vol - Math.sign(e.deltaY) * store.prefs.step); light() }, { passive: false, capture: true })
+  root.addEventListener('wheel', (e) => { if (!open) return; e.preventDefault(); player.volume(player.level - Math.sign(e.deltaY) * store.prefs.step); light() }, { passive: false, capture: true })
   veil.onpointerdown = (e) => { if (e.button === 2) return close(); if (e.button) return; mouse = { x: e.clientX, y: e.clientY }; point(); clearTimeout(wait); held = 0 }
   veil.onclick = (e) => { mouse = { x: e.clientX, y: e.clientY }; point(); act() }
   return { show: () => show(innerWidth / 2, innerHeight / 2), get open() { return open } }

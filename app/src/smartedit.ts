@@ -1,6 +1,6 @@
 // Making a smart playlist: a few rules, with what they find shown as you go.
 import { $, $$, el, html, icon, long, many } from './dom'
-import { COLUMNS, cover, lib, total, type SortKey } from './library'
+import { COLUMNS, cover, keyNames, lib, total, type SortKey } from './library'
 import { suggest } from './native'
 import { FIELDS, type Field, type List, type Op, type Rule, type Smart } from './smart'
 
@@ -29,11 +29,11 @@ export function editSmart(from?: List) {
       const x = FIELDS[r.f], words = 'is' in x.ops
       op.replaceChildren(...Object.entries(x.ops).map(([k, say]) => el`<option value="${k}">${say}</option>`)); op.value = r.op
       const v = r.op === 'yes' || r.op === 'no' ? null : el<HTMLInputElement>`<input type="${words ? 'text' : 'number'}" min="0" aria-label="${x.name}">`
-      if (v) { if (r.f === 'genre' || r.f === 'artist') suggest(v, r.f === 'genre' ? genres : artists); v.value = String(r.v); v.oninput = () => { r.v = words ? v.value : Number(v.value); count() } }
+      if (v) { const known = { genre: genres, artist: artists, key: () => keyNames }[r.f as string]; if (known) suggest(v, known); v.value = String(r.v); v.oninput = () => { r.v = words ? v.value : Number(v.value); count() } }
       at.replaceChildren(...(v ? [v] : []), ...(x.unit ? [el`<small>${x.unit}</small>`] : []))
     }
     f.value = r.f
-    f.onchange = () => { const was = FIELDS[r.f].ops; r.f = f.value as Field; const x = FIELDS[r.f].ops; if (!(r.op in x)) r.op = Object.keys(x)[0] as Op; if (Object.keys(was).join() !== Object.keys(x).join()) r.v = 'is' in x ? '' : r.f === 'rating' ? 4 : 'within' in x ? 30 : 0; fill(); count() }
+    f.onchange = () => { const was = FIELDS[r.f].ops; r.f = f.value as Field; const x = FIELDS[r.f].ops; if (!(r.op in x)) r.op = Object.keys(x)[0] as Op; if (Object.keys(was).join() !== Object.keys(x).join()) r.v = 'is' in x ? '' : r.f === 'rating' ? 4 : 'within' in x ? 30 : r.f === 'energy' ? 70 : 0; fill(); count() }
     op.onchange = () => { r.op = op.value as Op; fill(); count() }
     $('button', e).onclick = () => { s.rules.splice(s.rules.indexOf(r), 1); e.remove(); count() }
     fill()

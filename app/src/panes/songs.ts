@@ -1,13 +1,18 @@
 // Songs and Ridge: the same sortable list. Ridge also draws each song's sound as a hill, one in front of the next.
 import { act, marked, marks, shift, tap, trackMenu } from '../actions'
 import { $, $$, clamp, el, fit, follow, html, icon, long, many, rows } from '../dom'
-import { cover, column, lib, total, value, type SortKey } from '../library'
+import { COLUMNS, cover, column, lib, total, value, type SortKey } from '../library'
 import { onMenu } from '../menu'
 import { player, shapeOf, shapeSubs, wantShapes } from '../player'
+import { changed, setPrefs, store } from '../store'
 import { ink } from '../theme'
 import type { View } from './view'
 
-const WIDTH: Record<SortKey, string> = { title: 'minmax(0,1.5fr)', artist: 'minmax(0,1fr)', album: 'minmax(0,1.1fr)', genre: '110px', year: '50px', bpm: '72px', plays: '72px', length: '56px', added: '92px', rating: '118px', played: '92px', skips: '64px' }
+const WIDTH: Record<SortKey, string> = { title: 'minmax(0,1.5fr)', artist: 'minmax(0,1fr)', album: 'minmax(0,1.1fr)', genre: '110px', year: '50px', bpm: '72px', key: '84px', energy: '64px', range: '84px', plays: '72px', length: '56px', added: '92px', rating: '118px', played: '92px', skips: '64px', month: '116px' }
+/** The order columns come in. */
+const ORDER: SortKey[] = ['title', 'artist', 'album', 'rating', 'genre', 'year', 'bpm', 'key', 'energy', 'range', 'plays', 'month', 'skips', 'played', 'added', 'length']
+/** The columns you picked, as many as there's room for. */
+const roomy = (l: SortKey[], room: number) => { let left = room - 80; return l.filter((k) => { left -= (parseInt(WIDTH[k].replace(/^minmax.*/, '')) || 110) + 12; return k === 'title' || left > 0 }) }
 const N = 64, hills = new Map<number, number[]>()
 /** A song's sound, smoothed into one hill. Flat until it has been read. */
 function hill(t: Parameters<typeof shapeOf>[0]) {
@@ -44,7 +49,7 @@ export function songs(box: HTMLElement, ridge = false): View {
       onMenu(r, () => { at = i; list.paint(); return trackMenu(t, () => player.play(lib.items, i), i) })
       return r
     },
-    mark(r, i) { r.classList.toggle('on', lib.items[i] === player.track); r.classList.toggle('at', i === at); r.ariaSelected = String(i === at) },
+    mark(r, i) { r.classList.toggle('on', lib.items[i] === player.mine); r.classList.toggle('at', i === at); r.ariaSelected = String(i === at) },
     moved: () => draw(),
   })
 
@@ -75,7 +80,7 @@ export function songs(box: HTMLElement, ridge = false): View {
     wantShapes('ridge', lib.items.slice(a, b))
     c.lineJoin = 'round'
     for (let i = a; i < b; i++) {
-      const t = lib.items[i], y = (i + 1) * H - top - 3, on = t === player.track, s = hill(t)
+      const t = lib.items[i], y = (i + 1) * H - top - 3, on = t === player.mine, s = hill(t)
       c.beginPath(); c.moveTo(0, y)
       if (s) for (let q = 0; q < N; q++) c.lineTo(((q + 0.5) / N) * w, y - s[q] * amp)
       c.lineTo(w, y)
@@ -97,7 +102,7 @@ export function songs(box: HTMLElement, ridge = false): View {
     const y = body.scrollTop, same = lib.ordered && was === lib.ordered.id
     was = lib.ordered?.id
     list.set(lib.items.length)
-    if (same) { at = clamp(at, 0, Math.max(0, lib.items.length - 1)); body.scrollTop = y; list.paint() } else { at = Math.max(0, lib.at(player.track)); list.show(at, true) }
+    if (same) { at = clamp(at, 0, Math.max(0, lib.items.length - 1)); body.scrollTop = y; list.paint() } else { at = Math.max(0, lib.at(player.mine)); list.show(at, true) }
     if (!lib.items.length) $('.long', body).append(el`<p class="none">${lib.pick.list && !lib.q && lib.picked().length === 1 ? 'Nothing on this playlist yet.' : 'Nothing matches. Clear the search or a pick.'}</p>`)
     chips.replaceChildren(...lib.picked().map(({ k, v, say }) => { const b = el`<button aria-label="Stop showing only ${say}">${say} ×</button>`; b.onclick = () => lib.set(k, v); return b }))
     count.textContent = many(lib.items.length, 'song') + (box.offsetWidth > 620 ? `, ${long(total(lib.items))}` : '')
@@ -106,13 +111,19 @@ export function songs(box: HTMLElement, ridge = false): View {
   }
   const size = () => {
     const w = box.offsetWidth, room = w * (ridge ? 0.62 : 1)
-    const want: SortKey[] = room > 1160 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'bpm', 'plays', 'added', 'length'] : room > 900 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'plays', 'length'] : room > 700 ? ['title', 'artist', 'album', 'rating', 'year', 'length'] : room > 440 ? ['title', 'artist', 'album', 'length'] : room > 250 ? ['title', 'artist', 'length'] : ['title', 'length']
+    const want: SortKey[] = store.prefs.columns.length ? roomy(store.prefs.columns, room) : room > 1340 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'bpm', 'key', 'energy', 'plays', 'added', 'length'] : room > 1160 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'bpm', 'plays', 'added', 'length'] : room > 900 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'plays', 'length'] : room > 700 ? ['title', 'artist', 'album', 'rating', 'year', 'length'] : room > 440 ? ['title', 'artist', 'album', 'length'] : room > 250 ? ['title', 'artist', 'length'] : ['title', 'length']
     const changed = want.join() !== cols.join()
     cols = want
     box.style.setProperty('--at-cols', cols.map((c) => WIDTH[c]).join(' ') + (ridge ? ` ${Math.round(w * 0.36)}px` : ''))
     if (cv) cv.style.width = `${Math.round(w * 0.36)}px`
     if (changed) fresh(); else list.paint()
   }
+  onMenu(head, () => ({ title: 'Columns', items: [
+    ...ORDER.slice(1).map((k) => ({ say: column(k).name, on: cols.includes(k), run: () => { const now = cols.includes(k) ? cols.filter((x) => x !== k) : [...cols, k]; setPrefs({ columns: ORDER.filter((x) => x === 'title' || now.includes(x)) }) } })), '-',
+    { say: 'Automatic', on: !store.prefs.columns.length, run: () => setPrefs({ columns: [] }) },
+    { say: 'Sort by', more: () => COLUMNS.map((c) => ({ say: c.name, on: lib.sort === c && !lib.ordered, run: () => lib.order(c.k) })) },
+  ] }))
+  changed.add((kind, k) => { if (kind === 'prefs' && k === 'columns' && box.offsetWidth) size() })
   // The menu key, which asks for whichever song the arrow keys are on.
   onMenu(body, (e) => { const i = at, t = lib.items[i]; return e.button !== 2 && t ? { ...trackMenu(t, () => player.play(lib.items, i), i), by: body.querySelector('.rw.at') } : null })
   let typing = 0
@@ -127,7 +138,7 @@ export function songs(box: HTMLElement, ridge = false): View {
     e.preventDefault()
   }
   return {
-    fresh, size, skin: draw, track: () => list.paint(), marks: () => { list.paint(true); draw() },
+    fresh, size, skin: draw, track: () => list.paint(), learned: () => list.paint(true), marks: () => { list.paint(true); draw() },
     tick: ridge ? () => { const u = $$('.on u', body)[0]; if (u && player.track) u.style.left = `calc(100% - 44px - ${(cv!.offsetWidth * (1 - player.t / (player.track.duration || 1))).toFixed(1)}px)` } : undefined,
   }
 }

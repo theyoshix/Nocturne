@@ -17,15 +17,17 @@ export function mixer(): HTMLElement {
   vol.oninput = () => player.volume(Number(vol.value))
   let was = ''
   const show = () => {
-    const key = `${player.shuffle}${player.repeat}${player.vol}`
+    const g = player.guest?.g.name ?? '', at = player.level, low = player.dip !== null && !g, key = `${player.shuffle}${player.repeat}${at}${g}${player.dial}${player.dip}`
     if (key === was) return
     was = key
     shuffle.ariaPressed = String(player.shuffle); rep.ariaPressed = String(player.repeat !== 'off'); rep.classList.toggle('one', player.repeat === 'one')
     rep.title = rep.ariaLabel = { off: 'Repeat: off', all: 'Repeat: the whole list', one: 'Repeat: this song' }[player.repeat]
-    mute.classList.toggle('none', !player.vol); mute.ariaLabel = player.vol ? 'Mute' : 'Sound back on'
-    if (vol.value !== String(player.vol)) vol.value = String(player.vol)
-    vol.style.setProperty('--at-vol', `${player.vol}%`)
-    says.textContent = String(player.vol)
+    mute.classList.toggle('none', !at); mute.ariaLabel = at ? 'Mute' : 'Sound back on'
+    if (vol.value !== String(at)) vol.value = String(at)
+    // While someone's talking the bar shows how loud it really is, and the handle where it goes back to.
+    vol.style.setProperty('--at-vol', `${at * (low ? store.options.duck_to : 1)}%`)
+    says.textContent = String(at)
+    vol.disabled = (mute as HTMLButtonElement).disabled = !player.dial; vol.title = low ? `Lowered while people talk${player.dip ? ` on ${player.dip}` : ''}` : !player.dial ? `${g} has its own volume` : g ? `${g}’s volume` : 'Volume'
   }
   player.subs.add(show)
   show()

@@ -114,10 +114,10 @@ fn changing_what_comes_next_keeps_this_song() {
 
 #[test]
 fn bad_files_are_skipped_and_nothing_loops_forever() {
-    std::fs::write(std::env::temp_dir().join("nocturne-bad.flac"), b"not music").unwrap();
+    std::fs::write(crate::tests_dir().join("nocturne-bad.flac"), b"not music").unwrap();
     let mut r = rig(None, AudioSettings::default());
     let mut l = items(&["one.flac", "missing.flac", "two.flac"]);
-    l.insert(1, Item { id: 50, path: std::env::temp_dir().join("nocturne-bad.flac"), ..Default::default() });
+    l.insert(1, Item { id: 50, path: crate::tests_dir().join("nocturne-bad.flac"), ..Default::default() });
     r.queue(l, 0, Some(0.0));
     assert!(bytes(Kind::I16, &r.finish()) == raw16());
     assert_eq!(r.ev.try_iter().filter(|e| matches!(e, Event::Unplayable(..))).count(), 2);
@@ -154,7 +154,7 @@ fn channels() {
 // ---- where songs meet, on songs made up here: 48 kHz, two channels
 /// Holds one value on both sides, with a different one at either end if asked.
 fn flat(name: &str, parts: &[(f64, f32)]) -> Item {
-    let p = std::env::temp_dir().join(format!("nocturne-{}-{name}.wav", std::process::id()));
+    let p = crate::tests_dir().join(format!("nocturne-{}-{name}.wav", std::process::id()));
     let v: Vec<f32> = parts.iter().flat_map(|&(secs, v)| vec![v; (secs * 48000.0) as usize * 2]).collect();
     write(&p, &v);
     Item { id: 7, path: p, secs: v.len() as f64 / 96000.0, ..Default::default() }
@@ -281,6 +281,51 @@ fn skipping_can_crossfade_too() {
     r.sh.pause();
     r.f.act(Cmd::Jump(1));
     assert_eq!(left(&r.finish()).len(), 3 * 48000);
+}
+
+#[test]
+fn a_list_where_nothing_opens_comes_to_an_end() {
+    let (sh, (tx, rx)) = (Shared::new(AudioSettings::default()), channel());
+    let out = { let sh = sh.clone(); std::thread::spawn(move || super::output::run(sh, tx)) };
+    let said = |ms| rx.recv_timeout(std::time::Duration::from_millis(ms)).ok().map(|e| matches!(e, Event::Ended));
+    // While the engine's still at it, there may be something to play after all.
+    { let mut q = sh.lock(); (q.playing, q.over, q.busy) = (true, true, true); }
+    sh.out.notify_one();
+    assert_eq!(said(150), None);
+    sh.lock().playing = false;
+    // The real thing: a file that's gone, asked for playing and paused. No device is opened for either.
+    let (tell, ev) = channel();
+    let feed = { let sh = sh.clone(); std::thread::spawn(move || Feeder::new(sh, tell, Box::new(|_, r, _| Ok(OutFormat { rate: r, ch: 2, kind: Kind::F32, exclusive: false }))).run()) };
+    for play in [true, false, true] {
+        sh.send(Cmd::Queue { items: items(&["missing.flac"]), i: 0, at: Some(0.0), play });
+        assert!(matches!(ev.recv_timeout(std::time::Duration::from_secs(5)), Ok(Event::Unplayable(1, _))));
+        assert_eq!(said(if play { 5000 } else { 150 }), play.then_some(true));
+        assert!(!sh.lock().playing);
+    }
+    // Asked for paused, and then played.
+    sh.play(true);
+    assert_eq!(said(5000), Some(true));
+    sh.lock().quit = true;
+    sh.out.notify_one(); sh.feed.notify_one();
+    out.join().unwrap(); feed.join().unwrap();
+    assert_eq!(Source::open(Path::new("Q:/nowhere/at all.flac")).err().unwrap(), "its file can’t be found");
+}
+
+#[test]
+fn a_pause_right_after_picking_a_song_counts() {
+    let mut r = rig(None, AudioSettings::default());
+    let pick = |r: &Rig, i| r.sh.send(Cmd::Queue { items: two("s", [1, 2]), i, at: Some(0.0), play: true });
+    let turn = |r: &mut Rig| { let c = r.sh.lock().cmds.pop_front().unwrap(); r.f.told(c); r.sh.lock().playing };
+    // The engine's still busy with something else when both come in.
+    pick(&r, 0); r.sh.play(false);
+    assert!(!turn(&mut r) && r.sh.lock().songs.len() == 1);
+    // What's picked after that plays, and so does what was paused.
+    pick(&r, 1);
+    assert!(turn(&mut r));
+    pick(&r, 0); r.sh.play(false); r.sh.play(true);
+    assert!(turn(&mut r));
+    r.sh.send(Cmd::Jump(1)); r.sh.play(false);
+    assert!(!turn(&mut r));
 }
 
 #[test]
@@ -553,7 +598,7 @@ fn lossless_ones_are_lossless() {
     for n in ["whole.wv", "hybrid.wv", "float.wv", "whole.ape", "lossless.wma"] { assert!(read(n) == whole, "{n}") }
     for n in ["hi.wv", "hi.ape", "hi.wma"] { assert!(read(n) == hi, "{n}"); assert_eq!(Source::open(&at(n)).unwrap().bits, Some(24)); }
     // Long folders, and names in any alphabet.
-    let dir = std::env::temp_dir().join(format!("nocturne-names-{}", std::process::id()));
+    let dir = crate::tests_dir().join(format!("nocturne-names-{}", std::process::id()));
     let deep = (0..6).fold(dir.clone(), |d, _| d.join("Säg 雨 ".repeat(6).trim()));
     let long = std::path::PathBuf::from(format!(r"\\?\{}", deep.display()));
     std::fs::create_dir_all(&long).unwrap();
@@ -616,7 +661,7 @@ fn dsd_sounds_right() {
 /// Damaged and cut-off files end, or say so. They never take the player down.
 #[test]
 fn damage_is_survived() {
-    let dir = std::env::temp_dir().join(format!("nocturne-damage-{}", std::process::id()));
+    let dir = crate::tests_dir().join(format!("nocturne-damage-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for n in ["whole.wv", "whole.ape", "lossless.wma", "std.wma", "whole.opus", "dsd64.dsf", "dst.dff"] {
         let good = std::fs::read(at(n)).unwrap();
@@ -678,7 +723,7 @@ fn speed_keeps_the_pitch() {
 }
 
 fn wav(name: &str, rate: u32, v: &[f32]) -> PathBuf {
-    let p = std::env::temp_dir().join(name);
+    let p = crate::tests_dir().join(name);
     let mut b = [b"RIFF".as_slice(), &(36 + v.len() as u32 * 2).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &2u16.to_le_bytes(), &rate.to_le_bytes(), &(rate * 4).to_le_bytes(), &4u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &(v.len() as u32 * 2).to_le_bytes()].concat();
     b.extend(v.iter().flat_map(|s| ((s * 32767.0) as i16).to_le_bytes()));
     std::fs::write(&p, b).unwrap();
@@ -721,7 +766,7 @@ fn an_episode_plays_at_its_speed_and_knows_where_it_is() {
 #[test]
 fn mp3s_stuck_together_play_to_the_end() {
     // The first says how long it is and nothing about the others. The third is mono, and the fourth at another rate as well.
-    let p = std::env::temp_dir().join("nocturne-stuck.mp3");
+    let p = crate::tests_dir().join("nocturne-stuck.mp3");
     std::fs::write(&p, ["whole.mp3", "whole.mp3", "mono.mp3", "slow.mp3"].map(|f| std::fs::read(at(f)).unwrap()).concat()).unwrap();
     let mut s = Source::open(&p).unwrap();
     assert_eq!((s.rate, s.ch), (44100, 2));
@@ -743,7 +788,7 @@ fn mp3s_stuck_together_play_to_the_end() {
 fn a_huge_cover_doesnt_hide_the_sound() {
     // Two tags in front, one of them three megabytes, as podcasts' own covers can be.
     let tag = |n: usize| [b"ID3\x04\0\0".to_vec(), [21, 14, 7, 0].map(|b| (n >> b & 0x7f) as u8).to_vec(), vec![0x55; n]].concat();
-    let p = std::env::temp_dir().join("nocturne-cover.mp3");
+    let p = crate::tests_dir().join("nocturne-cover.mp3");
     std::fs::write(&p, [tag(3 << 20), tag(300), std::fs::read(at("whole.mp3")).unwrap()].concat()).unwrap();
     let (mut s, mut plain) = (Source::open(&p).unwrap(), Source::open(&at("whole.mp3")).unwrap());
     assert!(all(&mut s) == all(&mut plain));
@@ -767,4 +812,41 @@ fn long_files_are_quick_to_jump_in() {
     let b = std::time::Instant::now();
     for c in v.chunks(2304) { out += st.push(c).len() }
     println!("ten minutes to decode: {plain:?}; a minute to speed up: {:?} ({out})", b.elapsed());
+}
+
+#[test]
+fn looking_for_the_singing_leaves_the_song_as_it_is() {
+    let whole = |r: &Rig| { let q = r.sh.lock(); for b in &q.blocks { assert!(b.voice.is_empty() || b.voice.len() == b.data.len() / 2, "{} for {}", b.voice.len(), b.data.len() / 2) } assert_eq!(q.blocks.iter().map(|b| b.data.len() / 2).sum::<usize>(), q.queued); q.blocks.iter().filter(|b| !b.voice.is_empty()).map(|b| b.voice.len()).sum::<usize>() };
+    // From the start, across two songs.
+    let mut r = rig(None, AudioSettings::default());
+    r.f.act(Cmd::Sing(true));
+    r.queue(items(&["one.flac", "two.flac"]), 0, Some(0.0));
+    assert!(bytes(Kind::I16, &r.finish()) == raw16());
+    assert_eq!(whole(&r), 132300);
+    // Switched on once it's all ready: what's about to be heard stays, and the rest is made again.
+    let mut r = rig(None, AudioSettings::default());
+    r.queue(items(&["one.flac", "two.flac"]), 0, Some(0.0));
+    r.finish();
+    r.f.act(Cmd::Sing(true));
+    assert!(bytes(Kind::I16, &r.finish()) == raw16());
+    assert_eq!(whole(&r), 132300 - (0.15 * 44100.0) as usize);
+    // Leaving off lets everything go on as it was, and so does a jump.
+    r.f.act(Cmd::Sing(false));
+    r.f.act(Cmd::Jump(0));
+    assert!(bytes(Kind::I16, &r.finish()) == raw16());
+    assert_eq!(whole(&r), 0);
+}
+
+#[test]
+fn turning_the_singing_down_slides() {
+    let (mut less, mut sung) = (0f32, vec![0.5f32; 4000]);
+    let mut v: Vec<f32> = (0..4000).flat_map(|_| [0.5, 0.75]).collect();
+    super::output::hush(&mut v, 2, &mut sung, &mut less, 1.0, 1.0 / 1000.0);
+    assert!(sung.is_empty() && less == 1.0);
+    assert!(v.chunks(2).zip(v[2..].chunks(2)).all(|(a, b)| (a[0] - b[0]).abs() < 0.001 && (a[1] - b[1]).abs() < 0.001), "no jumps");
+    assert!(v[7998].abs() < 1e-6 && (v[7999] - 0.25).abs() < 1e-6);
+    // Nobody's looking: nothing changes, and the next time slides in again.
+    let was = v.clone();
+    super::output::hush(&mut v, 2, &mut sung, &mut less, 1.0, 1.0 / 1000.0);
+    assert!(v == was && less == 0.0);
 }

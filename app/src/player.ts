@@ -1,7 +1,7 @@
 // What's playing and what comes next, as the window sees it. The Rust side does the playing and says how it's going twice a second.
-import { backend, EPISODE, type About, type Episode, type Route, type Show, type Signal, type Station } from './backend'
+import { backend, EPISODE, type About, type Back, type Episode, type Guest, type Route, type Show, type Signal, type Station } from './backend'
 import { clamp, tell } from './dom'
-import { genreOf, lib, type Album, type Track } from './library'
+import { BLANK, genreOf, lib, type Album, type Track, suits } from './library'
 import { changed, store } from './store'
 
 type Repeat = 'off' | 'all' | 'one'
@@ -17,6 +17,12 @@ function spread(l: Track[], after?: Track) {
   return l
 }
 const STARS = [1, 0.25, 0.5, 1.2, 2.2, 3.5]
+/** Songs that keep getting skipped come up less often. */
+/** How well two songs' tempos go together. Half or twice as fast is the same to the feet. */
+const pace = (a: Track, b: Track) => (a.bpm && b.bpm && [0.5, 1, 2].some((k) => Math.abs(a.bpm * k - b.bpm) <= 8 * Math.max(1, k)) ? 2 : 1)
+/** The same for how lively they are. */
+const feel = (a: Track, b: Track) => (a.energy && b.energy ? 0.3 + 2 * Math.exp(-(((a.energy - b.energy) / 18) ** 2)) : 1)
+const welcome = (t: Track) => (t.plays + 3) / (t.plays + t.skips + 3)
 /** The rest of a list, in the order to play it after song t, the way shuffling is set up. */
 function mixed(l: Track[], t?: Track, at = 0): Track[] {
   const { shuffle, favor, spread: apart } = store.prefs
@@ -27,7 +33,7 @@ function mixed(l: Track[], t?: Track, at = 0): Track[] {
     return [...first, ...draw([...groups.values()].map((g) => g[0]), () => 1).flatMap((x) => groups.get(x.album)!), ...late]
   }
   const now = Date.now() / 1000
-  const list = draw(l, favor === 'rated' ? (x) => STARS[x.rating] * (x.love ? 2 : 1) : favor === 'fresh' ? (x) => 0.2 + Math.min(60, (now - (x.played || 0)) / 86400) : () => 1)
+  const list = draw(l, favor === 'rated' ? (x) => STARS[x.rating] * (x.love ? 2 : 1) * welcome(x) : favor === 'fresh' ? (x) => 0.2 + Math.min(60, (now - (x.played || 0)) / 86400) : () => 1)
   return apart ? spread(list, t) : list
 }
 
@@ -38,13 +44,15 @@ export interface Live { key: number; s: Station; /** The song that's on, if the 
 export const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]+/gu, '')
 /** Stations send "Artist - Title", nearly always. */
 export const parts = (name: string): { title: string; artist: string } => { const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(name); return m ? { title: m[2], artist: m[1] } : { title: name, artist: '' } }
+/** The song a station says is on. Some send their own name between songs, or all the time. */
+const named = (name: string, s: Station) => (!plain(name) || plain(name) === plain(s.name) ? '' : name)
 /** What a station plays, in a few words. */
 export const kind = (s: Station) => { const l = s.tags.split(', ').filter(Boolean).slice(0, 3).join(', '); return l ? l.charAt(0).toUpperCase() + l.slice(1) : 'Radio' }
 /** What's on, dressed as a song, so everything that shows one can show it. */
 function dress(l: Omit<Live, 'track'>): Track {
   const { s, about } = l, { title, artist } = parts(l.name || s.name)
   const album: Album = { id: 0, title: s.name, artist: '', year: 0, genre: '', cover: s.cover, palette: s.palette ?? ['', '', ''], own: false, tracks: [] }
-  return { id: l.key, title: l.name ? title : s.name, artist: l.name ? artist || s.name : kind(s), album, no: 0, disc: 0, duration: 0, genre: '', year: 0, bpm: 0, plays: 0, played: 0, added: 0, format: about?.codec || s.codec, rate: 0, bits: 0, kbps: about?.kbps || s.kbps, rating: 0, love: false, skips: 0, level: true }
+  return { ...BLANK, id: l.key, title: l.name ? title : s.name, artist: l.name ? artist || s.name : kind(s), album, format: about?.codec || s.codec, kbps: about?.kbps || s.kbps }
 }
 let serial = -1
 
@@ -53,8 +61,20 @@ let serial = -1
 export interface Pod { show: Show; e: Episode; track: Track; done: boolean; bad: boolean }
 export function dressPod(s: Show, e: Episode): Track {
   const album: Album = { id: 0, title: s.name, artist: s.by, year: 0, genre: '', cover: s.cover, palette: s.palette ?? ['', '', ''], own: false, tracks: [] }
-  return { id: EPISODE + e.id, title: e.title, artist: s.name, album, no: e.no, disc: 0, duration: e.secs, genre: '', year: 0, bpm: 0, plays: 0, played: 0, added: 0, format: '', rate: 0, bits: 0, kbps: 0, rating: 0, love: false, skips: 0, level: true }
+  return { ...BLANK, id: EPISODE + e.id, title: e.title, artist: s.name, album, no: e.no, duration: e.secs }
 }
+
+// ---- other programs
+/** What another program's playing. It's shown while Nocturne itself is quiet. `mine` is your own copy of the song, if you have one. */
+export interface Visit { g: Guest; mine?: Track; track: Track }
+function dressGuest(g: Guest, id: number): Visit {
+  const mine = g.own === null ? undefined : lib.byId.get(g.own)
+  const album: Album = { id: 0, title: g.album, artist: g.artist, year: 0, genre: '', cover: g.cover, palette: g.palette ?? ['', '', ''], own: false, tracks: [] }
+  return { g, mine, track: { ...BLANK, id, title: g.title, artist: g.artist || g.name, album, duration: g.length, genre: mine?.genre ?? '', year: mine?.year ?? 0, bpm: mine?.bpm ?? 0, key: mine?.key ?? -1, energy: mine?.energy ?? 0 } }
+}
+/** How long another program can be paused before Nocturne goes back to its own music. */
+const PATIENCE = 5 * 60000
+
 /** How long before the end an episode counts as heard: what's left by then is thanks and advertising. */
 const tail = (secs: number) => clamp(secs * 0.03, 3, 45)
 
@@ -82,39 +102,107 @@ class Player {
   spots = new Set<(p: Pod) => void>()
   /** Asked what comes after an episode. False if that's nothing. */
   over: (p: Pod) => boolean = () => false
+  /** What another program's playing, and what was here underneath it. */
+  guest: Visit | null = null
+  /** Who the music's been turned down for, while they talk. */
+  dip: string | null = null
+  private under: { live: Live | null; pod: Pod | null; t: number } | null = null
+  /** The latest from other programs, whether it's shown or not, and one you've sent away until it's gone quiet. */
+  private outside: Guest | null = null
+  private shunned = ''
+  private going = 0
+  private beat = 0
+  private sought = 0
+  /** Hears each song another program plays. */
+  visits = new Set<(v: Visit) => void>()
   /** How far the waiting song had got. */
   private rest = 0
   /** Whether to stop after this song. */
   last = false
   /** When to stop, on the clock, or nought. The last minute fades away. */
   sleepAt = 0
+  /** Karaoke: how much of the singing's left in, 0 to 1. */
+  voice = 1
   private lull = 1
-  private hush = 0
+  /** Where the volume was before it was muted: here, and in another program. */
+  private hush = [0, 0]
   /** `song` when it changes, `tick` twice a second and whenever anything else does. */
   subs = new Set<(song: boolean) => void>()
   private at = 0
   private since = 0
+  /** When it was last paused. A song that had started just before that can still be announced after it. */
+  private halted = -1e9
+  private get begun() { return this.on || performance.now() - this.halted > 1000 }
   /** The list as it was before shuffling. */
   private source: Track[] = []
   private saved = 0
   private quiet = 0
 
   /** What's on instead of your own songs, if anything. */
-  get aside(): Live | Pod | null { return this.live ?? this.pod }
+  get aside(): Visit | Live | Pod | null { return this.guest ?? this.live ?? this.pod }
   get track(): Track | undefined { return this.aside?.track ?? this.queue[this.i] }
+  /** The song in your library that's on, whoever's playing it. */
+  get mine(): Track | undefined { return this.guest ? this.guest.mine : this.aside ? undefined : this.queue[this.i] }
+  /** What Nocturne itself has on, whatever else is playing. */
+  get ours(): { track: Track | undefined; on: boolean; t: number } { const u = this.under; return u ? { track: (u.live ?? u.pod)?.track ?? this.queue[this.i], on: false, t: u.t } : { track: this.track, on: this.on, t: this.t } }
   /** How fast an episode goes. Songs always go as they were made. */
   get speed() { return this.pod ? (this.pod.show.speed ?? store.prefs.podSpeed) : 1 }
   /** How well a station's coming in. */
   get signal(): Signal { return !this.live || !this.on ? 'off' : this.live.signal === 'off' ? 'tuning' : this.live.signal }
   /** Seconds into the song. Between reports it's worked out from the clock. */
-  get t() { return clamp(this.at + (this.on ? Math.min(1.2, (performance.now() - this.since) / 1000) * this.speed : 0), 0, this.track?.duration || Infinity) }
+  get t() { const s = (performance.now() - this.since) / 1000; return clamp(this.at + (this.on ? (this.guest ? s : Math.min(1.2, s)) * this.speed : 0), 0, this.track?.duration || Infinity) }
   private set(at: number) { this.at = at; this.since = performance.now() }
   private say(song = false) { for (const f of this.subs) f(song) }
   private ids() { return this.queue.map((t) => t.id) }
   private keep(all: boolean) { if (all) backend.save('queue', JSON.stringify({ ids: this.ids(), source: this.shuffle ? this.source.map((t) => t.id) : [] })); this.saved = performance.now(); backend.save('place', JSON.stringify({ i: this.i, t: this.aside ? this.rest : this.t })) }
 
+  // ---- other programs
+  /** Another program started, stopped or moved on. It's only shown while there's nothing playing here. */
+  private visit(g: Guest | null) {
+    this.outside = g
+    if (!g?.on || g.app !== this.shunned) this.shunned = ''
+    if (this.on && !this.guest) return
+    if (!g) { if (this.guest) { this.part(); this.say(true) } return }
+    const was = this.guest
+    if (!was && (!g.on || this.shunned)) return
+    if (!was) { if (!this.aside) this.rest = this.t; else this.mark(); this.under = { live: this.live, pod: this.pod, t: this.t }; this.live = this.pod = null }
+    const same = was?.g.app === g.app && was.g.title === g.title && was.g.artist === g.artist && was.g.album === g.album
+    const dressed = same && was!.g.cover === g.cover && was!.g.length === g.length && was!.g.of === g.of
+    this.guest = dressed ? { ...was!, g } : dressGuest(g, same ? was!.track.id : --serial)
+    if (was?.g.app !== g.app) this.loud = null
+    if (this.loud === null) this.gauge()
+    this.on = g.on
+    // Just after you've moved it, where you put it is truer than what it says.
+    if (!same || performance.now() - this.quiet > 1000) this.set(g.at)
+    clearTimeout(this.going)
+    if (!g.on) this.going = window.setTimeout(() => { this.part(); this.say(true) }, PATIENCE)
+    this.pulse()
+    if (!same) for (const f of this.visits) f(this.guest)
+    this.say(!dressed)
+  }
+  /** The other program goes, and what was here before it comes back, paused. */
+  private part(hush = false) {
+    if (!this.guest) return
+    if (hush && this.on) this.press('pause')
+    clearTimeout(this.going)
+    const u = this.under!
+    this.guest = this.under = null; this.live = u.live; this.pod = u.pod
+    this.on = false; this.set(u.t); this.pulse()
+  }
+  /** Sends the other program away, without stopping it. It's back once it's been quiet and starts again. */
+  dismiss() { if (!this.guest) return; this.shunned = this.on ? this.guest.g.app : ''; this.part(); this.say(true) }
+  private press(what: 'play' | 'pause' | 'next' | 'prev' | 'seek', at?: number) { void backend.guestDo(what, at).catch((e) => { tell(`${String(e).replace(/^./, (c) => c.toUpperCase())}.`); void backend.guest().then((g) => this.visit(g)) }) }
+  /** Nothing reports how far along another program is, so while it's on, this keeps things moving. */
+  private pulse() {
+    clearInterval(this.beat)
+    if (this.guest && this.on) this.beat = window.setInterval(() => { this.nod(); if (!document.hidden) this.say() }, 500)
+  }
+  /** Gone quiet here. Is there something on elsewhere? */
+  private around() { if (!this.on && !this.guest && this.outside?.on) void backend.guest().then((g) => this.visit(g), () => {}) }
+
   /** Tunes in to a station. */
   tune(s: Station, play = true) {
+    this.part(true)
     if (!this.aside) this.rest = this.t
     this.unhear(); this.picks++
     const l = { key: --serial, s, name: '', about: null, signal: 'off' as const }
@@ -122,7 +210,7 @@ class Player {
     this.on = play
     this.set(0)
     this.quiet = performance.now()
-    backend.tune(l.key, s.url, s.uuid, play)
+    backend.tune(l.key, s, play)
     this.air(s)
     this.say(true)
   }
@@ -136,6 +224,7 @@ class Player {
   }
   /** Back to your own songs, where they were. */
   leave(play = true) {
+    if (this.guest) { this.part(true); this.picks++; this.say(true); if (play && this.track) this.toggle(true); return }
     if (!this.aside) return
     this.aloud(); this.picks++
     this.on = play && !!this.track
@@ -153,6 +242,7 @@ class Player {
 
   /** Plays an episode, from where you were in it unless you say. */
   hear(show: Show, e: Episode, play = true, at = e.place) {
+    this.part(true)
     if (!this.aside) this.rest = this.t
     if (this.live) this.air(null)
     this.unhear(); this.picks++
@@ -165,7 +255,7 @@ class Player {
     this.saveEpisode()
     this.say(true)
   }
-  private cue(play: boolean) { const p = this.pod!; backend.episode(p.e.id, this.at, play, this.speed).catch((e) => { if (this.pod !== p) return; this.on = false; this.say(); tell(`Can’t play “${p.e.title}”: ${e}.`) }) }
+  private cue(play: boolean) { const p = this.pod!; backend.episode(p.e.id, this.at, play, this.speed).catch((e) => { if (this.pod !== p) return; p.bad = true; this.on = false; this.say(); tell(`Can’t play “${p.e.title}”: ${e}.`) }) }
   private saveEpisode() { backend.save('episode', JSON.stringify({ ...this.episode, show: this.episode && { ...this.episode.show, strip: [], about: '' }, on: !!this.pod })) }
   /** Something about the episode that's on, or its show, has changed. */
   repod(show: Show, e: Episode) {
@@ -192,7 +282,7 @@ class Player {
   /** Plays a list from song i. */
   play(list: Track[], i = 0) {
     if (!list[i]) return
-    this.aloud(); this.picks++
+    this.part(true); this.aloud(); this.picks++
     this.source = [...list]
     if (this.shuffle && list !== this.queue) { this.queue = [list[i], ...mixed(list.filter((_, k) => k !== i), list[i], i)]; this.i = 0 } else { this.queue = [...list]; this.i = i }
     this.on = true
@@ -206,6 +296,7 @@ class Player {
   /** Goes to a song already in the queue. */
   jump(i: number) {
     if (!this.queue[i]) return
+    this.part(true)
     const away = !!this.aside
     this.aloud(); this.picks++
     this.i = i; this.on = true; this.set(0); this.quiet = performance.now()
@@ -227,17 +318,23 @@ class Player {
     if (k >= 0) this.source.splice(k, 1)
     this.changed()
   }
-  private changed() { backend.queue(this.ids(), this.i, null, this.on); this.keep(true); this.say() }
+  private changed() { backend.queue(this.ids(), this.i, null, this.on && !this.guest); this.keep(true); this.say() }
   toggle(on = !this.on) {
+    if (this.guest) { this.set(this.t); this.on = on; this.pulse(); this.say(); return this.press(on ? 'play' : 'pause') }
     if (!this.track) { if (lib.items.length) this.play(lib.items); return }
     if (this.live) {
       // Pausing hangs up. Carrying on picks up what's on by then, which is likely another song.
       this.set(on ? 0 : this.t); this.on = on; backend.play(on)
-      return on ? this.redress({ name: '' }) : this.say()
+      if (on) return this.redress({ name: '' })
+      this.say(); return this.around()
     }
-    this.set(this.t); this.on = on; this.since = performance.now(); backend.play(on); this.keep(false); this.mark(); this.say()
+    // One that wouldn't play gets another try: its file may be back.
+    if (on && this.pod?.bad) { this.pod.bad = false; this.on = true; this.cue(true); this.say(); return this.around() }
+    this.set(this.t); this.on = on; this.since = performance.now(); if (!on) this.halted = this.since; backend.play(on); this.keep(false); this.mark(); this.say()
+    this.around()
   }
   go(by: number) {
+    if (this.guest) return this.press(by > 0 ? 'next' : 'prev')
     // In an episode, next and previous are what you'd use them for: past the advert, and back to what you missed.
     if (this.pod) return this.seek(this.t + (by > 0 ? store.prefs.podAhead : -store.prefs.podBack))
     if (this.live) {
@@ -252,7 +349,13 @@ class Player {
     else if (by < 0) this.seek(0)
   }
   /** To a second in the song. */
-  seek(t: number) { if (!this.track || this.live) return; this.set(clamp(t, 0, Math.max(0, this.track.duration - 0.2))); this.quiet = performance.now(); backend.seek(this.at); this.say() }
+  seek(t: number) {
+    if (!this.track || this.live || (this.guest && !this.guest.g.seek)) return
+    this.set(clamp(t, 0, Math.max(0, this.track.duration - 0.2))); this.quiet = performance.now(); this.say()
+    if (!this.guest) return backend.seek(this.at)
+    // Another program gets where you ended up, not every place on the way.
+    clearTimeout(this.sought); this.sought = window.setTimeout(() => { if (this.guest) this.press('seek', this.t) }, 150)
+  }
   /** Stops once this song is over. */
   stopAfter(on: boolean) { this.last = on; backend.last(on); this.say() }
   /** Stops in so many minutes. Nought means don't. */
@@ -269,18 +372,75 @@ class Player {
     setTimeout(() => { this.lull = 1; this.push() }, 1500)
   }
   private push() { const v = this.vol / 100; backend.volume((store.prefs.curve === 'ear' ? v * v : v) * this.lull) }
-  mute() { if (this.vol) { this.hush = this.vol; this.volume(0) } else this.volume(this.hush || 70) }
+  mute() { const v = this.level, k = this.guest ? 1 : 0; if (!this.dial) return; if (v) { this.hush[k] = v; this.volume(0) } else this.volume(this.hush[k] || 70) }
+  /** How loud another program is in Windows' mixer. None if it isn't in there. */
+  private loud: number | null = null
+  private turned = 0
+  private turning = 0
+  /** How loud it is, whoever's playing, and whether that can be changed from here. */
+  get level() { return this.guest ? (this.loud ?? 100) : this.vol }
+  get dial() { return !this.guest || this.loud !== null }
+  private gauge() {
+    const app = this.guest?.g.app
+    if (app) void backend.guestVolume(app).then((v) => { const n = v === null ? null : Math.round(v * 100); if (this.guest?.g.app !== app || performance.now() - this.turned < 800 || n === this.loud) return; this.loud = n; this.say() }, () => {})
+  }
   /** Adds a few more songs when the queue's about to run out, if it's set to. */
   private feed() {
-    const { dj } = store.prefs, t = this.queue[this.i]
-    if (dj === 'off' || !t || this.aside || this.last || this.repeat !== 'off' || this.queue.length - this.i > 3) return
-    const had = new Set(this.queue.slice(-300)), near = (a: number, b: number, by: number) => a && b && Math.abs(a - b) <= by
-    const pool = lib.all.filter((x) => !had.has(x) && (dj !== 'loved' || x.love || x.rating > 3))
-    const like = (x: Track) => (genreOf(x) === genreOf(t) ? 9 : 1) * (x.artist === t.artist ? 2 : 1) * (near(x.year, t.year, 4) ? 2 : 1) * (near(x.bpm, t.bpm, 8) ? 2 : 1) * STARS[x.rating] * (x.love ? 1.6 : 1)
-    const l = spread(draw(pool, dj === 'like' ? like : () => 1).slice(0, 12), this.queue.at(-1))
+    const t = this.queue[this.i]
+    if (store.prefs.dj === 'off' || !t || this.aside || this.last || this.repeat !== 'off' || this.queue.length - this.i > 3) return
+    const l = this.more(this.queue, t)
     if (l.length) this.add(l)
   }
-  volume(v: number) { this.vol = clamp(Math.round(v), 0, 100); this.push(); backend.save('volume', String(this.vol)); this.say() }
+  /** A few songs that would go well after these, the way you've asked for them. */
+  private more(after: Track[], t: Track): Track[] {
+    const { dj } = store.prefs, had = new Set(after.slice(-300)), near = (a: number, b: number, by: number) => a && b && Math.abs(a - b) <= by
+    const pool = lib.all.filter((x) => !had.has(x) && (dj !== 'loved' || x.love || x.rating > 3))
+    const like = (x: Track) => (genreOf(x) === genreOf(t) ? 9 : 1) * (x.artist === t.artist ? 2 : 1) * (near(x.year, t.year, 4) ? 2 : 1) * pace(x, t) * feel(x, t) * (suits(x.key, t.key) ? 1.3 : 1) * STARS[x.rating] * (x.love ? 1.6 : 1) * welcome(x)
+    return spread(draw(pool, dj === 'like' ? like : welcome).slice(0, 12), after.at(-1))
+  }
+
+  // ---- while there's no window
+  /** What Rust needs to carry on alone: the queue, some songs for when that runs out, what's on, and the volume. */
+  hand() {
+    const u = this.under, live = u ? u.live : this.live, pod = u ? u.pod : this.pod, { dj, curve, step } = store.prefs, l = [...this.queue]
+    if (dj !== 'off' && this.repeat === 'off' && l.length) for (let n = 0; n < 5; n++) { const m = this.more(l, l.at(-1)!); if (!m.length) break; l.push(...m) }
+    const more = l.slice(this.queue.length).map((t) => t.id)
+    this.keep(true)
+    return { ids: this.ids(), source: this.shuffle ? this.source.map((t) => t.id) : [], more, dj: more.length > 0, all: this.repeat === 'all', id: live?.key ?? (pod?.track ?? this.queue[this.i])?.id ?? 0, i: this.i, at: u ? u.t : this.t, vol: this.vol, hush: this.hush[0], step, ear: curve === 'ear', shun: this.shunned }
+  }
+  /** Takes over what's been playing in the meantime, without the music noticing. */
+  private adopt({ live: l, hush }: Back, all: boolean, s: Station | null, pod: { show: Show; e: Episode } | null) {
+    this.hush[0] = hush; this.route = l.route
+    if (l.id >= EPISODE) { if (pod) this.hear(pod.show, pod.e, l.on, l.on ? l.at : undefined); return }
+    this.on = l.on; this.set(l.at)
+    if (l.id < 0) {
+      if (!s) return
+      serial = Math.min(serial, l.id)
+      const x = { key: l.id, s, name: named(l.name, s), about: l.about, signal: l.signal ?? 'off' as const }
+      this.live = { ...x, track: dress(x) }
+      return
+    }
+    if (all) this.i = clamp(l.i, 0, Math.max(0, this.queue.length - 1))
+    // Songs have gone from the library since, so the numbers are off.
+    else if (this.track) this.changed()
+  }
+  /** What's on by the time the window's ready, which can be the next song already. */
+  meet({ live: l, vol }: Back) {
+    if (vol !== this.vol) { this.vol = vol; this.say() }
+    if (this.guest || l.id !== (this.live?.key ?? this.pod?.track.id ?? this.queue[l.i]?.id)) return
+    const other = !this.aside && l.i !== this.i
+    if (other) this.i = l.i
+    this.on = l.on; this.set(l.at); this.say(other); this.feed()
+  }
+
+  volume(v: number) {
+    v = clamp(Math.round(v), 0, 100)
+    if (!this.guest) { this.vol = v; this.push(); backend.save('volume', String(v)); return this.say() }
+    if (this.loud === null) return
+    this.loud = v; this.turned = performance.now()
+    this.turning ||= window.setTimeout(() => { this.turning = 0; if (this.guest && this.loud !== null) void backend.guestVolume(this.guest.g.app, this.loud / 100).catch(() => {}) }, 40)
+    this.say()
+  }
   setRepeat(r: Repeat) { this.repeat = r; backend.repeat(r); backend.save('repeat', r); this.say() }
   setShuffle(on: boolean) {
     this.shuffle = on; backend.save('shuffle', String(on))
@@ -292,7 +452,7 @@ class Player {
   }
 
   /** Picks up where the last run left off, playing or not, as you've chosen. */
-  restore(saved: Record<string, string>, shows: Show[], waiting: Episode[]) {
+  restore(saved: Record<string, string>, shows: Show[], waiting: Episode[], back: Back | null) {
     const read = <T>(k: string, or: T): T => { try { return k in saved ? (JSON.parse(saved[k]) as T) : or } catch { return or } }
     this.shuffle = saved['ui.shuffle'] === 'true'
     const r = saved['ui.repeat'] as Repeat
@@ -304,11 +464,12 @@ class Player {
     // As they are now, if they're still there. An episode's place is kept with it, and more often than this is.
     const show = shows.find((s) => s.id === ep.show?.id), e = show && ep.e ? (waiting.find((x) => x.id === ep.e!.id) ?? ep.e) : null
     if (show && e) this.episode = { show, e }
-    if (start === 'empty') return
+    if (start === 'empty' && !back) return
     const find = (l: number[]) => l.flatMap((id) => lib.byId.get(id) ?? [])
     this.queue = find(q.ids); this.source = find(q.source.length ? q.source : q.ids)
     this.i = Math.max(0, this.queue.findIndex((t) => t.id === on))
-    const live = air.on && !!air.s, pod = !live && ep.on && !!show && !!e
+    const live = air.on && !!air.s, pod = !live && ep.on && !!show && !!e && (e.got || !!back)
+    if (back) { this.rest = p.t; return this.adopt(back, this.queue.length === q.ids.length, live ? air.s : null, pod ? { show, e } : null) }
     if (this.track) { this.set(this.track.id === on ? p.t : 0); this.on = start === 'play' && !live && !pod; if (!live && !pod) backend.queue(this.ids(), this.i, this.at, this.on) }
     if (live) this.tune(air.s!, start === 'play')
     if (pod) this.hear(show, e, start === 'play')
@@ -318,20 +479,20 @@ class Player {
     const now = this.queue[this.i]?.id, was = this.queue.length, map = (l: Track[]) => l.flatMap((t) => lib.byId.get(t.id) ?? [])
     const i = this.i
     this.queue = map(this.queue); this.source = map(this.source)
+    if (this.guest) this.guest = dressGuest(this.guest.g, this.guest.track.id)
     this.i = Math.max(0, this.queue.findIndex((t, k) => t.id === now && k >= i - (was - this.queue.length)))
     if (this.queue.length !== was) { if (!this.aside && this.queue[this.i]?.id !== now) { this.on = false; backend.play(false) } this.changed() }
     this.say(true)
   }
 
   listen() {
-    backend.on('song', ({ id, i, at }) => { if (this.pod?.track.id === id) { this.on = true; this.set(at); return this.say() } if (this.aside || this.queue[i]?.id !== id) return; const other = i !== this.i; this.i = i; this.on = true; this.set(at); this.say(other); if (other) { this.keep(false); this.feed() } })
+    backend.on('song', ({ id, i, at }) => { const on = this.begun; if (this.pod?.track.id === id) { this.on = on; this.set(at); return this.say() } if (this.aside || this.queue[i]?.id !== id) return; const other = i !== this.i; this.i = i; this.on = on; this.set(at); this.say(other); if (other) { this.keep(false); this.feed() } })
     // A report sent just before a jump would make the position flicker back.
     backend.on('at', (at) => { if (!this.on || performance.now() - this.quiet < 400) return; this.set(at); this.nod(); this.say(); if (performance.now() - this.saved > 10000) this.keep(false); if (this.pod && performance.now() - this.spotted > 5000) this.mark() })
     backend.on('heard', ({ id, at, name }) => {
       if (this.live?.key !== id) return
       this.set(at)
-      // Some send their own name between songs, or all the time.
-      const n = !plain(name) || plain(name) === plain(this.live.s.name) ? '' : name
+      const n = named(name, this.live.s)
       if (n === this.live.name) return this.say()
       this.redress({ name: n })
       if (n) for (const f of this.heard) f(this.live)
@@ -340,24 +501,31 @@ class Player {
     // A station played from its address alone goes by that until it says what it's called.
     backend.on('about', ([id, a]) => { const l = this.live; if (l?.key === id) this.redress({ about: a, ...(a.name && !l.s.uuid && l.s.url.includes(l.s.name) && { s: { name: a.name, tags: l.s.tags || a.genre } }) }) })
     // Stopping after this song leaves the next one ready.
-    backend.on('ended', () => { const p = this.pod; if (p) return this.finish(p); this.on = false; this.set(0); if (this.live) { if (this.last) this.stopAfter(false); return this.say(true) } this.i = this.last && this.queue[this.i + 1] ? this.i + 1 : 0; if (this.last) { this.last = false; backend.last(false) } backend.queue(this.ids(), 0, 0, false); this.say(true) })
+    backend.on('ended', () => { if (this.guest) return; setTimeout(() => this.around()); const p = this.pod; if (p) return this.finish(p); this.on = false; this.set(0); if (this.live) { if (this.last) this.stopAfter(false); return this.say(true) } this.i = this.last && this.queue[this.i + 1] ? this.i + 1 : 0; if (this.last) { this.last = false; backend.last(false) } backend.queue(this.ids(), 0, 0, false); this.say(true) })
     backend.on('stopped', (e) => { this.set(this.t); this.on = false; this.say(); tell(`Can’t play${this.live ? ` ${this.live.s.name}` : this.pod ? ` “${this.pod.e.title}”` : ''}: ${e}${/[.?!]$/.test(e) ? '' : '.'}`) })
     backend.on('unplayable', ([id, e]) => { if (this.pod?.track.id === id) { this.pod.bad = true; tell(`Can’t play “${this.pod.e.title}”: ${e}.`) } else tell(`Skipped “${lib.byId.get(id)?.title ?? 'a song'}”: ${e}.`) })
     backend.on('route', (r) => { this.route = r; this.say() })
-    backend.on('played', (id) => { const t = lib.byId.get(id); if (t) { t.plays++; t.played = Date.now() / 1000; lib.again() } })
-    backend.on('place', (at) => this.seek(at))
+    backend.on('played', (id) => { const t = lib.byId.get(id); if (t) { t.plays++; t.month++; t.played = Date.now() / 1000; lib.again() } })
+    backend.on('place', (at) => { if (!this.guest) this.seek(at) })
+    backend.on('guest', (g) => this.visit(g))
+    // It can be turned up or down in Windows as well.
+    addEventListener('focus', () => this.gauge())
+    backend.on('ducked', (who) => { this.dip = who; this.say() })
+    void backend.guest().then((g) => this.visit(g), () => {})
     changed.add((kind, k) => { if (kind === 'prefs' && k === 'curve') this.push(); if (kind === 'prefs' && k === 'dj') this.feed(); if (kind === 'prefs' && k === 'podSpeed' && this.pod && this.pod.show.speed === null) { backend.speed(this.speed); this.say() } })
     addEventListener('pagehide', () => { this.keep(false); this.mark() })
   }
   /** The episode that was on has run out. */
   private finish(p: Pod) {
     this.on = false
+    // One that wouldn't play stays where it was, for another try.
+    if (p.bad) { if (this.last) this.stopAfter(false); return this.say(true) }
     // It ends early if the file does, so where it got to doesn't matter.
-    if (!p.bad && !p.done) { p.done = true; p.e = { ...p.e, place: 0, heard: true, fresh: false }; for (const f of this.spots) f(p) }
+    if (!p.done) { p.done = true; p.e = { ...p.e, place: 0, heard: true, fresh: false }; for (const f of this.spots) f(p) }
     this.set(0)
     const last = this.last
     if (last) this.stopAfter(false)
-    if (!p.bad && !last && this.over(p)) return
+    if (!last && this.over(p)) return
     // Ready to be heard again.
     this.cue(false)
     this.say(true)
@@ -365,7 +533,7 @@ class Player {
 }
 export const player = new Player()
 /** Who and what it's from, for under a title. */
-export const byline = (t: Track) => (player.aside?.track === t ? [...new Set([t.artist, t.album.title])].filter((x) => x !== t.title).join(', ') : `${t.artist}, ${t.album.title}`)
+export const byline = (t: Track) => (player.aside?.track === t ? [...new Set([t.artist, t.album.title])].filter((x) => x && x !== t.title).join(', ') : `${t.artist}, ${t.album.title}`)
 
 /** What the buttons either side of play do now, in words. */
 export const hops = (): [back: string, on: string] => (player.pod ? [`Back ${store.prefs.podBack} seconds`, `Ahead ${store.prefs.podAhead} seconds`] : player.live ? ['Station before', 'Next station'] : ['Previous song', 'Next song'])

@@ -1,7 +1,7 @@
 // A stand-in for the Rust side, so the window can be worked on in an ordinary browser: made-up albums, a clock instead of sound.
 // Add ?songs=20000 to the address for a big collection. The colors here are cover art.
 import { brain } from './brain'
-import type { Audio, Backend, Episode, Found, Heard, Options, RawAlbum, RawList, RawTrack, Shelf, Show, Station, Words } from '../backend'
+import type { Arrival, Audio, Backend, Episode, Found, Guest, Heard, Listen, Options, RawAlbum, RawList, RawTrack, Shelf, Show, Station, Words, Want } from '../backend'
 
 const A = ['Glass', 'Chrome', 'Violet', 'Hollow', 'Static', 'Midnight', 'Copper', 'Phantom', 'Liquid', 'Satellite', 'Velvet', 'Carbon', 'Electric', 'Signal', 'Paper', 'Neon']
 const B = ['Districts', 'Bodies', 'Horizon', 'Tongues', 'Arcade', 'Weather', 'Engines', 'Mirage', 'Theatre', 'Runners', 'Lagoon', 'Empire', 'Frequencies', 'Transit', 'Garden', 'Stairs']
@@ -16,12 +16,33 @@ export function pretend(): Backend {
   while (tracks.length < want) {
     const id = albums.length + 1, hue = r(0, 359), artist = want > 5000 ? `${pick(A)} ${pick(WHO)}` : pick(WHO), genre = pick(KIND), year = r(0, 30) ? r(want > 5000 ? 1964 : 1998, 2026) : 0
     albums.push({ id, title: id === 3 ? '<b>Tags & "Quotes"</b>' : `${pick(A)} ${pick(B)}`, artist, year, genre, cover: `${hue}-${r(0, 99)}`, palette: [`hsl(${hue} 80% 66%)`, `hsl(${(hue + 50) % 360} 75% 60%)`, `hsl(${(hue + 200) % 360} 60% 55%)`], own: false })
-    for (let i = 1, n = r(7, 13); i <= n; i++) tracks.push({ id: tracks.length + 1, title: `${pick(A)} ${pick(B)}`, artist, album: id, no: i, disc: 1, duration: r(95, 340), genre, year, bpm: r(0, 9) ? r(62, 176) : 0, plays: r(0, 3) ? 0 : r(1, 90), played: r(0, 1e6), added: 1.7e9 + id * 40000, format: 'FLAC', rate: pick([44100, 96000]), bits: 24, kbps: 900, rating: id % 3 ? 0 : 1 + ((id * 7 + i * 3) % 5), love: (id + i) % 11 === 0, skips: 0, level: id % 4 > 0 })
+    for (let i = 1, n = r(7, 13); i <= n; i++) tracks.push({ id: tracks.length + 1, title: `${pick(A)} ${pick(B)}`, artist, album: id, no: i, disc: 1, duration: r(95, 340), genre, year, bpm: r(0, 9) ? r(62, 176) : 0, plays: r(0, 3) ? 0 : r(1, 90), played: r(0, 1e6), added: 1.7e9 + id * 40000, format: 'FLAC', rate: pick([44100, 96000]), bits: 24, kbps: 900, rating: id % 3 ? 0 : 1 + ((id * 7 + i * 3) % 5), love: (id + i) % 11 === 0, skips: 0, level: id % 4 > 0, month: 0, key: -1, energy: 0, range: 0, flaw: 0, edge: 0 })
   }
+  // How they sound, always the same for the same song. With ?study nobody's listened to most of them yet, and that starts by itself.
+  const sound = (t: RawTrack) => { const h = (n: number) => ((t.id * n) % 997) / 997, usual = { Ambient: 16, Classical: 25, Jazz: 40, Indie: 52, Electronic: 62, Synthwave: 66, Techno: 81 }[t.genre] ?? 50, flaw = t.id % 41 === 0 ? 1 : t.id % 97 === 0 ? 2 : t.id % 113 === 0 ? 3 : 0; return { key: h(131) < 0.06 ? -1 : Math.floor(h(379) * 24), energy: Math.max(2, Math.min(99, Math.round(usual + (t.bpm ? (t.bpm - 118) / 4 : -4) + (h(577) - 0.5) * 34))), range: 4 + Math.floor(h(211) * 13), flaw, edge: [0, 16000, 22050, 0][flaw] } }
+  const later = query.has('study') ? tracks.filter((t) => t.id % 3).map((t) => ({ t, bpm: t.bpm })) : []
+  for (const t of tracks) if (later.length && t.id % 3) t.bpm = 0; else Object.assign(t, sound(t))
+  const study = () => { const x = later.shift(); if (!x) return; Object.assign(x.t, { bpm: x.bpm }); Object.assign(x.t, sound(x.t)); const { id, bpm, level, key, energy, range, flaw, edge } = x.t; tell('studied', later.length ? [tracks.length - later.length, tracks.length] : [0, 0]); tell('learned', { id, bpm, level, key, energy, range, flaw, edge }); setTimeout(study, 60) }
+  if (later.length) setTimeout(study, 2500)
   const shelf: Shelf = query.has('empty') ? { tracks: [], albums: [] } : { tracks, albums }, byId = new Map(tracks.map((t) => [t.id, t])), ears = new Map<string, ((v: never) => void)[]>()
   const tell = <K extends keyof Heard>(k: K, v: Heard[K]) => setTimeout(() => { for (const f of ears.get(k) ?? []) f(v as never) })
   let q: number[] = [], i = 0, t = 0, on = false, repeat = 'off', audio: Audio = { device: null, mode: 'shared', timing: 'event', buffer_ms: 100, rate: null, level: 'off', preamp: 0, no_clip: true, unknown: -6, between: 'straight', cross: 5, gap: 2, cross_skip: false, cross_album: false, trim: false, fade_ms: 150, eq_on: false, bands: [], feed: 0, eq_pre: 0, eq_room: true, balance: 0, mono: false, radio: 2 }, last = false, measuring = 0
-  let options: Options = { count_part: 0.5, count_secs: 240, look: true, watch: true, short: 0, copies: true, tray: false, close: 'go', min: 'go', boot: false, quiet: false, media: true, tell: false, keys: {} }
+  let options: Options = { count_part: 0.5, count_secs: 240, look: true, watch: true, short: 0, study: true, duck: true, duck_to: 0.35, talk: {}, copies: true, tray: false, rest: true, close: 'go', min: 'go', boot: false, quiet: false, media: true, history: true, follow: true, videos: false, skip: {}, tell: false, keys: {} }
+  // ---- what's been heard: most days since spring, mostly in the evening, more at weekends, and the radio now and then
+  let past: Listen[] = []
+  const today0 = new Date(), dayOf = (at: number) => new Date(at * 1000).toLocaleDateString('en-CA')
+  if (!query.has('empty') && !query.has('nopast')) for (let d = 250; d >= 0; d--) {
+    const day = new Date(today0.getFullYear(), today0.getMonth(), today0.getDate() - d), free = day.getDay() % 6 === 0
+    if (r(0, 9) < (free ? 1 : 3)) continue
+    const own = tracks.slice(r(0, 5) * 40, r(6, 12) * 40)
+    let at = day.getTime() / 1000 + pick(free ? [10, 13, 15, 20] : [7, 18, 19, 21]) * 3600 + r(0, 3000)
+    for (let n = r(2, free ? 74 : 38); n > 0; n--) {
+      const t = own[Math.floor((r(0, 1000) / 1000) ** 2 * (own.length - 1))], air = r(0, 14) === 0, done = r(0, 8) > 0, secs = done ? t.duration : r(6, 60), a = albums[t.album - 1]
+      if (at + secs > Date.now() / 1000) break
+      if (done && !air && d < 30) t.month++
+      past.push({ id: past.length + 1, at, secs, length: t.duration, done, track: air ? null : t.id, title: air ? `${pick(A)} ${pick(B)}` : t.title, artist: air ? pick(WHO) : t.artist, album: air ? '' : a.title, cover: a.cover, source: air ? 'Velvet Mirage FM' : '' }); at += secs + r(0, 40)
+    }
+  }
   const lists: RawList[] = [{ id: 1, name: 'Late drive', rules: null, ids: [5, 90, 31, 240, 17, 402, 66, 128] }, { id: 2, name: 'Fast and new', rules: JSON.stringify({ all: true, rules: [{ f: 'bpm', op: '>=', v: 120 }, { f: 'year', op: '>=', v: 2015 }], by: 'bpm', down: true, most: 50 }), ids: [] }]
   const kept = <T>(k: string, or: T): T => { try { return JSON.parse(localStorage.getItem(`nocturne.${k}`) ?? 'null') ?? or } catch { return or } }
   audio = { ...audio, ...kept('audio', {}) }; options = { ...options, ...kept('options', {}) }
@@ -61,19 +82,56 @@ export function pretend(): Backend {
   // Every fifth song has no lyrics. Of those, every other one can be found "online".
   const found = new Map<number, Words>(), away = new Set<number>(), some = (from: Words['from'], n = 8): Words => ({ lines: WORDS.slice(0, n).map((text, k) => ({ at: 4 + k * 9, end: from === 'web' ? 10 + k * 9 : null, text, words: from === 'web' ? [...text.matchAll(/\S+/g)].map((m, j) => ({ at: 4 + k * 9 + j * 0.8, from: m.index })) : [] })), from, shift: 0, more: false }), none = (from: Words['from']): Words => ({ lines: [], from, shift: 0, more: false }), shifts = new Map<number, number>(), wait = () => new Promise((f) => setTimeout(f, 400))
   const known = (id: number) => ({ ...(away.has(id) ? none('hidden') : (found.get(id) ?? (id % 5 ? some('file') : none('unknown')))), shift: shifts.get(id) ?? 0 })
+  // ---- another program, with ?spotify: its first song is in the library, the next one isn't and can be looked up, and the last says nothing about time.
+  const SETS = [{ own: 12, title: '', artist: '', album: '', length: 0 }, { own: 0, title: 'Paper Satellites', artist: 'Marrow & Pine', album: 'Night Shift', length: 74 }, { own: 0, title: 'Something Playing', artist: 'Halden', album: '', length: 0 }]
+  let visitor: Guest | null = null, set = 0, told = 0, mixer = 0.8
+  const shown = () => (options.follow && visitor && !options.skip[visitor.app] ? { ...visitor, at: visitor.at + (visitor.on ? (performance.now() - told) / 1000 : 0) } : null)
+  const visit = (k: number, on = true) => { set = (k + SETS.length) % SETS.length; const x = SETS[set], t = byId.get(x.own), a = t && albums[t.album - 1], f = a ?? face(x.title + x.artist); visitor = { app: 'Spotify.exe', name: 'Spotify', web: false, title: t?.title ?? x.title, artist: t?.artist ?? x.artist, album: a?.title ?? x.album, cover: f.cover, palette: f.palette, length: t?.duration ?? x.length, at: 0, on, own: t?.id ?? null, of: t?.id ?? -(1001 + set), seek: !!(t?.duration ?? x.length), next: true, prev: true }; told = performance.now(); tell('guest', shown()) }
+  if (query.has('spotify')) setTimeout(() => visit(0), 1500)
+  // Someone says something on Discord every few seconds.
+  if (query.has('talk')) setInterval(() => { if (options.duck && on) { tell('ducked', 'Discord'); setTimeout(() => tell('ducked', null), 2500) } }, 6000)
+  // ---- the want list, and with ?parcel=2 a zip or two that's just been dropped
+  let wanted: Want[] = query.has('empty') || query.has('nowants') ? [] : [['Paper Satellites', 'Marrow & Pine', 'Spotify', 3], ['Static Bloom', 'Hex Parade', 'Velvet Mirage FM', 26], ['A Title That Goes On For Quite A While, Longer Than Any Card', 'Somebody With A Name To Match It', 'Copper Weather FM', 200], ['Late Trains', '', '', 900], [tracks[30].title, tracks[30].artist, 'Velvet Mirage FM', 700]].map(([title, artist, source, h], k) => { const f = face(String(title)); return { id: k + 1, title: String(title), artist: String(artist), album: '', source: String(source), cover: k === 3 ? '' : f.cover, palette: f.palette, at: Date.now() / 1000 - Number(h) * 3600, got: k === 4 ? 31 : null } })
+  const parcel = (k: number): Arrival => { const f = face(`parcel${k}`), of = [['Night Shift', 'Marrow & Pine', 2024, 9, 'FLAC, 24-bit, 96 kHz'], ['Signals from the Lower Deck, Volume Two', 'Various artists', 2019, 14, 'MP3, 320 kbps']][k % 2] as [string, string, number, number, string]; return { title: of[0], artist: of[1], year: of[2], cover: k > 1 ? '' : f.cover, palette: f.palette, to: `${of[1]}\\${of[0]}`, format: of[4], size: 612e6 / (k + 1), songs: Array.from({ length: of[3] }, (_, i) => ({ title: i === 4 ? 'The One with a Name That Is Far Too Long to Fit on a Single Line' : `${B[(i * 3 + k) % 16]} ${A[(i * 5 + k) % 16]}`, artist: k % 2 ? WHO[i % WHO.length] : of[1], no: i + 1, secs: 140 + ((i * 53) % 200), had: i === 2 || (k % 2 && i > 9) ? 'FLAC, 16-bit, 44.1 kHz' : '' })) } }
+  let halt = false
+  const load = async (ms: number, of: number) => { halt = false; for (let n = 0; n <= 20; n++) { if (halt) throw 'stopped'; tell('unpacking', [(of * n) / 20, of]); await new Promise((f) => setTimeout(f, ms / 20)) } }
+  if (query.has('parcel')) setTimeout(() => tell('given', { folders: 0, songs: [], lists: 0, lost: 0, parcel: Array.from({ length: Number(query.get('parcel')) || 1 }, (_, k) => `C:\\Pretend\\${k}.zip`) }), 1200)
   // ---- tags. Song 7 is read-only, and song 8 can't be saved.
   const extra = new Map<number, Record<string, string>>(), pics = new Map<number, string>()
   let edited: { shelf: string; extra: [number, Record<string, string>][]; n: number } | null = null
   const said = (id: number): import('../backend').Said => { const t = byId.get(id)!, a = albums.find((x) => x.id === t.album)!, w = { title: t.title, artist: t.artist, album: a.title, albumArtist: a.artist, genre: t.genre, year: t.year ? String(t.year) : '', no: String(t.no || ''), disc: '1', bpm: t.bpm ? String(t.bpm) : '', ...extra.get(id) }, pic = pics.get(id) ?? (t.album % 4 ? a.cover : ''); return { id, file: `${String(t.no).padStart(2, '0')} ${t.title}.flac`, words: Object.fromEntries(Object.entries(w).filter((x) => x[1])), pic: pic ? { name: pic, w: 1000, h: 1000, size: 184_320 } : null, stuck: id === 7 ? 'it’s marked read-only' : null } }
   const text = 'Preamp: -6.6 dB\nFilter 1: ON LSC Fc 105 Hz Gain 6.5 dB Q 0.70\nFilter 2: ON PK Fc 190 Hz Gain -3.2 dB Q 0.80\nFilter 3: OFF PK Fc 2,450 Hz Gain 4.1 dB Q 2.10\nFilter 4: ON AP Fc 900 Hz Q 1\nFilter 5: ON HSC Fc 10000 Hz Gain -2.0 dB Q 0.70'
   let walls = 0, arts = 0
+  const stills = new Map<string, string>()
+  // With `?tray` the window goes after a while. The page loads afresh, and what was playing is by then as much further along.
+  type Gone = { plan: { ids: number[]; id: number; i: number; vol: number; hush: number; bag: string }; on: boolean; t: number; name: string; url: string; when: number }
+  let gone = JSON.parse(sessionStorage.getItem('away') ?? 'null') as Gone | null
+  const back = (): import('../backend').Back | null => gone && { bag: gone.plan.bag, vol: gone.plan.vol, hush: gone.plan.hush, live: { on, id: air?.id ?? (pod ? 2 ** 40 + pod.id : q[i] ?? 0), i, at: t, name: gone.name, signal: air ? 'on' : null, about: null, route: null } }
+  if (gone) { const { plan, url } = gone; on = gone.on; q = plan.ids; i = plan.i; t = gone.t + (on ? (Date.now() - gone.when) / 1000 : 0); if (plan.id < 0) air = { id: plan.id, url }; else if (plan.id > 2 ** 40) pod = { id: plan.id - 2 ** 40, speed: 1 } }
+  else if (query.has('tray')) setTimeout(() => tell('leave', null), 1000 * Number(query.get('tray') || 3))
   return {
     real: false,
+    leave(plan) { const w = air && Number(air.url.split('/').pop()); sessionStorage.setItem('away', JSON.stringify({ plan, on, t, name: w === null ? '' : `${WHO[w % 16]} - ${A[(w * 3) % 16]} ${B[(w * 5) % 16]}`, url: air?.url ?? '', when: Date.now() })); location.reload() },
+    here: async () => { const b = back(); gone = null; sessionStorage.removeItem('away'); return b },
     spectrum: async (n) => Array.from({ length: n }, (_, i) => -18 - (i / n) * 34 - 9 * Math.sin(i * 0.31 + t * 3) - 6 * Math.sin(i * 0.9 - t * 7)), readText: async () => text, writeText: async () => true,
     ...brain,
+    // Every seventh song is mono.
+    sing(on) { tell('flat', on && !air && !pod && q[i] % 7 === 0) }, full() {}, awake() {},
+    // Sixteen beats of quiet, then it kicks in, twice in a song.
+    score: async (id) => {
+      await wait()
+      const t = byId.get(id)!, fps = 21.5, beat = 60 / (t.bpm || 90), n = Math.floor(t.duration * fps), drops = [0.24, 0.62].map((k) => Math.round((k * t.duration) / (beat * 16)) * beat * 16), rows: number[] = []
+      for (let i = 0; i < n; i++) {
+        const at = i / fps, hush = drops.some((d) => at < d && at > d - beat * 16), p = (at / beat) % 1, back = Math.floor(at / beat) % 2, wave = 0.5 + 0.5 * Math.sin(at / 7 + id)
+        const hit = t.bpm ? Math.exp(-p * 7) : 0.2 * wave, l = [hit, hit * 0.9, 0.35 + 0.3 * wave, 0.4 + 0.25 * Math.sin(at * 1.7), back ? hit * 0.9 : 0.25, 0.3 + 0.3 * wave, Math.exp(-((p * 2) % 1) * 6) * 0.7, Math.exp(-((p * 4) % 1) * 5) * 0.5]
+        for (const [k, v] of l.entries()) rows.push(Math.round(255 * Math.max(0, Math.min(1, v * (hush ? (k < 2 ? 0.05 : 0.45) : 1) * (0.55 + (t.energy / 100) * 0.45)))))
+      }
+      return { fps, rows, beats: t.bpm ? Array.from({ length: Math.floor(t.duration / beat) }, (_, k) => k * beat) : [], first: 0, drops: t.bpm ? drops.map((d) => [d, 0.8] as [number, number]) : [], tempo: t.bpm }
+    },
     addWall: async () => `${(walls++ * 97 + 210) % 360}-${walls * 31}`, dropWall: async () => {}, wall: (name) => art(name, 640),
-    // A tall one that's see-through, then a square one that isn't. The third has lost its file.
-    addArt: async () => ['a1', 'b2x', 'c3'][arts++ % 3], dropArt: async () => {}, art: (name) => (name === 'c3' ? '/gone.webp' : name === 'b2x' ? art('300-40', 900) : `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1500"><path d="M210 90L240 0 280 60H320L360 0 390 90V200H210z" fill="purple"/><circle cx="300" cy="150" r="80" fill="pink"/><path d="M180 260H420L480 800H380L370 1500H230L220 800H120z" fill="teal"/></svg>')}`),
+    // A tall one that's see-through, then a square one that isn't. The third has lost its file. Then a model, and something that only says it's one.
+    readArt: async (name) => (name === 'e5m' ? new ArrayBuffer(40) : fetch(new URL('../luna/lunaris.anima', import.meta.url)).then((r) => r.arrayBuffer())), keepStill: async (name, picture) => { stills.set(name, URL.createObjectURL(picture)) },
+    addArt: async () => ['a1', 'b2x', 'c3', 'd4m', 'e5m'][arts++ % 5], dropArt: async (name) => { stills.delete(name) }, art: (name) => (stills.get(name) ? stills.get(name)! : name === 'c3' ? '/gone.webp' : name === 'b2x' ? art('300-40', 900) : `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1500"><path d="M210 90L240 0 280 60H320L360 0 390 90V200H210z" fill="purple"/><circle cx="300" cy="150" r="80" fill="pink"/><path d="M180 260H420L480 800H380L370 1500H230L220 800H120z" fill="teal"/></svg>')}`),
     readTags: async (ids) => { await wait(); return ids.map(said) }, lastEdit: async () => (edited ? { at: Date.now() / 1000, songs: edited.n } : null), findPic: async () => ({ name: '300-40', w: 1400, h: 1400, size: 401_000, path: 'C:\\Pretend\\new.jpg' }),
     async writeTags(l) {
       const was = { shelf: JSON.stringify(shelf), extra: structuredClone([...extra]), n: 0 }, lost: [number, string, string][] = []
@@ -90,15 +148,15 @@ export function pretend(): Backend {
       edited = was; tell('scanned', null); return { saved: was.n, lost }
     },
     async undoTags() { if (!edited) throw 'there’s nothing to undo'; const n = edited.n, s = JSON.parse(edited.shelf) as typeof shelf; for (const t of s.tracks) Object.assign(byId.get(t.id)!, t); albums.splice(0, albums.length, ...s.albums); extra.clear(); for (const [k, v] of edited.extra) extra.set(k, v); pics.clear(); edited = null; tell('scanned', null); return { saved: n, lost: [] } },
-    async start() { let saved = {}; try { saved = JSON.parse(localStorage.getItem('nocturne') ?? '{}') } catch { /* start clean */ } return { shelf: structuredClone(shelf), folders: query.has('empty') ? [] : ['D:\\Music'], saved, covers: '', audio, options, lists: query.has('empty') ? [] : lists, stations: structuredClone(dial), shows: mine.map(show), waiting: structuredClone(toHear()), given: null, version: '0.1.0', data: 'C:\\Pretend' } },
-    options: async (v) => { options = v; localStorage.setItem('nocturne.options', JSON.stringify(v)); return Object.entries(v.keys).filter(([, k]) => k === 'Ctrl+Alt+KeyX').map(([w]) => w) },
+    async start() { let saved = {}; try { saved = JSON.parse(localStorage.getItem('nocturne') ?? '{}') } catch { /* start clean */ } return { shelf: structuredClone(shelf), folders: query.has('empty') ? [] : ['D:\\Music'], saved, covers: '', audio, options, lists: query.has('empty') ? [] : lists, stations: structuredClone(dial), shows: mine.map(show), waiting: structuredClone(toHear()), given: null, version: '0.1.0', data: 'C:\\Pretend', back: back() } },
+    options: async (v) => { options = v; tell('guest', shown()); localStorage.setItem('nocturne.options', JSON.stringify(v)); return Object.entries(v.keys).filter(([, k]) => k === 'Ctrl+Alt+KeyX').map(([w]) => w) },
     now() {}, progress() {}, zoom(k) { (document.documentElement.style as unknown as { zoom: string }).zoom = String(k) }, folders: async () => ['D:\\Music'], showData() {},
     measure(on) { clearInterval(measuring); let n = 0; if (on) measuring = window.setInterval(() => { n += 3; if (n < 60) return void tell('measured', [n, 60]); clearInterval(measuring); tracks.forEach((t) => (t.level = true)); tell('measured', [0, 0]); tell('scanned', null) }, 200); else tell('measured', [0, 0]) },
     rate(ids, n) { for (const id of ids) byId.get(id)!.rating = n }, love(ids, v) { for (const id of ids) byId.get(id)!.love = v }, lists: async () => lists, dropList: async () => {}, keepList: async (l) => ({ ...l, id: l.id ?? 100 + Math.floor(performance.now()) }), readList: async () => [{ id: 50 + Math.floor(performance.now()), name: 'From a file', rules: null, ids: [1, 2, 3] }, 2], writeList: async () => true, backUp: async () => true, restore: async () => false,
-    on: (k, f) => { ears.set(k, [...(ears.get(k) ?? []), f]) },
+    on: (k, f) => { ears.set(k, [...(ears.get(k) ?? []), f]) }, ready: async () => {},
     cover: art,
     save(k, v) { const all = JSON.parse(localStorage.getItem('nocturne') ?? '{}'); all[`ui.${k}`] = v; localStorage.setItem('nocturne', JSON.stringify(all)) },
-    shelf: async () => structuredClone(shelf), addFolder: async () => null, dropFolder: async () => [], rescan: () => tell('scanned', null),
+    shelf: async () => structuredClone(shelf), addFolder: async () => (query.has('empty') ? ['D:\\Music'] : null), dropFolder: async () => [], rescan: () => tell('scanned', null),
     pickCover: async (id) => ({ ...albums[id - 1], cover: `${r(0, 359)}-${r(0, 99)}`, own: true }), dropCover: async (id) => albums[id - 1],
     lyrics: async (id) => known(id),
     async findLyrics(id) { await wait(); if (query.has('offline')) throw 'couldn’t reach LRCLIB'; found.set(id, id % 10 ? some('web') : none('missing')); return known(id) },
@@ -106,6 +164,14 @@ export function pretend(): Backend {
     async pickLyrics(id, k) { await wait(); away.delete(id); found.set(id, some('web', 3 + k)); return known(id) },
     async hideLyrics(id, on) { if (on) away.add(id); else away.delete(id); return known(id) },
     async shiftLyrics(id, by) { shifts.set(id, by); return known(id) },
+    wants: async () => structuredClone(wanted), async want(w) { await wait(); if (!wanted.some((x) => x.title === w.title && x.artist === w.artist)) wanted = [{ ...w, id: Math.max(0, ...wanted.map((x) => x.id)) + 1, palette: null, at: Date.now() / 1000, got: null }, ...wanted]; return structuredClone(wanted) }, async unwant(ids) { await wait(); wanted = wanted.filter((w) => !ids.includes(w.id)); return structuredClone(wanted) },
+    async lookThrough(paths) { await load(900, 612e6); return { albums: paths.map((_, k) => parcel(k)), folders: query.has('empty') ? [] : query.has('folders') ? ['D:\\Music', 'E:\\Archive\\Lossless'] : ['D:\\Music'], folder: query.has('empty') ? '' : 'D:\\Music', left: paths.length > 1 ? 3 : 0, bad: paths.length > 1 ? [['Half a download.zip', 'it’s damaged, or only part of it was downloaded']] : [] } },
+    async fileAway(o) { await load(1400, 612e6); if (o[0].to.includes('full')) throw `there isn’t enough room in ${o[0].folder}`; wanted = wanted.map((w) => (w.id === 1 ? { ...w, got: 41 } : w)); tell('got', wanted.filter((w) => w.id === 1)); return tracks.filter((t) => t.album === 2).map((t) => t.id) },
+    stopFiling() { halt = true },
+    guest: async () => shown(), guestOpen: async () => {}, creep(k) { console.info('creep', k) },
+    async guestVolume(_, v) { if (v !== undefined) mixer = v; return visitor ? mixer : null },
+    talkers: async () => [['discord', 'Discord', true], ['chrome', 'Google Chrome', false], ['pathofexile', 'Path of Exile', false]],
+    async guestDo(what, at = 0) { await wait(); if (!visitor) return visit(0); if (what === 'next' || what === 'prev') return visit(set + (what === 'next' ? 1 : -1)); const now = visitor.at + (visitor.on ? (performance.now() - told) / 1000 : 0); visitor = { ...visitor, on: what === 'seek' ? visitor.on : what === 'play', at: what === 'seek' ? at : now }; told = performance.now(); tell('guest', shown()) },
     async lookup(on) { this.save('lookup', on ? 'on' : 'off') },
     reveal: async () => {},
     shapes: (ids) => ids.forEach((id) => tell('shape', [id, Array.from({ length: 400 }, (_, k) => 40 + 215 * Math.abs(Math.sin((k * (3 + (id % 7))) / 90) * Math.cos((k + id * 13) / (17 + (id % 5)))))])),
@@ -131,7 +197,15 @@ export function pretend(): Backend {
     async dropEpisode(id) { const e = { ...eps.get(id)!, got: false }; eps.set(id, e); return { ...e } },
     async episode(id, at, play, speed) { if (!eps.get(id)?.got) throw 'that episode hasn’t been downloaded'; if (air) { quit(); air = null } pod = { id, speed }; t = at; on = play; tell('route', { rate_in: 44100, bits_in: null, ch_in: 2, gain: 0, out: { rate: 48000, ch: 2, kind: 'F32', exclusive: false } }); if (play) tell('song', { id: 2 ** 40 + id, i: 0, at }) },
     speed(v) { if (pod) pod.speed = v }, async showSpeed(id, v) { if (v) pace.set(id, v); else pace.delete(id) }, readShows: async () => [0, 7, 1], writeShows: async () => mine.length, podsFolder: async () => 'C:\\Pretend\\podcasts', pickPodsFolder: async () => 'D:\\Podcasts', usualPodsFolder: async () => 'C:\\Pretend\\podcasts', openLink: (url) => console.log('open', url),
-    tune(id, url, _, play) { pod = null; quit(); air = { id, url }; on = play; t = 0; if (play) calling() },
+    days: async () => { const m = new Map<string, { day: string; secs: number; plays: number }>(); for (const l of past) { const day = dayOf(l.at), x = m.get(day) ?? { day, secs: 0, plays: 0 }; x.secs += l.secs; x.plays += Number(l.done); m.set(day, x) } return [...m.values()] },
+    async tally(from, to) {
+      const l = past.filter((x) => { const d = dayOf(x.at); return d >= from && d < to }), hours = Array<number>(24).fill(0), sum = (f: (x: Listen) => number) => l.reduce((n, x) => n + f(x), 0), first = new Map(past.toReversed().map((x) => [x.title + x.artist, x.at]))
+      const top = (key: (x: Listen) => string, as: (x: Listen) => [number | null, string, string]) => { const m = new Map<string, import('../backend').Top>(); for (const x of l) { const k = key(x), [id, name, by] = as(x); if (!name) continue; const t = m.get(k) ?? { id, name, by, cover: x.cover, plays: 0, secs: 0 }; t.plays += Number(x.done); t.secs += x.secs; m.set(k, t) } return [...m.values()].sort((a, b) => b.plays - a.plays || b.secs - a.secs).slice(0, 100) }
+      for (const x of l) hours[new Date(x.at * 1000).getHours()] += x.secs
+      return { secs: sum((x) => x.secs), plays: sum((x) => Number(x.done)), skips: sum((x) => Number(!x.done && x.secs < 20)), fresh: [...first.values()].filter((at) => dayOf(at) >= from && dayOf(at) < to).length, hours, songs: top((x) => x.title + x.artist, (x) => [x.track, x.title, x.artist]), artists: top((x) => x.artist, (x) => [null, x.artist, '']), albums: top((x) => x.album + x.artist, (x) => [x.track && byId.get(x.track)!.album, x.album, x.artist]), sources: Object.entries(Object.groupBy(l, (x) => x.source)).map(([k, v]): [string, number] => [k, v!.reduce((n, x) => n + x.secs, 0)]).sort((a, b) => b[1] - a[1]) }
+    },
+    listens: async (from, to, skip) => past.filter((x) => { const d = dayOf(x.at); return d >= from && d < to }).toReversed().slice(skip, skip + 200), forget: async (id) => { past = id === null ? [] : past.filter((x) => x.id !== id) },
+    tune(id, { url }, play) { pod = null; quit(); air = { id, url }; on = play; t = 0; if (play) calling() },
     queue(ids, at, from, play) { if ((air || pod) && from === null) return; pod = null; if (air) { quit(); air = null; on = false } q = ids; i = at; if (from !== null) { t = from; if (play) on = true; song() } },
     jump(k) { i = k; t = 0; on = true; song() }, seek(at) { if (!air) t = at }, play(v) { on = v; if (pod) return; if (air) { if (v) calling(); else quit() } else if (v) song() }, repeat(v) { repeat = v }, last(v) { last = v }, volume() {},
     devices: async () => [{ id: 'a', name: 'Speakers (Pretend)', default: true }, { id: 'b', name: 'Headphones (Pretend)', default: false }],

@@ -1,7 +1,15 @@
 // Everything the window asks of the Rust side. In an ordinary browser there's no Rust side, so a pretend one stands in (src/dev).
 
 export type Shape = 'full' | 'slim' | 'mini'
-export interface RawTrack { id: number; title: string; artist: string; album: number; no: number; disc: number; duration: number; genre: string; year: number; bpm: number; plays: number; played: number; added: number; format: string; rate: number; bits: number; kbps: number; rating: number; love: boolean; skips: number; level: boolean }
+export interface RawTrack extends Sound { id: number; title: string; artist: string; album: number; no: number; disc: number; duration: number; genre: string; year: number; bpm: number; plays: number; played: number; added: number; format: string; rate: number; bits: number; kbps: number; rating: number; love: boolean; skips: number; level: boolean; /** Plays in the last thirty days. */ month: number }
+/** What was worked out from listening to a song. `key` is 0 to 11 for C to B major, 12 to 23 for minor, and -1 if it isn't clear. `energy` goes
+ *  from 1 to 100, and is nought if nobody's listened yet. `flaw` is what's wrong with a lossless file: it was made from something lossy (1), from
+ *  a lower sample rate (2) or from fewer bits (3). `edge` is where its sound stops, in Hz. */
+export interface Sound { key: number; energy: number; range: number; flaw: number; edge: number }
+export interface Learned extends Sound { id: number; bpm: number; level: boolean }
+/** How a song goes from moment to moment. Each row is eight loudnesses, from the lowest sounds to the highest, and there are `fps` rows in a second.
+ *  `beats` are in seconds, `first` is which of the first four starts a bar, and `drops` are where it kicks in, and how hard, up to 1. */
+export interface Score { fps: number; rows: number[]; beats: number[]; first: number; drops: [number, number][]; tempo: number }
 export interface RawAlbum { id: number; title: string; artist: string; year: number; genre: string; cover: string; palette: [string, string, string]; own: boolean }
 export interface Shelf { tracks: RawTrack[]; albums: RawAlbum[] }
 /** One band of the equalizer. `q` is how narrow it is, `steep` how steep a high or low pass is, in steps of 12 dB an octave. */
@@ -15,11 +23,24 @@ export interface Audio {
   radio: number
 }
 /** Settings the Rust side needs that aren't about sound. `keys` are the shortcuts that work in any program. */
-export interface Options { count_part: number; count_secs: number; look: boolean; watch: boolean; short: number; copies: boolean; tray: boolean; close: 'go' | 'hide'; min: 'go' | 'hide'; boot: boolean; quiet: boolean; media: boolean; /** Lets the station directory count what's played. */ tell: boolean; keys: Record<string, string> }
+export interface Options { count_part: number; count_secs: number; look: boolean; watch: boolean; /** Work out tempo, key and energy from the sound. */ study: boolean; /** Turn the music down to this much while someone talks on Discord or the like, and the programs added or taken out. */ duck: boolean; duck_to: number; talk: Record<string, boolean>; short: number; copies: boolean; tray: boolean; /** Let go of the window after a while in the tray. */ rest: boolean; close: 'go' | 'hide'; min: 'go' | 'hide'; boot: boolean; quiet: boolean; media: boolean; /** Write down what's heard, and when. */ history: boolean; /** Show what other programs play, and videos in browsers too. `skip` are the ones to leave alone, with what they're called. */ follow: boolean; videos: boolean; skip: Record<string, string>; /** Lets the station directory count what's played. */ tell: boolean; keys: Record<string, string> }
 export interface RawList { id: number; name: string; rules: string | null; ids: number[] }
 /** What was dropped on the window. `lost` are files that aren't in the library. */
-export interface Given { folders: number; songs: number[]; lists: number; lost: number }
+export interface Given { folders: number; songs: number[]; lists: number; lost: number; /** Zips and songs that aren't in the library yet. */ parcel: string[] }
+/** A song you don't have. `source` is where you heard it, and `got` the song in your library, once it's there. */
+export interface Want { id: number; title: string; artist: string; album: string; source: string; cover: string; palette: [string, string, string] | null; at: number; got: number | null }
+/** An album that could be added. `to` is where it'd go in your music folder, and `had` says what your own copy of a song is, if it's no worse. */
+export interface Arrival { title: string; artist: string; year: number; cover: string; palette: [string, string, string] | null; to: string; format: string; size: number; songs: { title: string; artist: string; no: number; secs: number; had: string }[] }
+/** What's in what was dropped. `left` is how many files aren't music, and `bad` what couldn't be read, and why. */
+export interface Parcel { albums: Arrival[]; folders: string[]; folder: string; left: number; bad: [string, string][] }
 export interface Now { title: string; artist: string; album: string; cover: string; on: boolean; at: number; length: number }
+/** What's been heard. Days are said like 2026-12-24. A listen's `track` is the song, if you have it, and `source` is where it came from: empty for your own music, or a station's or a program's name. */
+export interface Day { day: string; secs: number; plays: number }
+export interface Top { id: number | null; name: string; by: string; cover: string; plays: number; secs: number }
+export interface Tally { secs: number; plays: number; skips: number; /** Songs heard for the first time. */ fresh: number; /** Seconds for each hour of the day. */ hours: number[]; songs: Top[]; artists: Top[]; albums: Top[]; sources: [string, number][] }
+export interface Listen { id: number; at: number; secs: number; length: number; done: boolean; track: number | null; title: string; artist: string; album: string; cover: string; source: string }
+/** What another program is playing. `own` is your copy of the song, if you have one, and `of` the number its lyrics go by. The last three say which of its buttons work. */
+export interface Guest { app: string; name: string; web: boolean; title: string; artist: string; album: string; cover: string; palette: [string, string, string] | null; length: number; at: number; on: boolean; own: number | null; of: number; seek: boolean; next: boolean; prev: boolean }
 export interface Device { id: string; name: string; default: boolean }
 export interface Route { rate_in: number; bits_in: number | null; ch_in: number; gain: number; out: { rate: number; ch: number; kind: string; exclusive: boolean } }
 /** `words` says when each word starts and how many letters into the line it is. Empty if only the line has a time. */
@@ -52,22 +73,40 @@ export const EPISODE = 2 ** 40
 export type Kind = 'openai' | 'claude'
 export interface Model { id: string; name: string }
 export interface Server { name: string; url: string; models: Model[] }
-export interface Start { shelf: Shelf; folders: string[]; saved: Record<string, string>; covers: string; audio: Audio; options: Options; lists: RawList[]; stations: Station[]; shows: Show[]; waiting: Episode[]; given: Given | null; version: string; data: string }
+export interface Start { shelf: Shelf; folders: string[]; saved: Record<string, string>; covers: string; audio: Audio; options: Options; lists: RawList[]; stations: Station[]; shows: Show[]; waiting: Episode[]; given: Given | null; version: string; data: string; /** Only when the window's been away. */ back: Back | null }
+/** What Nocturne looked after while it had no window. `bag` is what the window left for itself, and `id` below nought is a station. */
+export interface Back { bag: string; live: { on: boolean; id: number; i: number; at: number; name: string; signal: Signal | null; about: About | null; route: Route | null }; vol: number; hush: number }
 export interface Heard {
   song: { id: number; i: number; at: number }; at: number; ended: null; stopped: string; unplayable: [number, string]; route: Route; played: number
   /** From a station: the name of a song, when it's heard. The first number of the others says which station. */
   heard: { id: number; at: number; name: string }; signal: [number, Signal]; about: [number, About]
-  shape: [number, number[]]; scan: [number, number]; scanned: null; trouble: string; press: string; front: boolean; place: number; given: Given; tagging: [number, number]; measured: [number, number]
+  shape: [number, number[]]; scan: [number, number]; scanned: null; trouble: string; press: string; front: boolean; /** It's been in the tray for a while. Can the window go? */ leave: null; place: number; given: Given; tagging: [number, number]; measured: [number, number]
   /** How a download's going, and how many shows have been asked for new episodes, out of how many. */
   fetch: Fetch; looked: [number, number]
+  /** Another program started, stopped or moved on to another song. */
+  guest: Guest | null
+  /** The music's been turned down because someone's talking on this program, or it's back up. */
+  ducked: string | null
+  /** This song's mono, so karaoke can't tell the singing from the rest. */
+  flat: boolean
+  /** Songs from the want list that turned up, and how many bytes of a parcel have been read or written. */
+  got: Want[]; unpacking: [number, number]
+  /** A song was listened to, and how far along that is. */
+  learned: Learned; studied: [number, number]
 }
 
 export interface Backend {
   real: boolean
   start(): Promise<Start>
   on<K extends keyof Heard>(what: K, f: (v: Heard[K]) => void): void
+  /** Once everything that's been asked for with `on` is really being listened to. What's said before that is lost. */
+  ready(): Promise<unknown>
   cover(name: string, size: 128 | 640): string
   save(key: string, value: string): void
+  /** Lets go of the window, with everything that's needed until it's back (`Player.hand`). */
+  leave(plan: Record<string, unknown>): void
+  /** The window's ready. If it was away, this is what's on by now. */
+  here(): Promise<Back | null>
   /** Hands back the shortcuts another program already has. */
   options(set: Options): Promise<string[]>
   /** Tells Windows what's playing, and how far along its taskbar button should be. */
@@ -108,13 +147,41 @@ export interface Backend {
   shapes(ids: number[]): void
   /** Asks the directory. Says whether there are more, `from` being how many you've had. */
   findStations(ask: { q: string; tag: string; country: string; from: number }): Promise<[Station[], boolean]>
+  score(id: number): Promise<Score>
   keepStation(s: Station): Promise<Station>
   dropStation(id: number): Promise<void>
   orderStations(ids: number[]): Promise<void>
   /** Fetches a logo, once. With `or`, a name, there's always a picture: one's drawn if need be. */
   logo(url: string, or: string | null): Promise<Look | null>
-  /** Plays a station. The id is ours to make up, below nought. */
-  tune(id: number, url: string, uuid: string, play: boolean): void
+  /** Plays a station. The id is ours to make up, below nought. Its name and picture are for the history. */
+  tune(id: number, s: Station, play: boolean): void
+  /** The want list, which each of these hands back as it is afterwards. */
+  wants(): Promise<Want[]>
+  want(song: Pick<Want, 'title' | 'artist' | 'album' | 'source' | 'cover'>): Promise<Want[]>
+  unwant(ids: number[]): Promise<Want[]>
+  /** Looks through zips and songs without filing any of them, then files the ones that were picked. Gives back which songs they are now. */
+  lookThrough(paths: string[]): Promise<Parcel>
+  fileAway(orders: { folder: string; to: string; songs: number[] }[]): Promise<number[]>
+  /** Calls off whichever of those two is going on. */
+  stopFiling(): void
+  /** What another program is playing, up to this moment, and pressing one of its buttons for you. */
+  guest(): Promise<Guest | null>
+  guestDo(what: 'play' | 'pause' | 'next' | 'prev' | 'seek', at?: number): Promise<void>
+  /** Brings that program to the front. */
+  guestOpen(id: string): Promise<void>
+  /** How loud a program is in Windows' mixer, nought to one, and setting it. None if it isn't in there. */
+  guestVolume(id: string, v?: number): Promise<number | null>
+  /** What's in the mixer: the program's file, its name, and whether people talk on it. */
+  talkers(): Promise<[string, string, boolean][]>
+  /** Moves the small window by a pixel, for OLED screens. */
+  creep(step: number): void
+  /** Every day anything was heard, the first one first. */
+  days(): Promise<Day[]>
+  /** These two go from one day up to another, which isn't part of it. Listens come two hundred at a time, the latest first. */
+  tally(from: string, to: string): Promise<Tally>
+  listens(from: string, to: string, skip: number): Promise<Listen[]>
+  /** Takes out one listen, or all of them. */
+  forget(id: number | null): Promise<void>
   /** Asks Apple's directory. `kind` is one of its numbers, or empty. */
   findShows(ask: { q: string; kind: string; country: string }): Promise<Found[]>
   peekShow(url: string): Promise<Peek>
@@ -175,6 +242,12 @@ export interface Backend {
   lastEdit(): Promise<{ at: number; songs: number } | null>
   /** Lets you choose a picture, and has a look at it. */
   findPic(): Promise<(Pic & { path: string }) | null>
+  /** Karaoke: whether to look for the singing, and how much of it to leave in, 0 to 1. Says `flat` when a song's mono, so there's no finding it. */
+  sing(on: boolean, left: number): void
+  /** Over the whole screen, taskbar and all. */
+  full(on: boolean): void
+  /** Keeps the screen from going to sleep. */
+  awake(on: boolean): void
   /** How loud each of `n` pitches from 20 Hz to 20 kHz is right now, in decibels under the loudest there can be. */
   spectrum(n: number): Promise<number[]>
   /** An equalizer setting, from a file you choose or to one. */
@@ -185,7 +258,10 @@ export interface Backend {
   dropWall(name: string): Promise<void>
   wall(name: string, small?: boolean): string
   /** Pictures of Lunaris, copied the same way, but keeping what's see-through. */
+  /** The name ends in x if nothing in it is see-through, and in m if it's a model. A model needs a still picture too. */
   addArt(): Promise<string | null>
+  readArt(name: string): Promise<ArrayBuffer>
+  keepStill(name: string, picture: Blob): Promise<void>
   dropArt(name: string): Promise<void>
   art(name: string): string
   /** Whether Lunaris may use models that aren't on this PC or your own network. */
@@ -209,12 +285,13 @@ async function tauri(): Promise<Backend> {
   const { tell } = await import('./dom')
   const send = (cmd: string, args?: Record<string, unknown>) => void invoke(cmd, args).catch((e) => tell(String(e)))
   let covers = '', data = ''
+  const ears: Promise<unknown>[] = []
   return {
     real: true,
     async start() { const s = await invoke<Start>('start'); covers = s.covers; data = s.data; return s },
-    on: (what, f) => void listen(what, (e) => f(e.payload as never)),
+    on: (what, f) => void ears.push(listen(what, (e) => f(e.payload as never))), ready: () => Promise.allSettled(ears),
     cover: (name, size) => convertFileSrc(`${covers}\\${name}-${size}.jpg`),
-    save: (key, value) => send('save', { key, value }),
+    save: (key, value) => send('save', { key, value }), leave: (plan) => send('leave', { plan }), here: () => invoke('here'),
     options: (set) => invoke('options', { set }), now: (now) => send('now', { now }), progress: (part, on) => send('progress', { part, on }), zoom: (k) => send('zoom', { k }),
     shelf: () => invoke('shelf'), folders: () => invoke('folders'),
     async addFolder() { const path = await open({ directory: true, title: 'Choose a folder with music in it' }); return path ? invoke('add_folder', { path }) : null },
@@ -229,13 +306,15 @@ async function tauri(): Promise<Backend> {
     async pickCover(album) { const path = await open({ title: 'Choose a cover', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? invoke('set_cover', { album, path }) : null },
     readTags: (ids) => invoke('read_tags', { ids }), writeTags: (edits) => invoke('write_tags', { edits }), undoTags: () => invoke('undo_tags'), lastEdit: () => invoke('last_edit'),
     async findPic() { const path = await open({ title: 'Choose a cover', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? { ...(await invoke<Pic>('peek_cover', { path })), path } : null },
-    spectrum: (n) => invoke('spectrum', { n }),
+    spectrum: (n) => invoke('spectrum', { n }), sing: (on, left) => send('sing', { on, left }), full: (on) => send('full', { on }), awake: (on) => send('awake', { on }),
     async readText() { const path = await open({ title: 'Choose an equalizer setting', filters: [{ name: 'Equalizer settings', extensions: ['txt', 'peace', 'csv', 'cfg'] }] }); return path ? invoke('read_text', { path }) : null },
     async writeText(name, text) { const path = await save({ title: 'Save equalizer setting as', defaultPath: name.replace(/[\\/:*?"<>|]/g, '-'), filters: [{ name: 'Equalizer settings', extensions: ['txt'] }] }); if (path) await invoke('write_text', { path, text }); return !!path },
     async addWall() { const path = await open({ title: 'Choose a background', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? invoke('add_wall', { path }) : null },
-    async addArt() { const path = await open({ title: 'Choose a picture', filters: [{ name: 'Pictures', extensions: ['png', 'webp', 'jpg', 'jpeg', 'bmp', 'gif'] }] }); return path ? invoke('add_art', { path }) : null },
+    async addArt() { const path = await open({ title: 'Choose a picture', filters: [{ name: 'Pictures and Vis Anima models', extensions: ['png', 'webp', 'jpg', 'jpeg', 'bmp', 'gif', 'anima'] }] }); return path ? invoke('add_art', { path }) : null },
+    readArt: (name) => invoke('read_art', { name }), async keepStill(name, picture) { await invoke('keep_still', new Uint8Array(await picture.arrayBuffer()), { headers: { name } }) },
     dropArt: (name) => invoke('drop_art', { name }), art: (name) => convertFileSrc(`${data}\\art\\${name}.webp`),
     dropWall: (name) => invoke('drop_wall', { name }), wall: (name, small) => convertFileSrc(`${data}\\walls\\${name}${small ? '-s' : ''}.jpg`),
+    score: (id) => invoke('score', { id }),
     cloud: (on) => invoke('save', { key: 'cloud', value: on ? 'on' : 'off' }), aiPlace: (url) => invoke('ai_place', { url }), aiKey: (url, key) => invoke('ai_key', { url, key }), aiAround: () => invoke('ai_around'), aiModels: (kind, url) => invoke('ai_models', { kind, url }), aiStop: (id) => send('ai_stop', { id }),
     // The answer comes by another road than the news that it's over, so the last piece says so itself.
     aiAsk: (id, kind, url, body, say) => new Promise((done, no) => { const on = new Channel<string>((d) => (d === '[END]' ? done() : say(d))); invoke('ai_ask', { id, kind, url, body, on }).catch(no) }),
@@ -245,7 +324,10 @@ async function tauri(): Promise<Backend> {
     lookup: (on) => invoke('save', { key: 'lookup', value: on ? 'on' : 'off' }), reveal: (id) => invoke('reveal', { id }),
     shapes: (ids) => send('shapes', { ids }),
     findStations: (ask) => invoke('find_stations', { ...ask }), keepStation: (station) => invoke('keep_station', { station }), dropStation: (id) => invoke('drop_station', { id }), orderStations: (ids) => invoke('order_stations', { ids }),
-    logo: (url, or) => invoke('logo', { url, or }), tune: (id, url, uuid, play) => send('tune', { id, url, uuid, play }),
+    wants: () => invoke('wants'), want: (song) => invoke('want', { song }), unwant: (ids) => invoke('unwant', { ids }), lookThrough: (paths) => invoke('look_through', { paths }), fileAway: (orders) => invoke('file_away', { orders }), stopFiling: () => void invoke('stop_filing'),
+    guest: () => invoke('guest'), guestDo: (what, at) => invoke('guest_do', { what, at }), guestOpen: (id) => invoke('guest_open', { id }), guestVolume: (id, v) => invoke('guest_volume', { id, v }), talkers: () => invoke('talkers'), creep(step) { void invoke('creep', { step }) },
+    logo: (url, or) => invoke('logo', { url, or }), tune: (id, { url, uuid, name, cover }, play) => send('tune', { id, url, uuid, play, name, cover }),
+    days: () => invoke('days'), tally: (from, to) => invoke('past', { from, to }), listens: (from, to, skip) => invoke('listens', { from, to, skip }), forget: (id) => invoke('forget', { id }),
     findShows: (ask) => invoke('find_shows', { ...ask }), peekShow: (url) => invoke('peek_show', { url }), followShow: (url) => invoke('follow_show', { url }), dropShow: (id) => invoke('drop_show', { id }), shows: () => invoke('shows'), lookShows: (id) => invoke('look_shows', { id }),
     episodes: (show) => invoke('episodes', { show }), waiting: () => invoke('waiting'), notes: (id) => invoke('notes', { id }), markEpisodes: (ids, heard) => invoke('mark_episodes', { ids, heard }), spot: (id, at) => send('spot', { id, at }),
     fetchEpisode: (id, first) => send('fetch_episode', { id, first }), stopFetch: (id) => send('stop_fetch', { id }), dropEpisode: (id) => invoke('drop_episode', { id }), episode: (id, at, play, speed) => invoke('episode', { id, at, play, speed }), speed: (v) => send('speed', { v }), showSpeed: (id, speed) => invoke('show_speed', { id, speed }),

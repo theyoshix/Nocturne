@@ -27,7 +27,7 @@ export function play(box: HTMLElement): View {
   give.onclick = (e) => { if (player.track) marked(e, player.track) }
   const given = () => { const t = player.track; give.innerHTML = t ? marks(t).html : '' }
   pos.oninput = () => player.seek((Number(pos.value) / 1000) * (player.track?.duration ?? 0))
-  art.onclick = () => { const t = player.track; if (player.live) openMenu(stationMenu(player.live.s), art); else if (player.pod && t) openMenu(nowMenu(t), art); else if (t) openMenu({ items: [{ say: 'Show this album', run: () => lib.only('album', t.album) }, ...covers(t.album)] }, art) }
+  art.onclick = () => { const t = player.track; if (player.live) openMenu(stationMenu(player.live.s), art); else if ((player.pod || player.guest) && t) openMenu(nowMenu(t), art); else if (t) openMenu({ items: [{ say: 'Show this album', run: () => lib.only('album', t.album) }, ...covers(t.album)] }, art) }
   onMenu(box, () => (player.track ? { ...nowMenu(player.track), by: art } : null))
 
   let drawn = ''
@@ -36,10 +36,12 @@ export function play(box: HTMLElement): View {
     if (!cv.offsetWidth) return
     if (player.live) return scale(force)
     if (player.pod) return ruler(force)
+    const m = player.mine, s = m && shapeOf(m)
+    if (player.guest && !s?.length) return marks10(force)
     const n = Math.floor(cv.offsetWidth / 4), f = t?.duration ? player.t / t.duration : 0, key = `${t?.id}:${Math.round(f * n * 4)}`
     if (!force && key === drawn) return
     drawn = key
-    const [c, w, h] = fit(cv), s = t && shapeOf(t), a = ink('wave-played'), b = ink('wave-left')
+    const [c, w, h] = fit(cv), a = ink('wave-played'), b = ink('wave-left')
     for (let i = 0; i < n; i++) { const v = Math.max(2, s?.length ? (s[Math.floor((i / n) * s.length)] / 255) * h * 0.94 : 2); c.fillStyle = i / n < f ? a : b; c.fillRect(i * 4, (h - v) / 2, 2.4, v) }
     if (t) { c.fillStyle = ink('wave-head'); c.fillRect(f * w - 1, 0, 2.5, h) }
   }
@@ -55,6 +57,15 @@ export function play(box: HTMLElement): View {
   /** For an episode, a ruler: a mark for every minute, taller for every five and ten, and one for each part its notes list. The shape of
    *  an hour's talk says little, and working one out means going through the whole file. */
   let parts: number[] = [], partsFor = 0
+  /** The same for a song from another program that isn't in your library: nobody's heard its shape, so it gets a mark for every few seconds. */
+  const marks10 = (force: boolean) => {
+    const t = player.track!, d = t.duration, f = d ? player.t / d : 0, w0 = cv.offsetWidth, key = `guest${t.id}:${Math.round(f * w0)}:${d}`
+    if (!force && key === drawn) return
+    drawn = key
+    const [c, w, h] = fit(cv), a = ink('wave-played'), b = ink('wave-left'), every = [1, 2, 5, 10, 30].find((s) => (s / (d || 240)) * w >= 7) ?? 60, mid = h / 2
+    for (let i = 0, at = 0; at < (d || 240); i++, at += every) { const v = h * (i % 10 ? (i % 5 ? 0.22 : 0.42) : 0.72), x = (at / (d || 240)) * w; c.fillStyle = d && x <= f * w ? a : b; c.fillRect(x, mid - v / 2, 2, v) }
+    if (d) { c.fillStyle = ink('wave-head'); c.fillRect(f * w - 1, 0, 2.5, h) }
+  }
   const ruler = (force: boolean) => {
     const t = player.track!, { e } = player.pod!, d = Math.max(1, t.duration), f = player.t / d, w0 = cv.offsetWidth
     if (partsFor !== e.id) { partsFor = e.id; parts = []; void notesFor(e).then((s) => { if (partsFor === e.id && player.pod) { parts = partsOf(s, e.secs); if (parts.length) draw(true) } }) }
@@ -67,17 +78,18 @@ export function play(box: HTMLElement): View {
     for (const at of parts) { const x = (at / d) * w; c.fillStyle = x <= f * w ? a : ink('accent'); c.beginPath(); c.moveTo(x, mid - 7); c.lineTo(x + 7, mid); c.lineTo(x, mid + 7); c.lineTo(x - 7, mid); c.fill() }
     c.fillStyle = ink('wave-head'); c.fillRect(f * w - 1, 0, 2.5, h)
   }
-  shapeSubs.add((id) => { if (id === player.track?.id) draw(true) })
+  shapeSubs.add((id) => { if (id === player.mine?.id) draw(true) })
   const sing = () => { const s = words.lines[lineNow()]?.text ?? ''; if (line.textContent !== s) line.textContent = s; plan() }
   const plan = due(box, () => sing())
   wordSubs.add(sing)
   const tick = () => {
-    const t = player.track, d = t?.duration ?? 0, l = player.live
+    const t = player.track, d = t?.duration ?? 0, l = player.live, g = player.guest?.g
     sing(); draw()
-    pos.hidden = !!l
+    pos.hidden = !!l || (!!g && !g.seek)
+    ;(prev as HTMLButtonElement).disabled = !!g && !g.prev; (next as HTMLButtonElement).disabled = !!g && !g.next
     if (document.activeElement !== pos || !pos.matches(':active')) pos.value = String(d ? (player.t / d) * 1000 : 0)
     pos.ariaValueText = `${time(player.t)} of ${time(d)}`
-    now.textContent = l && !l.name ? '' : t ? time(player.t) : ''; end.textContent = l ? (player.signal === 'on' ? 'Live' : '') : t ? time(d) : ''
+    now.textContent = l && !l.name ? '' : t ? time(player.t) : ''; end.textContent = l ? (player.signal === 'on' ? 'Live' : '') : t && d ? time(d) : ''
     const p = player.pod, [before, after] = hops()
     // Going forward in an episode is by half a minute or so, and the buttons say how far.
     const jumps = p ? `${store.prefs.podBack}/${store.prefs.podAhead}` : ''
@@ -96,7 +108,8 @@ export function play(box: HTMLElement): View {
     $('.by span', box).textContent = t ? byline(t) : lib.all.length ? 'Pick a song, or press play for the whole list.' : ''
     given()
     // An episode's only gone through if its loudness is wanted.
-    if (t && (!player.pod || store.audio.level !== 'off')) wantShapes('play', [t])
+    const m = player.guest ? player.mine : t
+    if (m && (!player.pod || store.audio.level !== 'off')) wantShapes('play', [m])
     getWords(); tick()
   }
   how.onclick = () => { if (player.last || player.sleepAt) openMenu({ items: (stopping() as { more(): Item[] }).more() }, how) }

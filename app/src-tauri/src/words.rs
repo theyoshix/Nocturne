@@ -145,8 +145,8 @@ impl Web {
 }
 
 /// Only the letters and numbers, so punctuation and capitals don't matter.
-fn key(s: &str) -> String { s.to_lowercase().replace('&', "and").chars().filter(|c| c.is_alphanumeric()).collect() }
-fn same(a: &str, b: &str) -> bool { let a = key(a); !a.is_empty() && a == key(b) }
+pub(crate) fn key(s: &str) -> String { s.to_lowercase().replace('&', "and").chars().filter(|c| c.is_alphanumeric()).collect() }
+pub(crate) fn same(a: &str, b: &str) -> bool { let a = key(a); !a.is_empty() && a == key(b) }
 fn akin(a: &str, b: &str) -> bool { let (a, b) = (key(a), key(b)); !a.is_empty() && !b.is_empty() && (a.contains(&b) || b.contains(&a)) }
 fn before_guest(s: &str) -> &str {
     // Lowercasing plain letters only, so places in one are places in the other.
@@ -154,7 +154,7 @@ fn before_guest(s: &str) -> &str {
     [" feat. ", " feat ", " ft. ", " ft ", " featuring "].iter().filter_map(|w| l.find(w)).min().map_or(s, |i| &s[..i])
 }
 /// A title without the notes shops and labels add to it. "Live" and "Remix" stay: those are different recordings.
-fn bare(t: &str) -> String {
+pub(crate) fn bare(t: &str) -> String {
     let extra = |s: &str| { let s = s.to_ascii_lowercase(); ["remaster", "feat.", "feat ", "ft.", "featuring", "album version", "single version", "explicit", "bonus track"].iter().any(|w| s.contains(w)) };
     let mut out = t.to_string();
     for (a, b) in [('(', ')'), ('[', ']')] {
@@ -168,9 +168,16 @@ fn bare(t: &str) -> String {
     let out = before_guest(&out).split_whitespace().collect::<Vec<_>>().join(" ");
     if out.is_empty() { t.into() } else { out }
 }
-fn first_artist(a: &str) -> String { let a = before_guest(a); a.split(';').flat_map(|s| s.split(" / ")).map(str::trim).find(|s| !s.is_empty()).unwrap_or(a).into() }
+pub(crate) fn first_artist(a: &str) -> String { let a = before_guest(a); a.split(';').flat_map(|s| s.split(" / ")).map(str::trim).find(|s| !s.is_empty()).unwrap_or(a).into() }
 /// "Track 07", "Audio Track 3", "12": what a CD is called before anybody names it.
 fn unnamed(t: &str) -> bool { let t = key(t); let w = t.trim_end_matches(|c: char| c.is_ascii_digit()); w.len() < t.len() && ["", "track", "audiotrack", "title", "cdtrack"].contains(&w) }
+
+/// Songs that aren't yours, but that another program has played, so their lyrics can be found and kept too. They go by numbers below nought.
+pub(crate) fn prepare(db: &rusqlite::Connection) -> Res<()> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS strangers(id INTEGER PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, duration REAL NOT NULL, at INT NOT NULL);
+        CREATE TABLE IF NOT EXISTS stranger_words(track INTEGER PRIMARY KEY REFERENCES strangers(id) ON DELETE CASCADE, kind TEXT NOT NULL, chosen INT NOT NULL DEFAULT 0, hidden INT NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '', at INT NOT NULL, shift REAL NOT NULL DEFAULT 0, rev INT NOT NULL DEFAULT 0);").map_err(say)
+}
+fn table(id: i64) -> &'static str { if id < 0 { "stranger_words" } else { "words" } }
 
 struct Kept { kind: String, chosen: bool, hidden: bool, text: String, at: i64, shift: f64, rev: i64 }
 /// Goes up when there's more to be had from LRCLIB than before.
@@ -180,13 +187,26 @@ impl Library {
     pub fn lookup(&self) -> Res<bool> { Ok(self.db().query_row("SELECT value FROM kv WHERE key='ui.lookup'", [], |r| r.get::<_, String>(0)).optional().map_err(say)?.is_some_and(|v| v == "on")) }
     /// Whether Lunaris may use models that aren't on this PC or your own network.
     pub fn cloud(&self) -> Res<bool> { Ok(self.db().query_row("SELECT value FROM kv WHERE key='ui.cloud'", [], |r| r.get::<_, String>(0)).optional().map_err(say)?.is_some_and(|v| v == "on")) }
-    fn kept(&self, id: i64) -> Res<Option<Kept>> { self.db().query_row("SELECT kind,chosen,hidden,text,at,shift,rev FROM words WHERE track=?", [id], |r| Ok(Kept { kind: r.get(0)?, chosen: r.get(1)?, hidden: r.get(2)?, text: r.get(3)?, at: r.get(4)?, shift: r.get(5)?, rev: r.get(6)? })).optional().map_err(say) }
+    fn kept(&self, id: i64) -> Res<Option<Kept>> { self.db().query_row(&format!("SELECT kind,chosen,hidden,text,at,shift,rev FROM {} WHERE track=?", table(id)), [id], |r| Ok(Kept { kind: r.get(0)?, chosen: r.get(1)?, hidden: r.get(2)?, text: r.get(3)?, at: r.get(4)?, shift: r.get(5)?, rev: r.get(6)? })).optional().map_err(say) }
     /// One that was looked up never replaces one you chose or took away, even if that happened while it was being looked up.
     fn keep_words(&self, id: i64, r: Option<&Record>, chosen: bool) -> Res<()> {
         let (kind, text) = match r { None => ("missing", ""), Some(r) if r.text().is_empty() => ("instrumental", ""), Some(r) => ("web", r.text()) };
-        self.db().execute("INSERT INTO words(track,kind,chosen,hidden,text,at,rev) VALUES(?1,?2,?3,0,?4,?5,?6) ON CONFLICT(track) DO UPDATE SET kind=?2,chosen=?3,hidden=0,text=?4,at=?5,rev=?6,shift=0 WHERE ?3 OR (chosen=0 AND hidden=0)", (id, kind, chosen, text, now(), REV)).map(drop).map_err(say)
+        self.db().execute(&format!("INSERT INTO {}(track,kind,chosen,hidden,text,at,rev) VALUES(?1,?2,?3,0,?4,?5,?6) ON CONFLICT(track) DO UPDATE SET kind=?2,chosen=?3,hidden=0,text=?4,at=?5,rev=?6,shift=0 WHERE ?3 OR (chosen=0 AND hidden=0)", table(id)), (id, kind, chosen, text, now(), REV)).map(drop).map_err(say)
     }
+    /// The number a song goes by that isn't yours. Always the same one for the same song, at the same length.
+    pub fn stranger(&self, title: &str, artist: &str, album: &str, duration: f64) -> Res<i64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        (key(title), key(artist), duration.round() as i64).hash(&mut h);
+        // The window counts in numbers that only go up to 53 bits.
+        let id = -((h.finish() >> 12) as i64) - 1;
+        self.db().execute("INSERT INTO strangers VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET at=?6", (id, title, artist, album, duration, now())).map_err(say)?;
+        Ok(id)
+    }
+    /// Lets go of the ones nobody has played for three months.
+    pub fn sweep_strangers(&self) -> Res<()> { self.db().execute("DELETE FROM strangers WHERE at<?", [now() - 90 * 86400]).map(drop).map_err(say) }
     fn song(&self, id: i64) -> Res<Song> {
+        if id < 0 { return self.db().query_row("SELECT title,artist,album,duration FROM strangers WHERE id=?", [id], |r| Ok(Song { title: r.get(0)?, artist: r.get(1)?, album: r.get(2)?, duration: r.get(3)? })).map_err(say) }
         let mut s = self.db().query_row("SELECT t.title,t.artist,a.title,t.duration FROM tracks t JOIN albums a ON a.id=t.album WHERE t.id=?", [id], |r| Ok(Song { title: r.get(0)?, artist: r.get(1)?, album: r.get(2)?, duration: r.get(3)? })).map_err(say)?;
         if s.album == "Loose songs" { s.album.clear() }
         Ok(s)
@@ -208,11 +228,11 @@ impl Library {
         };
         if kept.as_ref().is_some_and(|k| k.hidden) { return Ok(Words::none("hidden")) }
         if let Some(w) = kept.as_ref().filter(|k| k.chosen).and_then(show) { return Ok(w) }
-        let lines = own_words(&self.path(id)?);
+        let lines = if id < 0 { vec![] } else { own_words(&self.path(id)?) };
         if !lines.is_empty() { return Ok(Words::of("file", lines)) }
         if let Some(w) = kept.as_ref().and_then(show) { return Ok(w) }
         let s = self.song(id)?;
-        Ok(Words::none(if s.artist == "Unknown artist" || unnamed(&s.title) { "untagged" } else { "unknown" }))
+        Ok(Words::none(if s.artist.is_empty() || s.artist == "Unknown artist" || unnamed(&s.title) { "untagged" } else { "unknown" }))
     }
     /// Looks a song up if it has no lyrics. `again` asks even if LRCLIB didn't have it last time.
     pub fn find_lyrics(&self, web: &Web, id: i64, again: bool) -> Res<Words> {
@@ -220,7 +240,7 @@ impl Library {
         if !(w.from == "unknown" || w.more || again && w.from == "missing") { return Ok(w) }
         let r = web.find(self, &self.song(id)?)?;
         // Gone from LRCLIB since? The ones already here are still good.
-        if r.is_none() && w.more { self.db().execute("UPDATE words SET rev=?2 WHERE track=?1", (id, REV)).map_err(say)?; } else { self.keep_words(id, r.as_ref(), false)? }
+        if r.is_none() && w.more { self.db().execute(&format!("UPDATE {} SET rev=?2 WHERE track=?1", table(id)), (id, REV)).map_err(say)?; } else { self.keep_words(id, r.as_ref(), false)? }
         self.lyrics(id)
     }
     /// Everything LRCLIB has for some words typed in.
@@ -236,12 +256,12 @@ impl Library {
     }
     /// Makes a song's lyrics come later, or sooner if it's less than nothing.
     pub fn shift_lyrics(&self, id: i64, shift: f64) -> Res<Words> {
-        self.db().execute("INSERT INTO words(track,kind,at,shift) VALUES(?1,'file',?2,?3) ON CONFLICT(track) DO UPDATE SET shift=?3", (id, now(), shift.clamp(-30.0, 30.0))).map_err(say)?;
+        self.db().execute(&format!("INSERT INTO {}(track,kind,at,shift) VALUES(?1,'file',?2,?3) ON CONFLICT(track) DO UPDATE SET shift=?3", table(id)), (id, now(), shift.clamp(-30.0, 30.0))).map_err(say)?;
         self.lyrics(id)
     }
     /// Takes a song's lyrics away, or brings them back. The song's file isn't touched.
     pub fn hide_lyrics(&self, id: i64, hide: bool) -> Res<Words> {
-        self.db().execute("INSERT INTO words(track,kind,hidden,at) VALUES(?1,'file',?2,?3) ON CONFLICT(track) DO UPDATE SET hidden=?2", (id, hide, now())).map_err(say)?;
+        self.db().execute(&format!("INSERT INTO {}(track,kind,hidden,at) VALUES(?1,'file',?2,?3) ON CONFLICT(track) DO UPDATE SET hidden=?2", table(id)), (id, hide, now())).map_err(say)?;
         self.lyrics(id)
     }
 }
@@ -272,7 +292,7 @@ mod tests {
     fn rec(id: i64, title: &str, artist: &str, long: f64, plain: Option<&str>, synced: Option<&str>) -> String { serde_json::json!({ "id": id, "trackName": title, "artistName": artist, "albumName": "X", "duration": long, "instrumental": plain.is_none() && synced.is_none(), "plainLyrics": plain, "syncedLyrics": synced }).to_string() }
     /// A library with one song in it that has no lyrics of its own.
     fn library(name: &str, title: &str, artist: &str) -> (Library, i64, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("nocturne-words-{name}-{}", std::process::id()));
+        let dir = crate::tests_dir().join(format!("nocturne-words-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("m")).unwrap();
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests-data/one.flac"), dir.join("m/a.flac")).unwrap();
@@ -293,6 +313,26 @@ mod tests {
         lib.save("ui.lookup", "off").unwrap();
         assert!(lib.find_lyrics(&web, id, true).is_err());
         assert_eq!(seen.lock().unwrap().len(), 0);
+        done(lib, dir);
+    }
+    #[test]
+    fn songs_that_are_not_yours() {
+        let (web, seen) = server(|p| if p.starts_with("/api/search") { (200, "[]".into()) } else { (200, rec(5, "Far Away", "Halden", 180.0, Some("one\ntwo"), Some("[00:01.00] one\n[00:02.00] two"))) });
+        let (lib, mine, dir) = library("strangers", "Rain & Glass", "Lunaris");
+        lib.save("ui.lookup", "on").unwrap();
+        let id = lib.stranger("Far Away", "Halden", "", 180.2).unwrap();
+        assert!(id < 0 && id > -(1 << 53));
+        assert_eq!((lib.stranger("far away!", "HALDEN", "Another album", 180.0).unwrap(), lib.stranger("Far Away", "Halden", "", 240.0).unwrap() == id), (id, false));
+        assert_eq!(lib.lyrics(id).unwrap().from, "unknown");
+        let w = lib.find_lyrics(&web, id, false).unwrap();
+        assert_eq!((w.from, w.lines.len()), ("web", 2));
+        assert_eq!((lib.shift_lyrics(id, 1.5).unwrap().shift, lib.hide_lyrics(id, true).unwrap().from, lib.hide_lyrics(id, false).unwrap().from), (1.5, "hidden", "web"));
+        assert!(seen.lock().unwrap()[0].contains("track_name=Far%20Away&artist_name=Halden"));
+        // Yours are another matter, and a song without an artist can't be looked up.
+        assert_eq!((lib.lyrics(mine).unwrap().from, lib.lyrics(lib.stranger("Something", "", "", 9.0).unwrap()).unwrap().from), ("unknown", "untagged"));
+        lib.db().execute("UPDATE strangers SET at=5", []).unwrap();
+        lib.sweep_strangers().unwrap();
+        assert_eq!(lib.db().query_row("SELECT (SELECT COUNT(*) FROM strangers)+(SELECT COUNT(*) FROM stranger_words)", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
         done(lib, dir);
     }
     #[test]

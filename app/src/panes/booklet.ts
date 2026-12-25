@@ -14,7 +14,7 @@ export function booklet(box: HTMLElement): View {
   const by = $('.sb', box), read = $('.rd', box), page = $('.pg', box), rail = $('.rl', box), live = new Map<Chapter, HTMLElement>()
   let chapters: Chapter[] = [], sel = -1, art = 130
 
-  const mark = () => { for (const n of $$('.sg', page)) { const i = Number(n.dataset.i); n.classList.toggle('on', lib.items[i] === player.track); n.classList.toggle('at', i === sel) } }
+  const mark = () => { for (const n of $$('.sg', page)) { const i = Number(n.dataset.i); n.classList.toggle('on', lib.items[i] === player.mine); n.classList.toggle('at', i === sel) } }
   const build = (c: Chapter) => {
     const covers = [...new Set(c.list.map((t) => t.album))].slice(0, 4), numbers = c.album && (lib.sort.k === 'plays' || lib.sort.k === 'bpm' || lib.sort.k === 'added')
     const e = el`<section class="ch" style="top:${c.y}px;height:${c.h - 26}px">
@@ -56,7 +56,7 @@ export function booklet(box: HTMLElement): View {
     by.replaceChildren(...COLUMNS.map((c) => { const on = lib.sort === c && !lib.ordered, b = el`<button aria-pressed="${String(on)}">${c.name}${on && (lib.down ? ' ↓' : ' ↑')}</button>`; b.onclick = () => lib.order(c.k); return b }))
     const marks = lib.bins.filter((b, i) => b.text !== lib.bins[i - 1]?.text), step = Math.ceil(marks.length / Math.max(4, Math.floor(rail.clientHeight / 19)))
     rail.replaceChildren(...marks.filter((_, i) => i % step === 0).map((b) => { const e = el`<button title="${b.full}">${b.text.slice(0, 4)}</button>`; e.onclick = () => go(b.i); return e }))
-    go(Math.max(0, lib.at(player.track)), true)
+    go(Math.max(0, lib.at(player.mine)), true)
   }
   page.onclick = (e) => {
     const t = e.target as Element, s = t.closest<HTMLElement>('.sg')
@@ -79,7 +79,7 @@ export function booklet(box: HTMLElement): View {
   read.onkeydown = (e) => {
     const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]
     if (e.ctrlKey || e.shiftKey || e.altKey) return
-    if (d) { sel = clamp((sel < 0 ? lib.at(player.track) : sel) + d, 0, lib.items.length - 1); const n = $(`[data-i="${sel}"]`, page); if (n) n.scrollIntoView({ block: 'nearest' }); else go(sel, true); paint(); mark() } else if (e.key === 'Enter' && lib.items[sel]) act(lib.items, sel)
+    if (d) { sel = clamp((sel < 0 ? lib.at(player.mine) : sel) + d, 0, lib.items.length - 1); const n = $(`[data-i="${sel}"]`, page); if (n) n.scrollIntoView({ block: 'nearest' }); else go(sel, true); paint(); mark() } else if (e.key === 'Enter' && lib.items[sel]) act(lib.items, sel)
     else return
     e.preventDefault()
   }

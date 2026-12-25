@@ -52,12 +52,16 @@ const lum = (rgb: number[]) => { const [r, g, b] = rgb.map((v) => { const x = v 
 export const contrast = (a: number[], b: number[]) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
 
 /** A cover's color, moved towards white or black until it can be read on this look's panes. */
-function readable(c: string, id: LookId): string {
+function readable(c: string, id: LookId, least = 6.5): string {
   const l: Look = LOOKS[id], panel = parts(mine[id]?.panel ?? l.key.panel).slice(0, 3), to = l.dark ? 255 : 0
   let rgb = parts(c).slice(0, 3)
-  for (let i = 0; i < 30 && contrast(rgb, panel) < 6.5; i++) rgb = rgb.map((v) => v + (to - v) * 0.1)
+  for (let i = 0; i < 30 && contrast(rgb, panel) < least; i++) rgb = rgb.map((v) => v + (to - v) * 0.1)
   return hex(rgb)
 }
+
+const shone = new Map<string, string>()
+/** A cover's color as a small dot on a pane. It can be fainter than words, but it has to be seen. */
+export function shine(c: string): string { let v = shone.get(c); if (!v) { v = c ? readable(c, look, 3.4) : ink('accent'); shone.set(c, v) } return v }
 
 /** Gives an element, and everything in it, the colors and shapes of a look. */
 export function dress(on: HTMLElement, id: LookId) {
@@ -73,7 +77,7 @@ export function dress(on: HTMLElement, id: LookId) {
 }
 function put() {
   dress(root, look)
-  seen.clear()
+  seen.clear(); shone.clear()
   for (const f of heard) f()
 }
 

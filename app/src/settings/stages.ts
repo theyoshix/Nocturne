@@ -65,7 +65,7 @@ export function joining(): Control {
 /** Everything the sound goes through on its way out. What changes it is lit. */
 export function path(go: (page: string, row?: string) => void): Control {
   const e = el`<div class="s-path"><div class="steps"></div><p></p></div>`
-  const to: Record<Step['id'], [string, string?]> = { file: ['about'], speed: ['podcasts', 'Speed'], level: ['sound', 'Leveling'], eq: ['eq'], volume: ['playing', 'Volume curve'], mixer: ['sound', 'Mode'], device: ['sound', 'Device'] }
+  const to: Record<Step['id'], [string, string?]> = { file: ['about'], sing: ['lyrics'], speed: ['podcasts', 'Speed'], level: ['sound', 'Leveling'], eq: ['eq'], volume: ['playing', 'Volume curve'], mixer: ['sound', 'Mode'], device: ['sound', 'Device'] }
   return { e, read() {
     const l = steps()
     $('.steps', e).replaceChildren(...l.flatMap((s, i) => { const b = el<HTMLButtonElement>`<button class="${s.changes && 'lit'}" ${s.id === 'file' && html`disabled`}><small>${s.name}</small><b>${s.say}</b></button>`; b.onclick = () => go(...to[s.id]); return i ? [el`<i class="${l[i - 1].changes && 'lit'}"></i>`, b] : [b] }))

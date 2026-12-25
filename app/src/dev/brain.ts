@@ -20,6 +20,8 @@ function plan(l: Msg[], tools: string[]): Step {
   if (q.includes('remember') && tools.includes('remember')) return n ? { say: 'Got it, I’ll keep that in mind.' } : { call: [['remember', { note: 'Likes slow synthwave late at night' }]] }
   if (q.includes('written')) return n ? { say: 'There, that’s what’s on.' } : { raw: '<think>Hmm, a tool.</think><tool_call>{"name": "now_playing", "arguments": {}}</tool_call>' }
   if (q.includes('made up')) return n ? { say: `It said: ${last}` } : { call: [['make_playlist', { name: 'Nope', song_ids: [1, 2, 999999] }], ['delete_library', {}], ['search_library', { min_stars: 'lots' }]] }
+  if (q.includes('been hearing')) return n ? { say: `This is what I found: ${last}` } : { call: [['listening_history', { days: 14 }]] }
+  if (q.includes('to buy')) return n ? { say: `It said: ${last}` } : { call: [['want_song', { title: 'Far Away Song', artist: 'Someone Else' }]] }
   if (q.includes('pause')) return n ? { say: 'Paused, just say when.' } : { call: [['playback', { action: 'pause' }]] }
   if (!tools.includes('search_library')) return { say: 'I’m not allowed to look through your library, so I can’t pick songs. You can change that in Settings.' }
   if (!n) return { think: 'They want songs. First, what is there?', call: [['library_overview', {}]] }

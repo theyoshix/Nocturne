@@ -16,7 +16,7 @@ export function settings(root: HTMLElement, state: { folders: string[]; version:
   const find = $<HTMLInputElement>('.look input', box), rail = $('[role=tablist]', box), body = $('.body', box), flow = $('.flow', box), title = $('h1', box), says = $('header p', box), np = $('.np', box)
   /** What's on screen, and how to bring it up to date. */
   let live: (() => void)[] = [], raf = 0
-  const win: Win = { ...state, podsFolder: '', devices: [], scanning: '', measuring: [0, 0], go: (p, r) => open(p, r), refresh, addFolder }
+  const win: Win = { ...state, podsFolder: '', devices: [], scanning: '', measuring: [0, 0], studying: [0, 0], close: () => box.close(), go: (p, r) => open(p, r), refresh, addFolder }
   const all = pages(win)
   let page: Page = all[0]
 
@@ -84,6 +84,8 @@ export function settings(root: HTMLElement, state: { folders: string[]; version:
   backend.on('route', refresh)
   backend.on('scan', ([done, of]) => { win.scanning = of ? `Reading ${done.toLocaleString()} of ${of.toLocaleString()}…` : 'Looking…'; refresh() })
   backend.on('scanned', () => { win.scanning = ''; refresh() })
+  backend.on('studied', (n) => { win.studying = n; refresh() })
+  lib.learned.add(refresh)
   backend.on('measured', (m) => { win.measuring = m; refresh() })
   backend.on('given', (g: Given) => { if (g.folders) void backend.folders().then((l) => { state.folders = win.folders = l; refresh() }, () => {}) })
   addEventListener('resize', refresh)

@@ -1,5 +1,5 @@
 //! The music library: which folders to look in, what was found there, and everything remembered about it.
-use crate::{asf, audio::{decode::{EXTENSIONS, Source}, dsp::{Meter, TARGET}, engine::Item}, covers::{self, Palette}, podcasts::{self, EPISODE}, tags};
+use crate::{asf, audio::{decode::{EXTENSIONS, Source}, dsp::{Meter, TARGET}, ears::{self, Ears, Report, Score}, engine::Item}, covers::{self, Palette}, history, podcasts::{self, EPISODE}, stations::Look, tags, wants, words};
 use lofty::{ape::{ApeFile, ApeTag}, config::ParseOptions, file::{AudioFile, TaggedFile, TaggedFileExt}, flac::FlacFile, id3::v2::Frame, mpeg::MpegFile, ogg::OpusFile, picture::PictureType, probe::Probe, tag::{Accessor, ItemKey, ItemValue}, wavpack::WavPackFile};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -12,7 +12,18 @@ pub fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d|
 #[derive(Serialize)]
 pub struct Track { id: i64, title: String, artist: String, album: i64, no: u32, disc: u32, duration: f64, genre: String, year: u32, bpm: u32, plays: u32, played: i64, added: i64, format: String, rate: u32, bits: u32, kbps: u32, rating: u8, love: bool, skips: u32,
     /// Whether it's known how loud it is.
-    level: bool }
+    level: bool,
+    /// Plays in the last thirty days.
+    month: u32,
+    #[serde(flatten)]
+    sound: Sound }
+/// What was worked out from listening to a song. `key` is -1 if it isn't clear, and `energy` nought if nobody's listened yet. `flaw` is what's
+/// wrong with a lossless file (see `ears::Flaw`), and `edge` where its sound stops, in Hz.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+pub struct Sound { key: i64, energy: u8, range: u8, flaw: u8, edge: u32 }
+/// A song that's just been listened to.
+#[derive(Serialize, Clone, Copy, Debug)]
+pub struct Learned { id: i64, bpm: u32, level: bool, #[serde(flatten)] sound: Sound }
 #[derive(Serialize, Clone)]
 pub struct Album { id: i64, title: String, artist: String, year: u32, genre: String, cover: String, palette: Palette, own: bool }
 #[derive(Serialize)]
@@ -29,7 +40,7 @@ pub struct Word { pub at: f64, pub from: usize }
 pub struct Library { db: Mutex<Connection>, pub covers: PathBuf, pub dir: PathBuf, busy: AtomicBool, again: AtomicBool }
 
 /// What a file says about itself.
-struct Found { path: String, mtime: i64, size: i64, title: String, artist: String, album: String, album_artist: String, no: u32, disc: u32, duration: f64, genre: String, year: u32, bpm: u32, format: String, rate: u32, bits: u32, kbps: u32, gain: [Option<f32>; 4], cover: Option<String>, key: String, rating: u8 }
+pub(crate) struct Found { path: String, mtime: i64, size: i64, pub title: String, pub artist: String, pub album: String, pub album_artist: String, pub no: u32, pub disc: u32, pub duration: f64, genre: String, pub year: u32, bpm: u32, pub format: String, pub rate: u32, pub bits: u32, pub kbps: u32, gain: [Option<f32>; 4], pub cover: Option<String>, pub key: String, rating: u8 }
 
 /// Makes every table, and adds what an older library doesn't have yet.
 fn prepare(db: &Connection) -> Res<()> {
@@ -45,9 +56,13 @@ fn prepare(db: &Connection) -> Res<()> {
         CREATE TABLE IF NOT EXISTS list_songs(list INT NOT NULL REFERENCES lists(id) ON DELETE CASCADE, n INT NOT NULL, track INT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, PRIMARY KEY(list,n)) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS stations(id INTEGER PRIMARY KEY, uuid TEXT NOT NULL, name TEXT NOT NULL, url TEXT UNIQUE NOT NULL, home TEXT NOT NULL, logo TEXT NOT NULL, tags TEXT NOT NULL, country TEXT NOT NULL, codec TEXT NOT NULL, kbps INT NOT NULL, cover TEXT NOT NULL, n INT NOT NULL);
         CREATE TABLE IF NOT EXISTS logos(url TEXT PRIMARY KEY, cover TEXT NOT NULL, at INT NOT NULL);
+        CREATE TABLE IF NOT EXISTS ears(track INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, v INT NOT NULL, tempo REAL NOT NULL, sure REAL NOT NULL, key INT NOT NULL, energy INT NOT NULL, range INT NOT NULL, flaw INT NOT NULL, edge INT NOT NULL);
         CREATE INDEX IF NOT EXISTS by_album ON tracks(album);").map_err(say)?;
     podcasts::prepare(db)?;
     tags::prepare(db)?;
+    history::prepare(db)?;
+    words::prepare(db)?;
+    wants::prepare(db)?;
     // Added since the first version.
     // `rated` means you did it here, so the file's own rating is no longer looked at. `loud` and `top` are what was measured: LUFS and peak.
     for (t, c) in [("words", "shift REAL NOT NULL DEFAULT 0"), ("words", "rev INT NOT NULL DEFAULT 0"), ("tracks", "rating INT NOT NULL DEFAULT 0"), ("tracks", "rated INT NOT NULL DEFAULT 0"), ("tracks", "love INT NOT NULL DEFAULT 0"), ("tracks", "skips INT NOT NULL DEFAULT 0"), ("tracks", "loud REAL"), ("tracks", "top REAL")] {
@@ -110,8 +125,8 @@ impl Library {
     /// Everything there is, apart from songs shorter than `short` seconds.
     pub fn shelf(&self, short: f64) -> Res<Shelf> {
         let db = self.db();
-        let mut q = db.prepare("SELECT id,title,artist,album,no,disc,duration,genre,year,bpm,plays,played,added,format,rate,bits,kbps,rating,love,skips,gain IS NOT NULL OR loud IS NOT NULL FROM tracks WHERE gone=0 AND (duration>=?1 OR duration=0)").map_err(say)?;
-        let tracks = q.query_map([short], |r| Ok(Track { id: r.get(0)?, title: r.get(1)?, artist: r.get(2)?, album: r.get(3)?, no: r.get(4)?, disc: r.get(5)?, duration: r.get(6)?, genre: r.get(7)?, year: r.get(8)?, bpm: r.get(9)?, plays: r.get(10)?, played: r.get(11)?, added: r.get(12)?, format: r.get(13)?, rate: r.get(14)?, bits: r.get(15)?, kbps: r.get(16)?, rating: r.get(17)?, love: r.get(18)?, skips: r.get(19)?, level: r.get(20)? })).map_err(say)?.collect::<Result<_, _>>().map_err(say)?;
+        let mut q = db.prepare(&format!("SELECT id,title,artist,album,no,disc,duration,genre,year,{BPM},plays,played,added,format,rate,bits,kbps,rating,love,skips,gain IS NOT NULL OR loud IS NOT NULL,COALESCE(n,0),{SOUND} FROM tracks LEFT JOIN ears ON ears.track=tracks.id LEFT JOIN (SELECT track,COUNT(*) n FROM heard WHERE done=1 AND at>=?2 GROUP BY track) h ON h.track=tracks.id WHERE gone=0 AND (duration>=?1 OR duration=0)")).map_err(say)?;
+        let tracks = q.query_map(params![short, now() - 30 * 86400], |r| Ok(Track { id: r.get(0)?, title: r.get(1)?, artist: r.get(2)?, album: r.get(3)?, no: r.get(4)?, disc: r.get(5)?, duration: r.get(6)?, genre: r.get(7)?, year: r.get(8)?, bpm: r.get(9)?, plays: r.get(10)?, played: r.get(11)?, added: r.get(12)?, format: r.get(13)?, rate: r.get(14)?, bits: r.get(15)?, kbps: r.get(16)?, rating: r.get(17)?, love: r.get(18)?, skips: r.get(19)?, level: r.get(20)?, month: r.get(21)?, sound: sound(r, 22)? })).map_err(say)?.collect::<Result<_, _>>().map_err(say)?;
         let mut q = db.prepare(&format!("{ALBUM} WHERE EXISTS(SELECT 1 FROM tracks t WHERE t.album=a.id AND t.gone=0 AND (t.duration>=?1 OR t.duration=0))")).map_err(say)?;
         let albums = q.query_map([short], album).map_err(say)?.collect::<Result<_, _>>().map_err(say)?;
         Ok(Shelf { tracks, albums })
@@ -311,7 +326,7 @@ impl Library {
 
         let (n, at) = (todo.len(), AtomicUsize::new(0));
         tell(0, n);
-        let art = Art { lib: self, done: Mutex::default(), dirs: Mutex::default() };
+        let art = Art::new(self);
         let (tx, rx) = channel();
         std::thread::scope(|s| {
             for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4) {
@@ -341,13 +356,15 @@ impl Library {
                 ON CONFLICT(path) DO UPDATE SET mtime=?2,size=?3,title=?4,artist=?5,album=?6,no=?7,disc=?8,duration=?9,genre=?10,year=?11,bpm=?12,format=?13,rate=?14,bits=?15,kbps=?16,gain=?17,peak=?18,album_gain=?19,album_peak=?20,cover=?21,gone=0,rating=CASE WHEN rated THEN rating ELSE ?23 END,
                 shape=CASE WHEN ABS(mtime)=?2 AND size=?3 THEN shape END,loud=CASE WHEN ABS(mtime)=?2 AND size=?3 THEN loud END,top=CASE WHEN ABS(mtime)=?2 AND size=?3 THEN top END").map_err(say)?
                 .execute(params![f.path, f.mtime, f.size, f.title, f.artist, album, f.no, f.disc, f.duration, f.genre, f.year, f.bpm, f.format, f.rate, f.bits, f.kbps, f.gain[0], f.gain[1], f.gain[2], f.gain[3], f.cover, now(), f.rating]).map_err(say)?;
+            // One that couldn't be played before might be a different file by now.
+            tx.prepare_cached("DELETE FROM ears WHERE energy=0 AND track=(SELECT id FROM tracks WHERE path=?)").map_err(say)?.execute([&f.path]).map_err(say)?;
         }
         tx.commit().map_err(say)
     }
 
     /// Reads these files again after their tags were changed here. The sound is the same, so what was worked out from it still holds.
     pub(crate) fn again(&self, l: &[PathBuf]) -> Res<()> {
-        let art = Art { lib: self, done: Mutex::default(), dirs: Mutex::default() };
+        let art = Art::new(self);
         // An album that changes its name keeps the cover you picked for it.
         let owns: Vec<(i64, i64, String)> = { let db = self.db(); let mut q = db.prepare("SELECT t.id,a.id,a.own FROM tracks t JOIN albums a ON a.id=t.album WHERE a.own IS NOT NULL").map_err(say)?; q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
         for some in l.chunks(100) {
@@ -385,6 +402,20 @@ impl Library {
         tx.commit().map_err(say)
     }
 
+    /// The picture of the album a song is on, unless it's one we drew ourselves.
+    pub fn real_cover(&self, track: i64) -> Option<Look> {
+        let (key, cover, own): (String, Option<String>, Option<String>) = self.db().query_row("SELECT a.key,a.cover,a.own FROM tracks t JOIN albums a ON a.id=t.album WHERE t.id=?", [track], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok()?;
+        let c = own.or(cover.filter(|c| *c != covers::name(key.as_bytes())))?;
+        self.face(&c)
+    }
+    /// A picture another program handed over, kept for as long as a logo is.
+    pub fn guest_look(&self, data: &[u8], framed: bool) -> Option<Look> {
+        let n = covers::name(data);
+        let l = match self.face(&n) { Some(l) => l, None => { let palette = covers::visitor(&self.covers, &n, data, framed).ok()?; self.keep_palette(&n, &palette).ok()?; Look { cover: n, palette } } };
+        self.db().execute("INSERT OR REPLACE INTO logos VALUES(?,?,?)", params![format!("app:{}", l.cover), l.cover, now()]).ok()?;
+        Some(l)
+    }
+
     /// How loud a song is all the way through, in 400 steps. Worked out once, by reading the whole song, then remembered.
     pub fn shape(&self, id: i64) -> Res<Vec<u8>> {
         let had = if id >= EPISODE { self.kept_shape(id - EPISODE)? } else { self.db().query_row("SELECT shape FROM tracks WHERE id=?", [id], |r| r.get::<_, Option<Vec<u8>>>(0)).map_err(say)? };
@@ -392,20 +423,55 @@ impl Library {
     }
     /// Songs whose loudness nobody has said and nobody has measured.
     pub fn unmeasured(&self) -> Res<Vec<i64>> { let db = self.db(); let mut q = db.prepare("SELECT id FROM tracks WHERE gone=0 AND gain IS NULL AND loud IS NULL ORDER BY album,disc,no").map_err(say)?; q.query_map([], |r| r.get(0)).map_err(say)?.collect::<Result<_, _>>().map_err(say) }
-    /// Reads a whole song, and keeps its shape and how loud it is.
-    pub fn listen(&self, id: i64) -> Res<Vec<u8>> {
-        let mut src = Source::open(&self.path(id)?)?;
-        let (mut run, mut sum, mut n, mut m) = (vec![], 0f64, 0usize, Meter::new(src.rate, src.ch));
-        let step = src.ch * 1024;
-        while let Some(b) = src.next()? { m.push(&b); for s in b { sum += (s * s) as f64; n += 1; if n == step { run.push((sum / n as f64).sqrt()); (sum, n) = (0.0, 0) } } }
-        if run.is_empty() { run.push(0.0) }
-        let part: Vec<f64> = (0..400).map(|i| { let a = i * run.len() / 400; let b = ((i + 1) * run.len() / 400).max(a + 1); run[a..b.min(run.len())].iter().sum::<f64>() / (b - a) as f64 }).collect();
-        let top = part.iter().copied().fold(1e-6, f64::max);
-        let out: Vec<u8> = part.iter().map(|v| ((v / top).powf(0.8) * 255.0) as u8).collect();
-        if id >= EPISODE { self.keep_shape(id - EPISODE, &out, m.loudness().unwrap_or(SILENT), m.peak)?; return Ok(out) }
-        self.db().execute("UPDATE tracks SET shape=?2, loud=?3, top=?4 WHERE id=?1", params![id, out, m.loudness().unwrap_or(SILENT), m.peak]).map_err(say)?;
-        Ok(out)
+    /// Reads a whole song, and keeps its shape, how loud it is and what else can be told from it.
+    pub fn listen(&self, id: i64) -> Res<Vec<u8>> { self.attend(id, &mut |f| f()) }
+    /// The same. `hush` runs the long part, so that can be put behind everything else without anybody waiting on the library meanwhile.
+    fn attend(&self, id: i64, hush: &mut dyn FnMut(&mut dyn FnMut())) -> Res<Vec<u8>> {
+        let (path, about) = (self.path(id)?, if id < EPISODE { Some(self.db().query_row("SELECT genre,bits FROM tracks WHERE id=?", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?))).map_err(say)?) } else { None });
+        let mut out = Err(String::new());
+        hush(&mut || out = hear(&path, about.as_ref()));
+        let (shape, loud, top, r) = out?;
+        if id >= EPISODE { self.keep_shape(id - EPISODE, &shape, loud, top)?; return Ok(shape) }
+        let db = self.db();
+        db.execute("UPDATE tracks SET shape=?2, loud=?3, top=?4 WHERE id=?1", params![id, shape, loud, top]).map_err(say)?;
+        if let Some(r) = r { db.execute("INSERT OR REPLACE INTO ears VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![id, ears::VERSION, r.tempo, r.sure, r.key.map_or(-1, i64::from), r.energy, r.range, r.flaw.code(), r.top]).map_err(say)?; }
+        Ok(shape)
     }
+    /// Songs nobody's listened to yet, or not since their file changed or there was more to hear in them. The newest come first.
+    pub fn unheard(&self) -> Res<Vec<i64>> { let db = self.db(); let mut q = db.prepare("SELECT id FROM tracks LEFT JOIN ears ON track=id AND v=? WHERE gone=0 AND (track IS NULL OR (shape IS NULL AND energy>0)) ORDER BY added DESC,album,disc,no").map_err(say)?; q.query_map([ears::VERSION], |r| r.get(0)).map_err(say)?.collect::<Result<_, _>>().map_err(say) }
+    /// Listens to one of those. A file that can't be played is written down as well, so it isn't tried forever.
+    pub fn study(&self, id: i64, hush: &mut dyn FnMut(&mut dyn FnMut())) -> Res<Learned> {
+        if self.attend(id, hush).is_err() { self.db().execute("INSERT OR REPLACE INTO ears VALUES(?1,?2,0,0,-1,0,0,0,0)", params![id, ears::VERSION]).map_err(say)?; }
+        self.db().query_row(&format!("SELECT id,{BPM},gain IS NOT NULL OR loud IS NOT NULL,{SOUND} FROM tracks LEFT JOIN ears ON ears.track=id WHERE id=?"), [id], |r| Ok(Learned { id: r.get(0)?, bpm: r.get(1)?, level: r.get(2)?, sound: sound(r, 3)? })).map_err(say)
+    }
+    /// How a song goes from moment to moment. That's too much to keep, so it's worked out again whenever it's wanted.
+    pub fn score(&self, id: i64) -> Res<Score> {
+        let kind = self.db().query_row("SELECT genre FROM tracks WHERE id=?", [id], |r| r.get::<_, String>(0)).map_err(say)?;
+        Ok(hear(&self.path(id)?, Some(&(kind, 0)))?.3.map(|r| r.score).unwrap_or_default())
+    }
+}
+/// The file's own tempo, or else the one that was worked out.
+const BPM: &str = "CASE WHEN COALESCE(bpm,0)>0 THEN bpm ELSE CAST(ROUND(COALESCE(tempo,0)) AS INT) END";
+const SOUND: &str = "COALESCE(key,-1),COALESCE(energy,0),COALESCE(range,0),COALESCE(flaw,0),COALESCE(edge,0)";
+fn sound(r: &rusqlite::Row, i: usize) -> rusqlite::Result<Sound> { Ok(Sound { key: r.get(i)?, energy: r.get(i + 1)?, range: r.get(i + 2)?, flaw: r.get(i + 3)?, edge: r.get(i + 4)? }) }
+/// Reads a whole file. What comes out is its shape in 400 steps, how loud it is, its peak, and for a song what else there is to tell:
+/// that takes its genre, and its bits if it's lossless.
+fn hear(path: &Path, about: Option<&(String, u32)>) -> Res<(Vec<u8>, f64, f32, Option<Report>)> {
+    let mut src = Source::open(path)?;
+    let (mut run, mut sum, mut n, mut m, mut e) = (vec![], 0f64, 0usize, Meter::new(src.rate, src.ch), about.map(|_| Ears::new(src.rate, src.ch)));
+    let step = src.ch * 1024;
+    while let Some(b) = src.next()? {
+        m.push(&b);
+        if let Some(e) = &mut e { e.push(&b) }
+        for s in b { sum += (s * s) as f64; n += 1; if n == step { run.push((sum / n as f64).sqrt()); (sum, n) = (0.0, 0) } }
+    }
+    if run.is_empty() { run.push(0.0) }
+    let part: Vec<f64> = (0..400).map(|i| { let a = i * run.len() / 400; let b = ((i + 1) * run.len() / 400).max(a + 1); run[a..b.min(run.len())].iter().sum::<f64>() / (b - a) as f64 }).collect();
+    let top = part.iter().copied().fold(1e-6, f64::max);
+    let shape: Vec<u8> = part.iter().map(|v| ((v / top).powf(0.8) * 255.0) as u8).collect();
+    // DSD says it has one bit. It's lossless, but there's nothing here to hold it to.
+    let report = e.zip(about).map(|(e, (kind, bits))| e.finish(m.loudness(), *bits > 8, src.bits, kind));
+    Ok((shape, m.loudness().unwrap_or(SILENT), m.peak, report))
 }
 
 /// What's written down for a song that's silent all the way through.
@@ -467,9 +533,12 @@ pub(crate) fn timed(t: &str) -> Vec<Line> {
 }
 
 /// Covers found during one scan, so an album's picture is only shrunk once however many songs carry it.
-struct Art<'a> { lib: &'a Library, done: Mutex<HashMap<String, bool>>, dirs: Mutex<HashMap<PathBuf, Option<String>>> }
+pub(crate) struct Art<'a> { lib: &'a Library, done: Mutex<HashMap<String, bool>>, dirs: Mutex<HashMap<PathBuf, Option<String>>> }
 impl Art<'_> {
-    fn keep(&self, data: &[u8]) -> Option<String> {
+    pub fn new(lib: &Library) -> Art<'_> { Art { lib, done: Mutex::default(), dirs: Mutex::default() } }
+    /// Leaves the pictures in a folder alone.
+    pub fn skip(&self, dir: &Path) { self.dirs.lock().unwrap_or_else(|e| e.into_inner()).insert(dir.into(), None); }
+    pub fn keep(&self, data: &[u8]) -> Option<String> {
         let n = covers::name(data);
         // Held while it's shrunk, so two songs with the same cover don't both do it.
         let mut done = self.done.lock().unwrap_or_else(|e| e.into_inner());
@@ -535,7 +604,10 @@ fn ape_extras(p: &Path) -> Option<(Option<f32>, Option<Vec<u8>>)> {
     }).ok().flatten()
 }
 
-fn read(path: &str, mtime: i64, size: i64, art: &Art) -> Found {
+/// "CD1", "Disc 2": a folder for one part of an album.
+pub(crate) fn disc_folder(n: &str) -> bool { let n = n.to_lowercase(); ["cd", "disc", "disk"].iter().any(|w| n.strip_prefix(w).is_some_and(|r| r.trim_matches([' ', '-', '_', '.']).chars().all(|c| c.is_ascii_digit()))) }
+
+pub(crate) fn read(path: &str, mtime: i64, size: i64, art: &Art) -> Found {
     let p = Path::new(path);
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
     let mut f = Found { path: path.into(), mtime, size, title: stem, artist: String::new(), album: String::new(), album_artist: String::new(), no: 0, disc: 1, duration: 0.0, genre: String::new(), year: 0, bpm: 0, format: p.extension().and_then(|x| x.to_str()).unwrap_or("").to_uppercase(), rate: 0, bits: 0, kbps: 0, gain: [None; 4], cover: None, key: String::new(), rating: 0 };
@@ -576,8 +648,7 @@ fn read(path: &str, mtime: i64, size: i64, art: &Art) -> Found {
         f.key = format!("l|{}", f.artist.to_lowercase());
     } else if f.album_artist.is_empty() {
         let mut d = p.parent().unwrap_or(p);
-        let n = d.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-        if ["cd", "disc", "disk"].iter().any(|w| n.strip_prefix(w).is_some_and(|r| r.trim_matches([' ', '-', '_', '.']).chars().all(|c| c.is_ascii_digit()))) { d = d.parent().unwrap_or(d) }
+        if disc_folder(d.file_name().and_then(|n| n.to_str()).unwrap_or("")) { d = d.parent().unwrap_or(d) }
         f.key = format!("f|{}|{}", d.display(), f.album.to_lowercase());
     } else {
         f.key = format!("a|{}|{}", f.album_artist.to_lowercase(), f.album.to_lowercase());
@@ -601,7 +672,7 @@ mod tests {
     #[test]
     fn ratings_from_other_players() {
         use lofty::{config::WriteOptions, tag::{Tag, TagExt, TagType, items::popularimeter::{Popularimeter, StarRating}}, id3::v2::{Id3v2Tag, PopularimeterFrame}};
-        let dir = std::env::temp_dir().join(format!("nocturne-rate-{}", std::process::id()));
+        let dir = crate::tests_dir().join(format!("nocturne-rate-{}", std::process::id()));
         put(&dir, "tagged.mp3", "a.mp3");
         put(&dir, "tagged.mp3", "b.mp3");
         put(&dir, "tagged.mp3", "c.mp3");
@@ -620,7 +691,7 @@ mod tests {
     fn put(dir: &Path, from: &str, to: &str) { let p = dir.join(to); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests-data").join(from), p).unwrap(); }
     #[test]
     fn a_scan_from_start_to_finish() {
-        let dir = std::env::temp_dir().join(format!("nocturne-scan-{}", std::process::id()));
+        let dir = crate::tests_dir().join(format!("nocturne-scan-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (music, data) = (dir.join("music"), dir.join("data"));
         put(&music, "tagged.flac", "A/1.flac");
@@ -659,6 +730,19 @@ mod tests {
         lib.listen(plain).unwrap();
         let g = lib.items(&[plain]).unwrap()[0].gain.unwrap();
         assert!(g.abs() < 30.0 && g != 0.0, "{g}");
+        // Everything else there is to hear, once each. A file that can't be played is only tried once, and one that changes is heard again.
+        put(&music, "one.flac", "broken.flac");
+        std::fs::write(music.join("broken.flac"), [&std::fs::read(music.join("broken.flac")).unwrap()[..3000], &[0; 3000]].concat()).unwrap();
+        lib.scan(|_, _| {}).unwrap();
+        let left = lib.unheard().unwrap();
+        assert!(left.len() >= 3 && !left.contains(&plain));
+        for id in left { println!("{:?}", lib.study(id, &mut |f| f()).unwrap()) }
+        assert!(lib.unheard().unwrap().is_empty() && lib.study(t.id, &mut |f| f()).unwrap().bpm == 104);
+        put(&music, "two.flac", "broken.flac");
+        lib.scan(|_, _| {}).unwrap();
+        assert_eq!(lib.unheard().unwrap().len(), 1);
+        std::fs::remove_file(music.join("broken.flac")).unwrap();
+        lib.scan(|_, _| {}).unwrap();
         // Ratings, and reading every file again, which mustn't cost what was worked out or chosen.
         lib.rate(&[t.id, plain], 4).unwrap();
         lib.love(&[t.id], true).unwrap();
@@ -711,7 +795,7 @@ mod tests {
     }
     #[test]
     fn tags_in_every_format() {
-        let dir = std::env::temp_dir().join(format!("nocturne-tags-{}", std::process::id()));
+        let dir = crate::tests_dir().join(format!("nocturne-tags-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let names = ["whole.opus", "whole.wv", "whole.ape", "std.wma", "dsd64.dsf", "dst.dff"];
         for n in names { put(&dir, n, &format!("m/{n}")) }

@@ -1,0 +1,167 @@
+// The Theater: one picture that moves with the music, over the whole screen, and karaoke on top of any of them if you like. What's behind it
+// rests meanwhile. It draws sixty times a second at most, only while there's something to see, and not at all once the music's stopped.
+import './theater.css'
+import { nextRepeat } from '../mix'
+import { backend } from '../backend'
+import { $, clamp, el, icon, tell, time } from '../dom'
+import { onMenu, openMenu, type Item } from '../menu'
+import { hops, player } from '../player'
+import { signal } from '../panes/radio'
+import { store, setPrefs } from '../store'
+import { onColors } from '../theme'
+import { karaoke } from './karaoke'
+import { moods, type Mood } from './mood'
+
+/** What a scene can ask of the Theater: to go on drawing, and to be made again because the graphics card lost it. */
+export interface Stage { wake(): void; lost(): void }
+export interface Scene {
+  draw(m: Mood, dt: number): void
+  /** The song, the size of the window or the colors have changed. */
+  fresh(what: 'song' | 'size' | 'skin'): void
+  off(): void
+  /** What rolling the mouse wheel does, if it isn't the volume. */
+  wheel?(by: number): void
+  /** What it adds to the right-click menu. */
+  menu?(): Item[]
+  /** It says what's playing by itself. That can depend on the size of the window. */
+  titled?: boolean
+}
+export const SCENES = {
+  cover: { name: 'Cover', make: async (b: HTMLElement, _: Stage): Promise<Scene> => (await import('./cover')).cover(b) },
+  strip: { name: 'The Strip', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('./strip')).strip(b, s) },
+  voxel: { name: 'Voxel', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('./voxel')).voxel(b, s) },
+  holo: { name: 'Holograms', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('./holo')).holo(b, s) },
+}
+export type SceneId = keyof typeof SCENES
+const IDS = Object.keys(SCENES) as SceneId[]
+
+export function theater(root: HTMLElement, rest: (on: boolean) => void) {
+  const box = el`<section class="hall" aria-label="Theater" hidden><div class="view"></div><div class="cap"><h1></h1><p></p></div>
+    <footer><input class="pos" type="range" min="0" max="1000" aria-label="Position in song">
+      <div class="tri"><button aria-label="Previous">${icon.prev}</button><button class="pp"></button><button aria-label="Next">${icon.next}</button></div>
+      <div class="what"><b></b><span></span></div><time></time>
+      <label class="voc" hidden><span>Vocals</span><input type="range" min="0" max="100" aria-label="Vocals"><output></output></label>
+      <button class="mic" aria-pressed="false" title="Karaoke">${icon.pods}<span>Karaoke</span></button>
+      <button class="pick" aria-haspopup="menu">${icon.look}<span></span></button>
+      <button class="fs" aria-label="Full screen" title="Full screen">${icon.grow}</button><button class="shut" aria-label="Close" title="Close">${icon.close}</button></footer></section>`
+  root.append(box)
+  const view = $('.view', box), cap = $('.cap', box), pos = $<HTMLInputElement>('.pos', box), [prev, pp, next] = $('.tri', box).children as unknown as HTMLElement[], voc = $('.voc', box), slide = $<HTMLInputElement>('input', voc), mic = $('.mic', box), pick = $('.pick', box), foot = $('footer', box), what = $('.what', box)
+  const sing = karaoke(box)
+  let open = false, singing = false, scene: Scene | null = null, turn = 0, raf = 0, last = 0, still = 0, idle = 0, loud = 0, flat = false, awake = false, mood = moods()
+
+  // ---- drawing
+  const loop = (now: number) => {
+    raf = 0
+    if (!open || document.hidden) return
+    const dt = (now - last) / 1000
+    if (dt < 0.0125) return ask()
+    last = now
+    const s = Math.min(dt, 0.1), m = mood(s, singing)
+    scene?.draw(m, s)
+    if (singing) sing.draw()
+    // Once the music stops the picture settles, and then it's left as it is.
+    still = player.on ? 0 : still + dt
+    if (still < 3) ask()
+  }
+  const ask = () => { raf ||= requestAnimationFrame(loop) }
+  const wake = () => { if (!open) return; still = 0; if (!raf) { last = performance.now() - 17; ask() } }
+  document.addEventListener('visibilitychange', wake)
+
+  const tools: Stage = { wake, lost: () => setTimeout(() => open && void put(IDS.includes(store.prefs.hall) ? store.prefs.hall : 'cover'), 600) }
+  const fresh = (what: 'song' | 'size' | 'skin') => { if (!scene) return; scene.fresh(what); cap.classList.toggle('off', !!scene.titled) }
+  const put = async (id: SceneId) => {
+    const me = ++turn
+    scene?.off(); scene = null; view.replaceChildren()
+    $('span', pick).textContent = SCENES[id].name; box.dataset.scene = id
+    try { const s = await SCENES[id].make(view, tools); if (me !== turn || !open) return s.off(); scene = s; fresh('size'); fresh('song'); wake() }
+    catch (e) { if (me === turn) { console.error(e); tell(`${SCENES[id].name} won’t run here: ${e instanceof Error ? e.message : e}.`); if (id !== 'cover') choose('cover') } }
+  }
+  const choose = (id: SceneId) => { setPrefs({ hall: id }); void put(id) }
+
+  // ---- karaoke
+  /** Other programs' sound never comes through here, and an episode is all voice. */
+  const able = () => !player.guest && !player.pod
+  const send = (keep = true) => { const v = store.prefs.vocals; slide.value = String(v); slide.style.setProperty('--at-vol', `${v}%`); $('output', voc).textContent = flat ? 'Mono' : `${v}%`; player.voice = open && singing ? v / 100 : 1; backend.sing(open && singing, v / 100); if (keep) setPrefs({ vocals: v }) }
+  const mike = (on: boolean) => { singing = on; mic.ariaPressed = String(on); voc.hidden = !on; box.classList.toggle('singing', on); sing.show(on); send(false); wake() }
+  slide.oninput = () => { store.prefs.vocals = Number(slide.value); send(false) }
+  slide.onchange = () => send()
+  backend.on('flat', (on) => { flat = on; voc.title = on ? 'This song is mono, so its vocals can’t be told apart' : ''; if (open) send(false) })
+
+  // ---- the bar, which leaves when the mouse does
+  const stir = () => { clearTimeout(idle); box.classList.remove('idle'); idle = window.setTimeout(() => { if (open && !foot.matches(':hover, :focus-within')) box.classList.add('idle') }, 2600) }
+  box.addEventListener('pointermove', (e) => { if (e.movementX || e.movementY) stir() })
+  box.addEventListener('pointerdown', stir)
+  // Not a menu that's just opened over it, though.
+  foot.addEventListener('pointerleave', () => { const e = document.activeElement; if (e instanceof HTMLElement && foot.contains(e)) e.blur(); stir() })
+  const tick = () => {
+    if (!open) return
+    const t = player.track, say = player.on ? 'Pause' : 'Play', part = t?.duration ? player.t / t.duration : 0
+    pos.hidden = !!player.live || player.guest?.g.seek === false
+    if (!pos.matches(':active')) pos.value = String(part * 1000)
+    pos.style.setProperty('--at-vol', `${(Number(pos.value) / 10).toFixed(2)}%`)
+    pos.ariaValueText = `${time(player.t)} of ${time(t?.duration ?? 0)}`
+    $('time', box).textContent = player.live ? '' : `${time(player.t)} / ${time(t?.duration ?? 0)}`
+    const [before, after] = hops(); prev.ariaLabel = prev.title = before; next.ariaLabel = next.title = after
+    if (pp.ariaLabel !== say) { pp.ariaLabel = say; pp.innerHTML = (player.on ? icon.pause : icon.play).html }
+    const line = loud ? `Volume ${player.level}` : (player.live && signal()) || (t?.artist ?? '')
+    if ($('span', what).textContent !== line) $('span', what).textContent = line
+    if (player.on !== awake) backend.awake((awake = player.on))
+    if (player.on || still < 3) wake()
+    voc.classList.toggle('dead', flat || !able())
+  }
+  const track = () => {
+    if (!open) return
+    const t = player.track
+    $('b', what).textContent = $('h1', cap).textContent = t?.title ?? 'Nothing playing'
+    $('p', cap).textContent = t ? [t.artist, player.live || player.pod ? '' : t.album.title].filter(Boolean).join(' – ') : ''
+    if (!player.pod && !player.live) flat = false
+    fresh('song'); sing.track(); tick(); wake(); send(false)
+  }
+  player.subs.add((song) => (song ? track() : tick()))
+  onColors(() => { fresh('skin'); wake() })
+  new ResizeObserver(() => { if (open) { fresh('size'); sing.size(); wake() } }).observe(box)
+
+  prev.onclick = () => player.go(-1); pp.onclick = () => player.toggle(); next.onclick = () => player.go(1)
+  pos.oninput = () => { player.seek((Number(pos.value) / 1000) * (player.track?.duration ?? 0)); tick() }
+  mic.onclick = () => mike(!singing)
+  const scenes = (): Item[] => IDS.map((id) => ({ say: SCENES[id].name, on: id === store.prefs.hall, run: () => choose(id) }))
+  pick.onclick = () => openMenu({ items: scenes() }, pick)
+  const full = (on: boolean) => { setPrefs({ hallFull: on }); backend.full(on) }
+  $('.fs', box).onclick = () => full(!store.prefs.hallFull)
+  view.ondblclick = () => full(!store.prefs.hallFull)
+  $('.shut', box).onclick = () => close()
+  box.addEventListener('wheel', (e) => {
+    if ((e.target as Element).closest('.sheet')) return
+    if (scene?.wheel && !singing) { scene.wheel(Math.sign(e.deltaY)); return wake() }
+    player.volume(clamp(player.level - Math.sign(e.deltaY) * store.prefs.step, 0, 100)); stir()
+    clearTimeout(loud); loud = window.setTimeout(() => { loud = 0; tick() }, 1200); tick()
+  }, { passive: true })
+  onMenu(box, () => ({ items: [
+    ...scenes(), '-', ...(scene?.menu?.() ?? []), { say: 'Karaoke', note: 'K', on: singing, run: () => mike(!singing) }, { say: 'Full screen', on: store.prefs.hallFull, run: () => full(!store.prefs.hallFull) }, '-',
+    { say: player.on ? 'Pause' : 'Play', note: 'Space', run: () => player.toggle() }, { say: hops()[1], note: 'Ctrl →', run: () => player.go(1) }, { say: hops()[0], note: 'Ctrl ←', run: () => player.go(-1) },
+    { say: `Repeat: ${{ off: 'off', all: 'the list', one: 'this song' }[player.repeat]}`, run: nextRepeat }, '-', { say: 'Close', note: 'Esc', run: () => close() },
+  ] }))
+  addEventListener('keydown', (e) => { if (open && e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open], .menu, .veil:not([hidden])')) { e.preventDefault(); close() } })
+
+  function show(mic = false) {
+    if (!open) {
+      open = true; box.hidden = false; document.body.classList.add('inhall'); rest(true)
+      mood = moods(); flat = false; awake = false
+      if (store.prefs.hallFull) backend.full(true)
+      void put(IDS.includes(store.prefs.hall) ? store.prefs.hall : 'cover')
+      stir(); track()
+    }
+    if (mic !== singing) mike(mic)
+  }
+  function close() {
+    if (!open) return
+    if (singing) mike(false)
+    open = false; turn++; cancelAnimationFrame(raf); raf = 0; clearTimeout(idle)
+    scene?.off(); scene = null; view.replaceChildren()
+    box.hidden = true; document.body.classList.remove('inhall'); rest(false)
+    if (store.prefs.hallFull) backend.full(false)
+    backend.awake(false)
+  }
+  return { show, close, get open() { return open }, get singing() { return singing }, /** What its two keys do. */ toggle: () => (open ? close() : show()), karaoke: () => (open ? mike(!singing) : show(true)) }
+}
+export type Theater = ReturnType<typeof theater>
