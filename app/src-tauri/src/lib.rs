@@ -12,6 +12,7 @@ mod history;
 mod library;
 mod mixer;
 mod parcels;
+mod peek;
 mod podcasts;
 mod stations;
 mod tags;
@@ -76,7 +77,7 @@ impl Veil {
             let (glass, pass) = (WS_EX_LAYERED.0 as isize, WS_EX_TRANSPARENT.0 as isize);
             let want = (was & !(glass | pass)) | if on { glass } else { 0 } | if through { pass } else { 0 };
             if want != was { SetWindowLongPtrW(h, GWL_EXSTYLE, want); }
-            if on { let _ = SetLayeredWindowAttributes(h, COLORREF(0), self.now.load(Relaxed), LWA_ALPHA); }
+            if on { let _ = SetLayeredWindowAttributes(h, COLORREF(0), self.now.load(Relaxed), LWA_ALPHA); peek::fade(h, self.now.load(Relaxed)); }
             front
         }
     }
@@ -598,6 +599,12 @@ fn veil(app: State<App>, w: WebviewWindow, solid: f64, through: bool, glide: boo
     front
 }
 
+/// Lunaris on top of the slim window.
+#[tauri::command]
+fn peek(app: State<App>, w: WebviewWindow, on: bool, glide: bool) {
+    if let Ok(h) = w.hwnd() { peek::set(HWND(h.0 as _), on, glide, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }) }
+}
+
 /// Over the whole screen, taskbar and all, for the Theater. While the window's hidden that has to wait: going back would bring it up.
 #[tauri::command]
 fn full(app: State<App>, w: WebviewWindow, on: bool) -> Res<()> {
@@ -833,7 +840,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![listen, away::leave, away::here, sing, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .invoke_handler(tauri::generate_handler![listen, away::leave, away::here, sing, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
         .build(tauri::generate_context!())
         .expect("Nocturne couldn't start")
         .run(|h, e| match e {

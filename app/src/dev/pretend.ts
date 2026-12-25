@@ -210,6 +210,6 @@ export function pretend(): Backend {
     queue(ids, at, from, play) { if ((air || pod) && from === null) return; pod = null; if (air) { quit(); air = null; on = false } q = ids; i = at; if (from !== null) { t = from; if (play) on = true; song() } },
     jump(k) { i = k; t = 0; on = true; song() }, seek(at) { if (!air) t = at }, play(v) { on = v; if (pod) return; if (air) { if (v) calling(); else quit() } else if (v) song() }, repeat(v) { repeat = v }, last(v) { last = v }, volume() {},
     devices: async () => [{ id: 'a', name: 'Speakers (Pretend)', default: true }, { id: 'b', name: 'Headphones (Pretend)', default: false }],
-    audio(v, keep) { audio = v; if (keep) localStorage.setItem('nocturne.audio', JSON.stringify(v)); song() }, small: async () => {}, clipboard: async () => 'pasted words', veil: async (solid, through, glide) => { Object.assign(document.documentElement.style, { opacity: solid === 1 ? '' : String(solid), transition: glide ? 'opacity .5s' : '' }); document.documentElement.dataset.through = String(through); return document.hasFocus() }, window() {},
+    audio(v, keep) { audio = v; if (keep) localStorage.setItem('nocturne.audio', JSON.stringify(v)); song() }, small: async () => {}, clipboard: async () => 'pasted words', peek() {}, veil: async (solid, through, glide) => { Object.assign(document.documentElement.style, { opacity: solid === 1 ? '' : String(solid), transition: glide ? 'opacity .5s' : '' }); document.documentElement.dataset.through = String(through); return document.hasFocus() }, window() {},
   }
 }

@@ -51,6 +51,8 @@ export interface Prefs {
   tiny: 'slim' | 'mini'; fade: boolean; fadeAfter: number; fadeTo: number; through: boolean
   /** The line being sung in the slim one, and moving about by a pixel for OLED screens. */
   slimWords: boolean; creep: boolean
+  /** Lunaris, peeking over the top of the slim one. */
+  peek: boolean
   /** The Theater: what it shows, whether over the whole screen, and how much of the singing karaoke leaves in, out of a hundred. */
   hall: SceneId; hallFull: boolean; /** Holograms shows covers as they are, and not as solids. */ hallFlat: boolean; vocals: number
   /** How far along the song is, on the taskbar button. */
@@ -68,7 +70,7 @@ export const PREFS: Prefs = {
   click: 'play', taps: 1, start: 'pause', shuffle: 'songs', favor: 'none', spread: true, dj: 'off', curve: 'ear', step: 5, skip: 10, ignore: 'the, a, an', presets: [],
   eqSpan: 12, eqLock: false, eqLive: true, eqOther: null, eqSlot: 'A', eqEach: false, eqBy: {}, scene: 'look', walls: [], wall: '', wallBlur: 0, wallDim: 30, wallFit: 'fill', wallAt: 'center', wallCrops: {}, inks: [],
   podSpeed: 1, podBack: 15, podAhead: 30, podAfter: 'stop', podTidy: false, podLook: false,
-  late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], zoom: 1, rays: true, glide: 'on', corners: 'look', frame: 'off', apart: false, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, hall: 'cover', hallFull: true, hallFlat: false, vocals: 0, taskbar: true, keys: {},
+  late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], zoom: 1, rays: true, glide: 'on', corners: 'look', frame: 'off', apart: false, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, peek: false, hall: 'cover', hallFull: true, hallFlat: false, vocals: 0, taskbar: true, keys: {},
   luna: { from: 'here', here: '', other: '', way: 'openai', models: {}, can: { search: 'on', lists: 'ask', queue: 'ask', play: 'ask' }, review: true, remember: false },
   arts: [], art: '', artCrops: {}, artMoves: 'talk',
 }

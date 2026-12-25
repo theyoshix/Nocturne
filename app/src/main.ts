@@ -26,7 +26,7 @@ import { hops, player } from './player'
 import { pods } from './podcasts'
 import { radio } from './radio'
 import { settings } from './settings'
-import { changed, load, setPrefs, store, type Prefs } from './store'
+import { changed, load, moves, setPrefs, store, type Prefs } from './store'
 import { current, LOOKS, onColors, shape, strip as bare, wear, type Changes, type LookId } from './theme'
 import { slim, type Act } from './slim'
 import { wheel } from './wheel'
@@ -88,13 +88,15 @@ const resize = async (to: Shape) => {
   drift()
   // Solid again before it grows, and only see-through once it's small.
   if (to === 'full') float(false)
-  await backend.small(to).then(() => { if (size === to && to !== 'full') float(true) }, (e) => tell(String(e)))
+  if (before === 'slim') backend.peek(false, false)
+  await backend.small(to).then(() => { if (size === to && to !== 'full') float(true); if (size === 'slim' && store.prefs.peek) backend.peek(true, moves()) }, (e) => tell(String(e)))
 }
 /** For things that are on a pane: they can't be seen in a small window, nor behind the Theater. */
 const front = () => { hall.close(); void resize('full') }
 /** The Theater's in the full window too. */
 const watch = async (f: () => void) => { if (size !== 'full') await resize('full'); f() }
 const other = () => resize(size === 'slim' ? 'mini' : 'slim'), small = () => resize(size === 'full' ? store.prefs.tiny : 'full')
+changed.add((kind, k) => { if (kind === 'prefs' && k === 'peek' && size === 'slim') backend.peek(store.prefs.peek, moves()) })
 const lets = () => setPrefs({ through: !store.prefs.through })
 const outside = (): (Do | '-')[] => [
   { say: player.on ? 'Pause' : 'Play', run: () => player.toggle() }, { say: hops()[1], run: () => player.go(1) }, { say: hops()[0], run: () => player.go(-1) }, '-',
@@ -106,6 +108,7 @@ const acts = (): Act[] => [
   { say: `Shuffle: ${player.shuffle ? 'on' : 'off'}`, icon: 'shuffle', on: player.shuffle, stay: true, run: () => player.setShuffle(!player.shuffle) },
   { say: `Repeat: ${{ off: 'off', all: 'the list', one: 'this song' }[player.repeat]}`, icon: 'repeat', on: player.repeat !== 'off', stay: true, run: nextRepeat },
   { say: `Lyrics: ${store.prefs.slimWords ? 'on' : 'off'}`, icon: 'words', on: store.prefs.slimWords, stay: true, run: () => setPrefs({ slimWords: !store.prefs.slimWords }) },
+  { say: `Lunaris: ${store.prefs.peek ? 'on' : 'off'}`, icon: 'lunaris', on: store.prefs.peek, stay: true, run: () => setPrefs({ peek: !store.prefs.peek }) },
   { say: `Fade when idle: ${store.prefs.fade ? 'on' : 'off'}`, icon: 'fade', on: store.prefs.fade, stay: true, run: () => setPrefs({ fade: !store.prefs.fade }) },
   { say: `Clickthrough: ${store.prefs.through ? 'on' : 'off'}`, icon: 'through', on: store.prefs.through, run: lets },
   { say: 'Mini', icon: 'mini', run: other }, { say: 'Full window', icon: 'grow', run: () => resize('full') }, { say: 'Close Nocturne', icon: 'close', run: () => backend.window('close') },

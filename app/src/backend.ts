@@ -235,6 +235,8 @@ export interface Backend {
   small(to: Shape): Promise<void>
   /** How solid the small window is, from nought to one, and whether the mouse goes through it while something else is in front. Says whether it's in front itself, which a page can get wrong. */
   veil(solid: number, through: boolean, glide: boolean): Promise<boolean>
+  /** Lunaris, holding on to the top of the slim window. */
+  peek(on: boolean, glide: boolean): void
   /** Opens a folder of ours: the one the library is kept in. */
   showData(): void
   window(what: 'min' | 'max' | 'close' | 'drag'): void
@@ -342,7 +344,7 @@ async function tauri(): Promise<Backend> {
     jump: (i) => send('jump', { i }), last: (on) => send('last', { on }), seek: (at) => send('seek', { at }), play: (on) => send('play', { on }), repeat: (how) => send('repeat', { how }), volume: (v) => send('volume', { v }),
     devices: () => invoke('devices'),
     audio: (set, keep) => send('audio', { set, keep }), showData: () => send('show_data'),
-    small: (to) => invoke('small', { to }), clipboard: () => invoke('clipboard'), veil: (solid, through, glide) => invoke('veil', { solid, through, glide }),
+    small: (to) => invoke('small', { to }), clipboard: () => invoke('clipboard'), veil: (solid, through, glide) => invoke('veil', { solid, through, glide }), peek: (on, glide) => void invoke('peek', { on, glide }),
     window(what) { const w = getCurrentWindow(); void (what === 'min' ? w.minimize() : what === 'max' ? w.toggleMaximize() : what === 'drag' ? w.startDragging() : w.close()) },
   }
 }
