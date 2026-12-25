@@ -74,6 +74,7 @@ fn prepare(db: &Connection) -> Res<()> {
     history::prepare(db)?;
     words::prepare(db)?;
     wants::prepare(db)?;
+    crate::bee::prepare(db)?;
     // Added since the first version.
     // `rated` means you did it here, so the file's own rating is no longer looked at. `loud` and `top` are what was measured: LUFS and peak.
     for (t, c) in [("words", "shift REAL NOT NULL DEFAULT 0"), ("words", "rev INT NOT NULL DEFAULT 0"), ("tracks", "rating INT NOT NULL DEFAULT 0"), ("tracks", "rated INT NOT NULL DEFAULT 0"), ("tracks", "love INT NOT NULL DEFAULT 0"), ("tracks", "skips INT NOT NULL DEFAULT 0"), ("tracks", "loud REAL"), ("tracks", "top REAL")] {
@@ -219,16 +220,9 @@ impl Library {
         let dir = path.parent().unwrap_or(path);
         let (mut ids, mut lost) = (vec![], 0);
         {
-            let db = self.db();
-            let all: Vec<(i64, String)> = { let mut q = db.prepare("SELECT id,path FROM tracks ORDER BY gone DESC").map_err(say)?; q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
-            let by: HashMap<String, i64> = all.iter().map(|(id, p)| (plain(Path::new(p)), *id)).collect();
-            // A list from another computer has other folders in it. The folder and file name together are nearly always enough.
-            let end = |p: &str| p.rsplit('\\').take(2).collect::<Vec<_>>().join("|");
-            let mut ends: HashMap<String, Option<i64>> = HashMap::new();
-            for (p, id) in &by { ends.entry(end(p)).and_modify(|e| *e = None).or_insert(Some(*id)); }
+            let find = self.finder()?;
             for l in text.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-                let p = plain(&dir.join(l.replace('/', "\\")));
-                match by.get(&p).copied().or_else(|| ends.get(&end(&p)).copied().flatten()) { Some(id) => ids.push(id), None => lost += 1 }
+                match find.at(&dir.join(l.replace('/', "\\"))) { Some(id) => ids.push(id), None => lost += 1 }
             }
         }
         if ids.is_empty() { return Err("none of its songs are in your library".into()) }
@@ -491,6 +485,23 @@ const SILENT: f64 = -70.0;
 pub(crate) fn level(loud: Option<f64>) -> Option<f32> { loud.filter(|l| *l > SILENT).map(|l| (TARGET - l) as f32) }
 
 /// A path as Windows would compare it: no `..`, one kind of slash, small letters.
+/// Finds songs by where another program, or another computer, says they are.
+pub struct Finder { by: HashMap<String, i64>, ends: HashMap<String, Option<i64>> }
+/// The folder and file name together are nearly always enough when the rest is different.
+fn end(p: &str) -> String { p.rsplit('\\').take(2).collect::<Vec<_>>().join("|") }
+impl Finder {
+    pub fn at(&self, p: &Path) -> Option<i64> { let p = plain(p); self.by.get(&p).copied().or_else(|| self.ends.get(&end(&p)).copied().flatten()) }
+}
+impl Library {
+    pub fn finder(&self) -> Res<Finder> {
+        let db = self.db();
+        let all: Vec<(i64, String)> = { let mut q = db.prepare("SELECT id,path FROM tracks ORDER BY gone DESC").map_err(say)?; q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
+        let by: HashMap<String, i64> = all.iter().map(|(id, p)| (plain(Path::new(p)), *id)).collect();
+        let mut ends: HashMap<String, Option<i64>> = HashMap::new();
+        for (p, id) in &by { ends.entry(end(p)).and_modify(|e| *e = None).or_insert(Some(*id)); }
+        Ok(Finder { by, ends })
+    }
+}
 fn plain(p: &Path) -> String {
     let mut out: Vec<String> = vec![];
     for c in p.components() { match c { std::path::Component::ParentDir => { out.pop(); } std::path::Component::CurDir | std::path::Component::RootDir => {} c => out.push(c.as_os_str().to_string_lossy().to_lowercase()) } }

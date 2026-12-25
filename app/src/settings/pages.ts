@@ -1,6 +1,6 @@
 // Every setting: what it's called, what it does, and how you change it. The window puts these on its pages, and searches through them.
 import { drippy } from '../slime'
-import { listMenu, readList, sleeping } from '../actions'
+import { fromBee, listMenu, readList, sleeping } from '../actions'
 import { sure } from '../ask'
 import { backend, type Audio, type Device, type Options } from '../backend'
 import { cropWall, lay, wall as wallAt } from '../crop'
@@ -93,6 +93,7 @@ export function pages(win: Win): Page[] {
         row('Ignored words', '“The Quiet Arcade” sorts under Q.', pref('ignore'), (b) => text(b, 'None'), { under: true, also: 'ignore the a an articles prefix' }),
         row('Count as played at', '', opt('count_part'), (b) => slider(b, { min: 0.1, max: 1, step: 0.05, say: (v) => `${Math.round(v * 100)}%` }), { under: true, also: 'play count' }),
         row('Or after', 'Whichever comes first. Leaving within 20 s counts as a skip.', opt('count_secs'), (b) => slider(b, { min: 30, max: 900, step: 30, say: (v) => `${v / 60} min` }), { under: true, also: 'play count skip' }),
+        doing('MusicBee', 'Adds its play counts, skips, stars and hearts.', () => button('Import…', () => void fromBee()), { also: 'import musicbee ratings play count love switch mbl' }),
       ] },
       { title: 'History', rows: [
         row('Keep history', 'What you play and when. Stays on this PC.', opt('history'), toggle, { also: 'listening history log stats statistics scrobble last.fm' }),

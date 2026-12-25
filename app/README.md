@@ -140,6 +140,12 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
   longer days, and the pane says how long that is. It's drawn on a canvas, with one button that follows the mouse and the arrow keys over it
 - It feeds “On repeat” and “Forgotten” under the playlists, and Lunaris can look things up in it. Settings > Library turns it off or clears it
 
+## From MusicBee
+
+- `src-tauri/src/bee.rs` reads MusicBee's library file and adds its play counts, skips, stars and hearts (Settings > Library > MusicBee). The file is
+  only read. What was brought over is written down in the `bee` table, so doing it again adds only what's new, and stars given here win
+- Songs are matched by where they are, or by folder and file name if the rest has changed. Playlists come over as M3U
+
 ## Other programs
 
 - `src-tauri/src/guests.rs` listens to what Windows is told by Spotify, browsers and other players, the same news that's behind the volume

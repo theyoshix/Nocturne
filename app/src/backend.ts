@@ -139,6 +139,8 @@ export interface Backend {
   dropList(id: number): Promise<void>
   /** Asks which file. Null if you changed your mind. */
   readList(): Promise<[RawList, number] | null>
+  /** Play counts, skips, stars and hearts from MusicBee. `songs` is how many changed, `lost` how many aren't here. */
+  fromBee(): Promise<{ songs: number; plays: number; stars: number; hearts: number; lost: number } | null>
   writeList(name: string, ids: number[]): Promise<boolean>
   backUp(): Promise<boolean>
   restore(): Promise<boolean>
@@ -298,7 +300,7 @@ export interface Backend {
 }
 
 async function tauri(): Promise<Backend> {
-  const [{ invoke, convertFileSrc, Channel }, { listen }, { open, save }, { getCurrentWindow }] = await Promise.all([import('@tauri-apps/api/core'), import('@tauri-apps/api/event'), import('@tauri-apps/plugin-dialog'), import('@tauri-apps/api/window')])
+  const [{ invoke, convertFileSrc, Channel }, { listen }, { open, save }, { getCurrentWindow }, { audioDir }] = await Promise.all([import('@tauri-apps/api/core'), import('@tauri-apps/api/event'), import('@tauri-apps/plugin-dialog'), import('@tauri-apps/api/window'), import('@tauri-apps/api/path')])
   const { tell } = await import('./dom')
   const send = (cmd: string, args?: Record<string, unknown>) => void invoke(cmd, args).catch((e) => tell(String(e)))
   let covers = '', data = ''
@@ -316,6 +318,7 @@ async function tauri(): Promise<Backend> {
     rescan: (all = false) => send('rescan', { all }), measure: (on) => send('measure', { on }),
     rate: (ids, stars) => send('rate', { ids, stars }), love: (ids, on) => send('love', { ids, on }),
     lists: () => invoke('lists'), keepList: (l) => invoke('keep_list', { ...l }), dropList: (id) => invoke('drop_list', { id }),
+    async fromBee() { const path = await open({ title: 'Choose MusicBee’s library', defaultPath: await audioDir().then((d) => `${d}\\MusicBee`, () => undefined), filters: [{ name: 'MusicBee libraries', extensions: ['mbl'] }] }); return path ? invoke('from_bee', { path }) : null },
     async readList() { const path = await open({ title: 'Choose a playlist', filters: [{ name: 'Playlists', extensions: ['m3u8', 'm3u'] }] }); return path ? invoke('read_list', { path }) : null },
     async writeList(name, ids) { const path = await save({ title: 'Save this playlist as', defaultPath: `${name.replace(/[\\/:*?"<>|]/g, '-')}.m3u8`, filters: [{ name: 'Playlists', extensions: ['m3u8'] }] }); if (path) await invoke('write_list', { path, ids }); return !!path },
     async backUp() { const path = await save({ title: 'Save a copy of your library as', defaultPath: `Nocturne ${new Date().toLocaleDateString('en-CA')}.db`, filters: [{ name: 'Nocturne libraries', extensions: ['db'] }] }); if (path) await invoke('back_up', { path }); return !!path },

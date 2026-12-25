@@ -56,6 +56,15 @@ export async function newList(ids: Track[], name = '') { const n = await ask('Na
 const onto = async (l: List, songs: Track[]) => { if (await lib.keepList({ ...l, ids: [...l.ids, ...songs.map((t) => t.id)] })) tell(`Added ${songs.length === 1 ? `“${songs[0].title}”` : many(songs.length, 'song')} to “${l.name}”.`, false) }
 const lists = (songs: Track[], name = ''): Item => ({ say: 'Add to playlist', off: !songs.length, more: () => { const own = lib.lists.filter((l) => l.id > 0 && !l.smart); return [{ say: 'New playlist…', run: () => void newList(songs, name) }, ...(own.length ? ['-' as const] : []), ...own.map((l) => ({ say: l.name, note: String(l.ids.length), run: () => void onto(l, songs) }))] } })
 export async function readList() { try { const r = await backend.readList(); if (!r) return; lib.setLists(await backend.lists()); const [l, lost] = r; tell(`Added “${l.name}”, ${many(l.ids.length, 'song')}.${lost ? ` ${many(lost, 'song')} on it ${lost === 1 ? 'isn’t' : 'aren’t'} in your library.` : ''}`, false); const x = lib.lists.find((y) => y.id === l.id); if (x) lib.only('list', x) } catch (e) { oops(e) } }
+/** What MusicBee counted, added to what's been counted here. */
+export async function fromBee() {
+  try {
+    const r = await backend.fromBee(); if (!r) return
+    lib.fill(await backend.shelf()); player.refresh()
+    const got = [r.plays && many(r.plays, 'play'), r.stars && `stars for ${many(r.stars, 'song')}`, r.hearts && many(r.hearts, 'heart')].filter(Boolean).join(', ')
+    tell(`${got ? `Added ${got}.` : r.songs ? `Updated ${many(r.songs, 'song')}.` : 'Nothing new in MusicBee.'}${r.lost ? ` ${many(r.lost, 'song')} in it ${r.lost === 1 ? 'isn’t' : 'aren’t'} in your library.` : ''}`, false)
+  } catch (e) { oops(e) }
+}
 export const writeList = (name: string, l: Track[]) => void backend.writeList(name, l.map((t) => t.id)).then((ok) => { if (ok) tell(`Saved “${name}”.`, false) }, oops)
 export function listMenu(l: List): Menu {
   const songs = lib.songs(l), mine = l.id > 0
