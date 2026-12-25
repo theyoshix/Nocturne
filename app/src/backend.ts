@@ -26,7 +26,7 @@ export interface Audio {
 export interface Options { count_part: number; count_secs: number; look: boolean; watch: boolean; /** Work out tempo, key and energy from the sound. */ study: boolean; /** Turn the music down to this much while someone talks on Discord or the like, and the programs added or taken out. */ duck: boolean; duck_to: number; talk: Record<string, boolean>; short: number; copies: boolean; tray: boolean; /** Let go of the window after a while in the tray. */ rest: boolean; close: 'go' | 'hide'; min: 'go' | 'hide'; boot: boolean; quiet: boolean; media: boolean; /** Write down what's heard, and when. */ history: boolean; /** Show what other programs play, and videos in browsers too. `skip` are the ones to leave alone, with what they're called. */ follow: boolean; videos: boolean; skip: Record<string, string>; /** Lets the station directory count what's played. */ tell: boolean; keys: Record<string, string> }
 export interface RawList { id: number; name: string; rules: string | null; ids: number[] }
 /** What was dropped on the window. `lost` are files that aren't in the library. */
-export interface Given { folders: number; songs: number[]; lists: number; lost: number; /** Zips and songs that aren't in the library yet. */ parcel: string[] }
+export interface Given { /** One that was dropped on the window. */ mascot?: string | null; folders: number; songs: number[]; lists: number; lost: number; /** Zips and songs that aren't in the library yet. */ parcel: string[] }
 /** A song you don't have. `source` is where you heard it, and `got` the song in your library, once it's there. */
 export interface Want { id: number; title: string; artist: string; album: string; source: string; cover: string; palette: [string, string, string] | null; at: number; got: number | null }
 /** An album that could be added. `to` is where it'd go in your music folder, and `had` says what your own copy of a song is, if it's no worse. */
@@ -73,7 +73,15 @@ export const EPISODE = 2 ** 40
 export type Kind = 'openai' | 'claude'
 export interface Model { id: string; name: string }
 export interface Server { name: string; url: string; models: Model[] }
-export interface Start { shelf: Shelf; folders: string[]; saved: Record<string, string>; covers: string; audio: Audio; options: Options; lists: RawList[]; stations: Station[]; shows: Show[]; waiting: Episode[]; given: Given | null; version: string; data: string; /** Only when the window's been away. */ back: Back | null }
+/** What's in a mascot file, besides its pictures. It's somebody else's, so any of it can be missing or wrong: see luna/who.ts. */
+export interface Mascot {
+  id: string; name: string; /** What a model's told about them. */ about?: string; /** The path of a 24 by 24 drawing. */ icon?: string; /** The background that comes with their looks. */ room?: string
+  pictures: { file: string; name?: string; face?: { x: number; y: number; w: number; h: number }; least?: number; at?: number; solid?: boolean }[]
+  /** Ways to hold on to the slim window. */
+  poses?: { file: string; name?: string }[]
+  looks?: { name?: string; dark?: boolean; corners?: string; /** The mascot's background, or the name of another file. */ picture?: boolean | string; /** Moves a hair now and then, so nothing burns in. */ oled?: boolean; /** Slime runs down it, and there's a scene of it in the Theater. */ drip?: boolean; colors: Record<string, string> }[]
+}
+export interface Start { shelf: Shelf; folders: string[]; saved: Record<string, string>; covers: string; audio: Audio; options: Options; lists: RawList[]; stations: Station[]; shows: Show[]; waiting: Episode[]; given: Given | null; version: string; data: string; mascots: Mascot[]; /** Only when the window's been away. */ back: Back | null }
 /** What Nocturne looked after while it had no window. `bag` is what the window left for itself, and `id` below nought is a station. */
 export interface Back { bag: string; live: { on: boolean; id: number; i: number; at: number; name: string; signal: Signal | null; about: About | null; route: Route | null }; vol: number; hush: number }
 export interface Heard {
@@ -236,7 +244,10 @@ export interface Backend {
   /** How solid the small window is, from nought to one, and whether the mouse goes through it while something else is in front. Says whether it's in front itself, which a page can get wrong. */
   veil(solid: number, through: boolean, glide: boolean): Promise<boolean>
   /** Lunaris, holding on to the top of the slim window. */
-  peek(on: boolean, glide: boolean): void
+  peek(on: boolean, glide: boolean, id: string, file: string): void
+  mascots(): Promise<Mascot[]>; addMascot(): Promise<string | null>; dropMascot(id: string): Promise<void>; mascot(id: string, file: string): string
+  /** The page is about to start over. Until it's back, the music's looked after without it. */
+  swap(plan: Record<string, unknown>): Promise<void>
   /** Opens a folder of ours: the one the library is kept in. */
   showData(): void
   window(what: 'min' | 'max' | 'close' | 'drag'): void
@@ -344,7 +355,9 @@ async function tauri(): Promise<Backend> {
     jump: (i) => send('jump', { i }), last: (on) => send('last', { on }), seek: (at) => send('seek', { at }), play: (on) => send('play', { on }), repeat: (how) => send('repeat', { how }), volume: (v) => send('volume', { v }),
     devices: () => invoke('devices'),
     audio: (set, keep) => send('audio', { set, keep }), showData: () => send('show_data'),
-    small: (to) => invoke('small', { to }), clipboard: () => invoke('clipboard'), veil: (solid, through, glide) => invoke('veil', { solid, through, glide }), peek: (on, glide) => void invoke('peek', { on, glide }),
+    small: (to) => invoke('small', { to }), clipboard: () => invoke('clipboard'), veil: (solid, through, glide) => invoke('veil', { solid, through, glide }), peek: (on, glide, id, file) => send('peek', { on, glide, id, file }), swap: (plan) => invoke('swap', { plan }),
+    mascots: () => invoke('mascots'), dropMascot: (id) => invoke('drop_mascot', { id }), mascot: (id, file) => convertFileSrc(`${data}\\mascots\\${id}\\${file}.webp`),
+    async addMascot() { const path = await open({ title: 'Choose a mascot', filters: [{ name: 'Mascots', extensions: ['mascot'] }] }); return path ? invoke('add_mascot', { path }) : null },
     window(what) { const w = getCurrentWindow(); void (what === 'min' ? w.minimize() : what === 'max' ? w.toggleMaximize() : what === 'drag' ? w.startDragging() : w.close()) },
   }
 }

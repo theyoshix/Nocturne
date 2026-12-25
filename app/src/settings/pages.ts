@@ -1,4 +1,5 @@
 // Every setting: what it's called, what it does, and how you change it. The window puts these on its pages, and searches through them.
+import { drippy } from '../slime'
 import { listMenu, readList, sleeping } from '../actions'
 import { sure } from '../ask'
 import { backend, type Audio, type Device, type Options } from '../backend'
@@ -10,6 +11,7 @@ import { framePictures, FRAMES } from '../experiments/frames'
 import { ACTS, alone, assign, combo, keyOf, sayKeys } from '../keys'
 import { lib } from '../library'
 import { lunarisPage } from '../luna/page'
+import { pose, who } from '../luna/who'
 import { luna } from '../lunaris'
 import { forgot } from '../panes/history'
 import { openMenu } from '../menu'
@@ -17,7 +19,7 @@ import { player } from '../player'
 import { pods, times } from '../podcasts'
 import { shaping, untouched } from '../route'
 import { AUDIO, OPTIONS, PREFS, setAudio, setOptions, setPrefs, store, type Prefs } from '../store'
-import { changes, current, ink, KEYS, LOOKS, PARTS, recolor, reset, toHex, wear, type LookId, type Token } from '../theme'
+import { changes, current, ink, KEYS, LOOKS, PARTS, recolor, reset, shape, toHex, wear, type LookId, type Token } from '../theme'
 import { undoTags } from '../tagedit'
 import { pickColor } from '../theme/picker'
 import { setLookup, words } from '../words'
@@ -258,7 +260,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         const more = el`<button>Add…</button>`
         more.onclick = () => void backend.addWall().then((n) => { if (n) { setPrefs({ walls: [...store.prefs.walls.filter((w) => w !== n), n], wall: n, scene: 'picture' }); cropWall(n) } }, oops)
         e.replaceChildren(...['', ...walls].map((n) => {
-          const w = el`<span><button aria-label="${n ? 'Background' : 'Lunaris’s room'}" data-w="${n}"><img alt="" src="${wallAt(n, true)}"></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop background">${icon.crop}</button>${n && html`<button class="rm" title="Remove" aria-label="Remove background">${icon.close}</button>`}</div></span>`
+          const w = el`<span><button aria-label="${n ? 'Background' : `${who.name}’s background`}" data-w="${n}"><img alt="" src="${wallAt(n, true)}"></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop background">${icon.crop}</button>${n && html`<button class="rm" title="Remove" aria-label="Remove background">${icon.close}</button>`}</div></span>`
           const i = $<HTMLImageElement>('img', w)
           i.onload = () => lay(i, store.prefs.wallCrops[n], 9 / 16)
           $('button', w).onclick = () => setPrefs({ wall: n, scene: 'picture' })
@@ -271,7 +273,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       for (const b of $$('[data-w]', e)) b.ariaPressed = String(b.dataset.w === wall)
     } }
   }
-  const pictured = () => store.prefs.scene === 'picture' || store.prefs.scene === 'cover'
+  const pictured = () => ['picture', 'cover'].includes(shape().backdrop)
 
   // ---- lyrics
   const online: Bind<boolean> = { get: () => words.lookup, set: (v) => void setLookup(v).then(win.refresh, oops), first: false }
@@ -310,7 +312,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
     })
     return { e, read() { for (const f of reads) f() } }
   }
-  const groups = [...new Set(Object.values(PARTS).map((p) => p[2]))]
+  const groups = [...new Set(Object.values(PARTS).map((p) => p[2]))].filter((g) => g !== 'Slime' || who.slime)
   const look: Page = {
     id: 'look', name: 'Look', icon: 'look', say: () => { const n = Object.keys(changes()[current()] ?? {}).length; return LOOKS[current()].name + (n ? `, ${many(n, 'color')} changed` : '') }, stage: () => stage.looks(put), cards: [
       { title: 'Interface', rows: [
@@ -325,6 +327,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('Size', '', pref('wallFit'), (b) => choice(b, [['fill', 'Fill'], ['fit', 'Fit']]), { when: pictured, also: 'background wallpaper stretch crop' }),
         row('Position', '', pref('wallAt'), (b) => choice(b, [['center', 'Center'], ['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']]), { when: pictured, also: 'background wallpaper crop align' }),
         row('Light beams', 'Hologram and Daylight only.', pref('rays'), toggle, { also: 'light beams rays' }),
+        ...(who.slime ? [row('Slime', '', pref('drip'), toggle, { when: drippy, also: 'slime drip' })] : []),
       ] },
       { title: 'Corners', wide: true, rows: [
         row('Shape', '', pref('corners'), (b) => choice(b, [['look', 'Default'], ['round', 'Round'], ['soft', 'Soft'], ['chamfer', 'Chamfer'], ['notch', 'Notch'], ['scoop', 'Scoop'], ['ticket', 'Ticket'], ['brackets', 'Brackets']]), { under: true, also: 'corner shape edge border radius rounded bevel' }),
@@ -353,7 +356,8 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       { title: 'Window', rows: [
         row('Style', () => (store.prefs.tiny === 'slim' ? 'Cover, song and progress.' : 'Full controls, with Up next or lyrics.'), pref('tiny'), (b) => choice(b, [['slim', 'Slim'], ['mini', 'Mini']]), { under: true, also: 'over a game compact overlay miniature' }),
         row('Lyrics', 'Slim shows the line being sung.', pref('slimWords'), toggle, { also: 'lyric words karaoke slim line' }),
-        row('Lunaris', 'Peeks over the top of Slim.', pref('peek'), toggle, { also: 'peek catgirl mascot character cat girl' }),
+        row(who.name, 'Peeks over the top of Slim.', pref('peek'), toggle, { also: 'peek catgirl mascot character cat girl lunaris' }),
+        row('Pose', '', pref('pose'), (b) => choice({ ...b, get: () => pose()?.file ?? '' }, who.poses.map((p) => [p.file, p.say])), { under: true, when: () => store.prefs.peek && who.poses.length > 1, also: 'peek mascot picture' }),
         row('Pixel shift', 'For OLED screens. Always on with Blackout.', pref('creep'), toggle, { also: 'oled burn-in burn in move pixel shift orbit' }),
         doing('Shortcut', () => (keyOf('slim') ? `${sayKeys(keyOf('slim')).join(' ')} opens and closes it.` : 'None set.'), () => button('Change…', () => win.go('keys', ACTS.slim.name)), { also: 'always on top game overlay' }),
       ] },
@@ -432,10 +436,10 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       ] },
       { title: 'Privacy', rows: [
         doing('Your files', 'Only change when you save in the tag editor. Ratings, play counts and lyrics are stored separately.', () => ({ e: el`<span></span>`, read() {} }), { also: 'privacy tags write' }),
-        doing('Online access', 'Only for radio, podcasts, lyrics and Lunaris’s cloud models, and only when you use them or turn them on.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
+        doing('Online access', 'Only for radio, podcasts, lyrics and cloud language models, and only when you use them or turn them on.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
       ] },
       { title: 'Formats', rows: [doing('Supported', 'FLAC, ALAC, WavPack, APE, WAV, AIFF, DSD, MP3, AAC, WMA, Opus and Ogg Vorbis. Radio in MP3, AAC, Opus, Vorbis and FLAC.', () => ({ e: el`<span></span>`, read() {} }), { also: 'format codec' })] },
-      { title: 'Reset', rows: [doing('Reset settings', 'Music, ratings, playlists, layouts and colors are kept.', () => button('Reset…', () => void sure('Reset all settings?', 'Music, ratings, playlists, layouts and colors are kept.', 'Reset').then((yes) => { if (yes) { setAudio(AUDIO); const { presets, walls, wallCrops, arts, artCrops } = store.prefs; setPrefs({ ...PREFS, presets, walls, wallCrops, arts, artCrops }); void luna.allow(false).catch(oops); void setOptions(OPTIONS) } })), { also: 'reset default' })] },
+      { title: 'Reset', rows: [doing('Reset settings', 'Music, ratings, playlists, layouts and colors are kept.', () => button('Reset…', () => void sure('Reset all settings?', 'Music, ratings, playlists, layouts and colors are kept.', 'Reset').then((yes) => { if (yes) { setAudio(AUDIO); const { presets, walls, wallCrops, arts, artCrops, mascot, before } = store.prefs; setPrefs({ ...PREFS, mascot, before, presets, walls, wallCrops, arts, artCrops }); void luna.allow(false).catch(oops); void setOptions(OPTIONS) } })), { also: 'reset default' })] },
     ],
   }
   return [library, playing, podcasts, sound, equal, lyrics, lunarisPage(win.refresh), look, trying, tiny, keys, windows, about]

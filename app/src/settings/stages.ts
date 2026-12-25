@@ -10,7 +10,7 @@ import { steps, untouched, type Step } from '../route'
 import { moves, store } from '../store'
 import { current, dress, ink, LOOKS, type LookId } from '../theme'
 import { lineNow, words } from '../words'
-import peeking from '../luna/lunaris-peek.webp'
+import { pose } from '../luna/who'
 import type { Control } from './controls'
 
 /** Covers, most played first, behind the numbers. */
@@ -126,13 +126,15 @@ export function keyboard(): Control {
 
 /** The small window over a game, as see-through as it's set to get. */
 export function floating(): Control {
-  const e = el`<div class="s-tiny" aria-hidden="true"><svg viewBox="0 0 800 160" preserveAspectRatio="none"><path d="M0 60L90 24 160 66 250 10 340 70 430 34 520 76 620 20 700 58 800 30V160H0z"/><path class="near" d="M0 120L120 84 210 118 330 90 450 128 560 96 690 124 800 100V160H0z"/></svg><div class="fl"><img alt=""><img class="pk" alt="" src="${peeking}"><span><b></b><small></small></span><i></i><ul></ul></div><p></p></div>`
+  const e = el`<div class="s-tiny" aria-hidden="true"><svg viewBox="0 0 800 160" preserveAspectRatio="none"><path d="M0 60L90 24 160 66 250 10 340 70 430 34 520 76 620 20 700 58 800 30V160H0z"/><path class="near" d="M0 120L120 84 210 118 330 90 450 128 560 96 690 124 800 100V160H0z"/></svg><div class="fl"><img alt=""><img class="pk" alt="" ><span><b></b><small></small></span><i></i><ul></ul></div><p></p></div>`
   return { e, read() {
     const p = store.prefs, t = player.track ?? lib.items[0], i = $<HTMLImageElement>('img', e), box = $('.fl', e)
     i.hidden = !t; if (t) i.src = cover(t.album)
     $('b', e).textContent = t?.title ?? 'Nothing playing'; $('small', e).textContent = t?.artist ?? ''
     box.classList.toggle('mini-one', p.tiny === 'mini'); box.style.opacity = String(p.fade ? p.fadeTo : 1)
-    $('.pk', e).hidden = !p.peek || p.tiny === 'mini'
+    const her = pose(), pk = $<HTMLImageElement>('.pk', e)
+    pk.hidden = !p.peek || p.tiny === 'mini' || !her
+    if (her && pk.getAttribute('src') !== her.src) { pk.src = her.src; pk.classList.toggle('up', !!her.file) }
     $('ul', e).replaceChildren(...(player.queue.length ? player.queue.slice(player.i + 1, player.i + 4) : lib.items.slice(1, 4)).map((x) => el`<li>${x.title}</li>`))
     $('p', e).textContent = `${p.fade ? `Fades after ${p.fadeAfter} s` : 'Always solid'}${p.through ? ', clickthrough' : ''}`
   } }

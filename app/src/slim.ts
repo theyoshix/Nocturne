@@ -1,5 +1,6 @@
 // The slim window: only what's playing, with no frame around it. Drag it anywhere, double-click it for the full window. The buttons
 // show when the mouse is over it. While there's singing, the line that's being sung takes the title's place.
+import { oozes } from './slime'
 import { backend } from './backend'
 import { $, $$, clamp, el, html, icon, time } from './dom'
 import { cover } from './library'
@@ -29,6 +30,7 @@ export function slim(root: HTMLElement, full: () => void, swap: () => void, acts
     <i></i><input type="range" min="0" max="1000" aria-label="Position in song"></section>`
   root.append(box)
   const img = $<HTMLImageElement>('img', box), title = $('b', box), by = $('span', box), ln = $('.vox', box), line = $('i', box), pos = $<HTMLInputElement>('input', box), [prev, pp, next, other, big] = $('.tri', box).children as unknown as HTMLElement[]
+  oozes(box, 'bar')
   let loud = 0
   prev.onclick = () => player.go(-1); pp.onclick = () => player.toggle(); next.onclick = () => player.go(1); other.onclick = swap; big.onclick = full
   pos.oninput = () => player.seek((Number(pos.value) / 1000) * (player.track?.duration ?? 0))

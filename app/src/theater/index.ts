@@ -9,6 +9,7 @@ import { hops, player } from '../player'
 import { signal } from '../panes/radio'
 import { store, setPrefs } from '../store'
 import { onColors } from '../theme'
+import { who } from '../luna/who'
 import { karaoke } from './karaoke'
 import { moods, type Mood } from './mood'
 
@@ -31,9 +32,10 @@ export const SCENES = {
   strip: { name: 'The Strip', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('./strip')).strip(b, s) },
   voxel: { name: 'Voxel', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('./voxel')).voxel(b, s) },
   holo: { name: 'Holograms', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('./holo')).holo(b, s) },
+  slime: { name: 'Slime', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('../slime/scene')).slime(b, s) },
 }
 export type SceneId = keyof typeof SCENES
-const IDS = Object.keys(SCENES) as SceneId[]
+let IDS = Object.keys(SCENES) as SceneId[]
 
 export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   const box = el`<section class="hall" aria-label="Theater" hidden><div class="view"></div><div class="cap"><h1></h1><p></p></div>
@@ -45,6 +47,8 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
       <button class="pick" aria-haspopup="menu">${icon.look}<span></span></button>
       <button class="fs" aria-label="Full screen" title="Full screen">${icon.grow}</button><button class="shut" aria-label="Close" title="Close">${icon.close}</button></footer></section>`
   root.append(box)
+  // Only for a mascot that's made of it.
+  if (!who.slime) IDS = IDS.filter((id) => id !== 'slime')
   const view = $('.view', box), cap = $('.cap', box), pos = $<HTMLInputElement>('.pos', box), [prev, pp, next] = $('.tri', box).children as unknown as HTMLElement[], voc = $('.voc', box), slide = $<HTMLInputElement>('input', voc), mic = $('.mic', box), pick = $('.pick', box), foot = $('footer', box), what = $('.what', box)
   const sing = karaoke(box)
   let open = false, singing = false, scene: Scene | null = null, turn = 0, raf = 0, last = 0, still = 0, idle = 0, loud = 0, flat = false, awake = false, mood = moods()

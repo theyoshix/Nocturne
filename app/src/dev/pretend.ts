@@ -1,7 +1,7 @@
 // A stand-in for the Rust side, so the window can be worked on in an ordinary browser: made-up albums, a clock instead of sound.
 // Add ?songs=20000 to the address for a big collection. The colors here are cover art.
 import { brain } from './brain'
-import type { Arrival, Audio, Backend, Episode, Found, Guest, Heard, Listen, Options, RawAlbum, RawList, RawTrack, Shelf, Show, Station, Words, Want } from '../backend'
+import type { Arrival, Audio, Backend, Episode, Found, Guest, Heard, Listen, Mascot, Options, RawAlbum, RawList, RawTrack, Shelf, Show, Station, Words, Want } from '../backend'
 
 const A = ['Glass', 'Chrome', 'Violet', 'Hollow', 'Static', 'Midnight', 'Copper', 'Phantom', 'Liquid', 'Satellite', 'Velvet', 'Carbon', 'Electric', 'Signal', 'Paper', 'Neon']
 const B = ['Districts', 'Bodies', 'Horizon', 'Tongues', 'Arcade', 'Weather', 'Engines', 'Mirage', 'Theatre', 'Runners', 'Lagoon', 'Empire', 'Frequencies', 'Transit', 'Garden', 'Stairs']
@@ -102,6 +102,8 @@ export function pretend(): Backend {
   const said = (id: number): import('../backend').Said => { const t = byId.get(id)!, a = albums.find((x) => x.id === t.album)!, w = { title: t.title, artist: t.artist, album: a.title, albumArtist: a.artist, genre: t.genre, year: t.year ? String(t.year) : '', no: String(t.no || ''), disc: '1', bpm: t.bpm ? String(t.bpm) : '', ...extra.get(id) }, pic = pics.get(id) ?? (t.album % 4 ? a.cover : ''); return { id, file: `${String(t.no).padStart(2, '0')} ${t.title}.flac`, words: Object.fromEntries(Object.entries(w).filter((x) => x[1])), pic: pic ? { name: pic, w: 1000, h: 1000, size: 184_320 } : null, stuck: id === 7 ? 'it’s marked read-only' : null } }
   const text = 'Preamp: -6.6 dB\nFilter 1: ON LSC Fc 105 Hz Gain 6.5 dB Q 0.70\nFilter 2: ON PK Fc 190 Hz Gain -3.2 dB Q 0.80\nFilter 3: OFF PK Fc 2,450 Hz Gain 4.1 dB Q 2.10\nFilter 4: ON AP Fc 900 Hz Q 1\nFilter 5: ON HSC Fc 10000 Hz Gain -2.0 dB Q 0.70'
   let walls = 0, arts = 0
+  // A mascot of your own can be tried out here: unpack it into app/pretend-mascots, which git and builds leave alone.
+  const cast = async (): Promise<Mascot[]> => (query.has('mascot') ? fetch(`/pretend-mascots/${query.get('mascot')}/mascot.json`).then((r) => r.json()).then((m) => [m as Mascot], () => []) : [])
   const stills = new Map<string, string>()
   // With `?tray` the window goes after a while. The page loads afresh, and what was playing is by then as much further along.
   type Gone = { plan: { ids: number[]; id: number; i: number; vol: number; hush: number; bag: string }; on: boolean; t: number; name: string; url: string; when: number }
@@ -148,7 +150,7 @@ export function pretend(): Backend {
       edited = was; tell('scanned', null); return { saved: was.n, lost }
     },
     async undoTags() { if (!edited) throw 'there’s nothing to undo'; const n = edited.n, s = JSON.parse(edited.shelf) as typeof shelf; for (const t of s.tracks) Object.assign(byId.get(t.id)!, t); albums.splice(0, albums.length, ...s.albums); extra.clear(); for (const [k, v] of edited.extra) extra.set(k, v); pics.clear(); edited = null; tell('scanned', null); return { saved: n, lost: [] } },
-    async start() { let saved = {}; try { saved = JSON.parse(localStorage.getItem('nocturne') ?? '{}') } catch { /* start clean */ } return { shelf: structuredClone(shelf), folders: query.has('empty') ? [] : ['D:\\Music'], saved, covers: '', audio, options, lists: query.has('empty') ? [] : lists, stations: structuredClone(dial), shows: mine.map(show), waiting: structuredClone(toHear()), given: null, version: '0.1.0', data: 'C:\\Pretend', back: back() } },
+    async start() { let saved = {}; try { saved = JSON.parse(localStorage.getItem('nocturne') ?? '{}') } catch { /* start clean */ } return { shelf: structuredClone(shelf), folders: query.has('empty') ? [] : ['D:\\Music'], saved, covers: '', mascots: await cast(), audio, options, lists: query.has('empty') ? [] : lists, stations: structuredClone(dial), shows: mine.map(show), waiting: structuredClone(toHear()), given: null, version: '0.1.0', data: 'C:\\Pretend', back: back() } },
     listen: (on) => tell('hark', on ? 'on' : { heard: 'something heavier' }),
     options: async (v) => { options = v; tell('guest', shown()); localStorage.setItem('nocturne.options', JSON.stringify(v)); return Object.entries(v.keys).filter(([, k]) => k === 'Ctrl+Alt+KeyX').map(([w]) => w) },
     now() {}, progress() {}, zoom(k) { (document.documentElement.style as unknown as { zoom: string }).zoom = String(k) }, folders: async () => ['D:\\Music'], showData() {},
@@ -210,6 +212,6 @@ export function pretend(): Backend {
     queue(ids, at, from, play) { if ((air || pod) && from === null) return; pod = null; if (air) { quit(); air = null; on = false } q = ids; i = at; if (from !== null) { t = from; if (play) on = true; song() } },
     jump(k) { i = k; t = 0; on = true; song() }, seek(at) { if (!air) t = at }, play(v) { on = v; if (pod) return; if (air) { if (v) calling(); else quit() } else if (v) song() }, repeat(v) { repeat = v }, last(v) { last = v }, volume() {},
     devices: async () => [{ id: 'a', name: 'Speakers (Pretend)', default: true }, { id: 'b', name: 'Headphones (Pretend)', default: false }],
-    audio(v, keep) { audio = v; if (keep) localStorage.setItem('nocturne.audio', JSON.stringify(v)); song() }, small: async () => {}, clipboard: async () => 'pasted words', peek() {}, veil: async (solid, through, glide) => { Object.assign(document.documentElement.style, { opacity: solid === 1 ? '' : String(solid), transition: glide ? 'opacity .5s' : '' }); document.documentElement.dataset.through = String(through); return document.hasFocus() }, window() {},
+    audio(v, keep) { audio = v; if (keep) localStorage.setItem('nocturne.audio', JSON.stringify(v)); song() }, small: async () => {}, clipboard: async () => 'pasted words', peek() {}, mascots: () => cast(), addMascot: async () => (await cast())[0]?.id ?? null, dropMascot: async () => {}, mascot: (id, file) => `/pretend-mascots/${id}/${file}.webp`, async swap() {}, veil: async (solid, through, glide) => { Object.assign(document.documentElement.style, { opacity: solid === 1 ? '' : String(solid), transition: glide ? 'opacity .5s' : '' }); document.documentElement.dataset.through = String(through); return document.hasFocus() }, window() {},
   }
 }

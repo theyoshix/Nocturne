@@ -10,6 +10,7 @@ mod guests;
 mod hark;
 mod history;
 mod library;
+mod mascots;
 mod mixer;
 mod parcels;
 mod peek;
@@ -84,11 +85,11 @@ impl Veil {
 }
 
 #[derive(Serialize)]
-struct Start { shelf: Shelf, folders: Vec<String>, saved: HashMap<String, String>, covers: PathBuf, audio: AudioSettings, options: Options, lists: Vec<List>, stations: Vec<Station>, shows: Vec<Show>, waiting: Vec<Episode>, given: Option<Given>, version: &'static str, data: PathBuf, /** Only after the window's been away. */ back: Option<away::Back> }
+struct Start { shelf: Shelf, folders: Vec<String>, saved: HashMap<String, String>, covers: PathBuf, audio: AudioSettings, options: Options, lists: Vec<List>, stations: Vec<Station>, shows: Vec<Show>, waiting: Vec<Episode>, given: Option<Given>, version: &'static str, data: PathBuf, mascots: Vec<serde_json::Value>, /** Only after the window's been away. */ back: Option<away::Back> }
 
 /// Files and folders dropped on the window, or handed over by Explorer. `parcel` is music that isn't in the library yet.
 #[derive(Serialize, Clone, Default)]
-struct Given { folders: usize, songs: Vec<i64>, lists: usize, lost: usize, parcel: Vec<PathBuf> }
+struct Given { folders: usize, songs: Vec<i64>, lists: usize, lost: usize, parcel: Vec<PathBuf>, mascot: Option<String> }
 
 #[derive(Serialize, Clone)]
 struct Playing { id: i64, i: usize, at: f64 }
@@ -103,7 +104,7 @@ fn start(app: State<App>) -> Res<Start> {
     // Whatever the last window was in the middle of, karaoke isn't on in this one.
     app.engine.sh.sing.store(1f32.to_bits(), Relaxed);
     app.engine.sh.send(Cmd::Sing(false));
-    Ok(Start { back: app.away.left(on), shelf: app.lib.shelf(options.short)?, folders: app.lib.folders()?, saved: app.lib.saved()?, covers: app.lib.covers.clone(), audio: app.engine.sh.lock().settings.clone(), options, lists: app.lib.lists()?, stations: app.lib.stations()?, shows: app.lib.shows()?, waiting: app.lib.waiting()?, given: app.given.lock().unwrap_or_else(|e| e.into_inner()).take(), version: env!("CARGO_PKG_VERSION"), data: app.lib.dir.clone() })
+    Ok(Start { back: app.away.left(on), shelf: app.lib.shelf(options.short)?, folders: app.lib.folders()?, saved: app.lib.saved()?, covers: app.lib.covers.clone(), audio: app.engine.sh.lock().settings.clone(), options, lists: app.lib.lists()?, stations: app.lib.stations()?, shows: app.lib.shows()?, waiting: app.lib.waiting()?, given: app.given.lock().unwrap_or_else(|e| e.into_inner()).take(), version: env!("CARGO_PKG_VERSION"), data: app.lib.dir.clone(), mascots: mascots::all(&app.lib.dir) })
 }
 /// The key for talking went down or came up, in the window.
 #[tauri::command]
@@ -153,6 +154,7 @@ fn take(h: &AppHandle, paths: &[PathBuf]) -> Given {
         let kind = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
         if p.is_dir() { if p.to_str().is_some_and(|p| lib.add_folder(p).is_ok()) { g.folders += 1 } }
         else if kind == "m3u" || kind == "m3u8" { match lib.read_list(p) { Ok(_) => g.lists += 1, Err(_) => g.lost += 1 } }
+        else if kind == "mascot" { match mascots::add(&lib.dir, p) { Ok(id) => g.mascot = Some(id), Err(e) => { eprintln!("{e}"); g.lost += 1 } } }
         else if let Some(id) = lib.find(p) { g.songs.push(id) }
         else if p.is_file() && (kind == "zip" || parcels::is_song(p)) { g.parcel.push(p.clone()) }
         else { loose.push(p.clone()) }
@@ -260,6 +262,12 @@ fn drop_art(app: State<App>, name: String) -> Res<()> {
     for end in ["webp", "anima"] { let _ = std::fs::remove_file(app.lib.dir.join("art").join(format!("{}.{end}", plain(&name)?))); }
     Ok(())
 }
+#[tauri::command(async)]
+fn mascots(app: State<App>) -> Vec<serde_json::Value> { mascots::all(&app.lib.dir) }
+#[tauri::command(async)]
+fn add_mascot(app: State<App>, path: String) -> Res<String> { mascots::add(&app.lib.dir, Path::new(&path)) }
+#[tauri::command(async)]
+fn drop_mascot(app: State<App>, id: String) -> Res<()> { mascots::drop(&app.lib.dir, &id) }
 #[tauri::command(async)]
 fn write_list(app: State<App>, path: String, ids: Vec<i64>) -> Res<()> { app.lib.write_list(Path::new(&path), &ids) }
 #[tauri::command(async)]
@@ -599,10 +607,12 @@ fn veil(app: State<App>, w: WebviewWindow, solid: f64, through: bool, glide: boo
     front
 }
 
-/// Lunaris on top of the slim window.
+/// Lunaris on top of the slim window, or a mascot in one of their poses.
 #[tauri::command]
-fn peek(app: State<App>, w: WebviewWindow, on: bool, glide: bool) {
-    if let Ok(h) = w.hwnd() { peek::set(HWND(h.0 as _), on, glide, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }) }
+fn peek(app: State<App>, w: WebviewWindow, on: bool, glide: bool, id: String, file: String) -> Res<()> {
+    let art = if on && !id.is_empty() { Some(mascots::picture(&app.lib.dir, &id, &file)?) } else { None };
+    if let Ok(h) = w.hwnd() { peek::set(HWND(h.0 as _), on, glide, art, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }) }
+    Ok(())
 }
 
 /// Over the whole screen, taskbar and all, for the Theater. While the window's hidden that has to wait: going back would bring it up.
@@ -790,6 +800,8 @@ pub fn run() {
                 std::fs::create_dir_all(dir.join(pictures))?;
                 a.asset_protocol_scope().allow_directory(dir.join(pictures), false)?;
             }
+            std::fs::create_dir_all(dir.join("mascots"))?;
+            a.asset_protocol_scope().allow_directory(dir.join("mascots"), true)?;
             let set = AudioSettings::read(lib.saved()?.get("audio"));
             let (tx, rx) = channel();
             let engine = Engine::start(set, tx);
@@ -840,7 +852,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![listen, away::leave, away::here, sing, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .invoke_handler(tauri::generate_handler![listen, away::leave, away::here, sing, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
         .build(tauri::generate_context!())
         .expect("Nocturne couldn't start")
         .run(|h, e| match e {

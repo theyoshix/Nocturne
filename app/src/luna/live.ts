@@ -7,7 +7,8 @@ import { clamp } from '../dom'
 import { player } from '../player'
 import { store } from '../store'
 import { known, moods } from '../theater/mood'
-import { ARMOR, framed, loose } from './art'
+import { framed, loose } from './art'
+import { ARMOR } from './who'
 
 /** The part of the drawing her still picture was cut from, in its pixels. The two have to line up. scripts/lunaris/cut.py has the same four. */
 const STILL = { x: 215, y: 160, width: 635, height: 1490 }

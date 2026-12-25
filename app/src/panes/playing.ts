@@ -10,6 +10,7 @@ import { pods } from '../podcasts'
 import { route } from '../route'
 import { changed, store } from '../store'
 import { ink } from '../theme'
+import { oozes } from '../slime'
 import { signal } from './radio'
 import { beats, due, getWords, lineNow, lookWords, noWords, over, sung, toLine, words, wordsMenu, wordSubs, type Beat } from '../words'
 import type { View } from './view'
@@ -23,6 +24,7 @@ export function play(box: HTMLElement): View {
   const cv = $<HTMLCanvasElement>('canvas', box), pos = $<HTMLInputElement>('.wv input', box), pp = $('.pp', box), line = $('.ly', box), art = $('.art', box), [prev, , next] = $('.tri', box).children as unknown as HTMLElement[]
   const [now, how, end] = $('.tt', box).children as unknown as HTMLElement[]
   prev.onclick = () => player.go(-1); pp.onclick = () => player.toggle(); next.onclick = () => player.go(1)
+  oozes(art, 'cover')
   const give = $('.gv', box)
   give.onclick = (e) => { if (player.track) marked(e, player.track) }
   const given = () => { const t = player.track; give.innerHTML = t ? marks(t).html : '' }

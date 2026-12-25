@@ -1,6 +1,8 @@
 // Lunaris's settings: which model she uses, what she may do, and what leaves this PC. Also the window that shows a request before it goes.
-import { addArt, alive, BUILT, chosen, dress, dropArt, frameArt } from './art'
+import { addArt, alive, built, chosen, dress, dropArt, frameArt } from './art'
+import { addMascot, become, cast, who } from './who'
 import { sure } from '../ask'
+import { lay } from '../crop'
 import { backend, type Model } from '../backend'
 import { $, $$, el, html, icon, many, tell } from '../dom'
 import { CLOUDS, luna, sentence, type Can, type From, type Luna, type May } from '../lunaris'
@@ -26,7 +28,7 @@ luna.show = (host, body) => new Promise((done) => {
 })
 
 const stage = (): Control => {
-  const e = el`<div class="s-luna"><i><img alt=""></i><div><h3>Lunaris</h3><p></p><small></small></div></div>`
+  const e = el`<div class="s-luna"><i><img alt=""></i><div><h3>${who.name}</h3><p></p><small></small></div></div>`
   return { e, read() { dress($<HTMLImageElement>('img', e), 'body', chosen(), 0.62); const at = luna.where(); $('p', e).textContent = at?.model ?? 'No model chosen'; $('small', e).textContent = !at ? '' : p().from === 'here' ? `${at.name}, on this PC` : at.name } }
 }
 
@@ -86,8 +88,8 @@ export function lunarisPage(refresh: () => void): Page {
         had = key
         const more = el`<button>Add…</button>`
         more.onclick = () => void addArt().catch(oops)
-        e.replaceChildren(...[...BUILT, ...arts].map((n) => {
-          const w = el`<span><button aria-label="${!n ? 'At her desk' : BUILT.includes(n) ? 'In armor' : 'Picture'}" data-a="${n}"><img alt=""></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop picture">${icon.crop}</button>${!BUILT.includes(n) && html`<button class="rm" title="Remove" aria-label="Remove picture">${icon.close}</button>`}</div></span>`
+        e.replaceChildren(...[...built(), ...arts].map((n) => {
+          const w = el`<span><button aria-label="${who.own[n]?.say ?? 'Picture'}" data-a="${n}"><img alt=""></button><div class="on"><button class="rm cr" title="Crop" aria-label="Crop picture">${icon.crop}</button>${!who.own[n] && html`<button class="rm" title="Remove" aria-label="Remove picture">${icon.close}</button>`}</div></span>`
           dress($<HTMLImageElement>('img', w), 'body', n)
           $('button', w).onclick = () => setPrefs({ art: n })
           $('.cr', w).onclick = () => void frameArt(n).catch(oops)
@@ -99,6 +101,20 @@ export function lunarisPage(refresh: () => void): Page {
       for (const b of $$('[data-a]', e)) b.ariaPressed = String(b.dataset.a === chosen())
     } }
   }
+  /** Who's here. Another one brings everything along: name, pictures, background and looks. */
+  const mascots = (): Control => {
+    const e = el`<div class="walls arts cast"></div>`, more = el`<button>Add…</button>`
+    more.onclick = () => void addMascot().catch(oops)
+    e.append(...cast.map((m) => {
+      const w = el`<span><button data-m="${m.id}" aria-label="${m.name}"><img alt=""><b>${m.name}</b></button>${m.id && html`<div class="on"><button class="rm" title="Remove" aria-label="Remove ${m.name}">${icon.close}</button></div>`}</span>`, i = $<HTMLImageElement>('img', w), b = $('button', w), x = w.querySelector<HTMLElement>('.rm')
+      i.onload = () => lay(i, m.face); i.src = m.src
+      b.ariaPressed = String(m.id === who.id)
+      b.onclick = () => { if (m.id !== who.id) void become(m.id).catch(oops) }
+      if (x) x.onclick = () => void sure(`Remove ${m.name}?`, 'The file it came from stays where it is.', 'Remove').then(async (y) => { if (!y) return; await backend.dropMascot(m.id); if (m.id === who.id) await become(''); else w.remove() }).catch(oops)
+      return w
+    }), more)
+    return { e, read() {} }
+  }
   const bind = <K extends keyof Luna>(k: K): Bind<Luna[K]> => ({ get: () => p()[k], set: (v) => put({ [k]: v }), first: PREFS.luna[k] })
   const row = <T>(name: string, note: Row['note'], b: Bind<T>, make: (b: Bind<T>) => Control, more: Partial<Row> = {}): Row => ({ name, note, make: () => make(b), undo: { changed: () => b.get() !== b.first, back: () => b.set(b.first, true) }, ...more })
   const may = (k: Can, name: string, note: string, also: string) => row<May>(name, note, { get: () => p().can[k], set: (v) => put({ can: { ...p().can, [k]: v } }), first: PREFS.luna.can[k] }, (b) => { const c = choice(b, [['on', 'Allow'], ['ask', 'Ask'], ['off', 'Off']]); c.e.classList.add('may'); return c }, { also: `permission allow ask ${also}` })
@@ -106,14 +122,15 @@ export function lunarisPage(refresh: () => void): Page {
   const away = () => p().from !== 'here'
   luna.subs.add((t) => { if (!t) refresh() })
   return {
-    id: 'lunaris', name: 'Lunaris', icon: 'lunaris', say: () => (!luna.where() ? 'No model' : p().from === 'here' ? 'This PC' : luna.where()!.name), stage, cards: [
+    id: 'lunaris', name: who.name, icon: 'lunaris', say: () => (!luna.where() ? 'No model' : p().from === 'here' ? 'This PC' : luna.where()!.name), stage, cards: [
+      { title: 'Mascot', wide: true, rows: [{ name: 'Mascot', note: 'Changes the name, pictures, background and colors. Add one with a .mascot file.', under: true, make: mascots, also: 'lunaris skin character companion theme add file' }] },
       { title: 'Model', wide: true, rows: [
         // The ones on the internet are only here once they're allowed.
         { ...row<From>('Source', () => (luna.cloud ? '' : 'Cloud models are off, under Privacy.'), bind('from'), (b) => { const all = choice(b, [['here', 'This PC'], ['other', 'Address'], ['claude', 'Claude'], ['openai', 'OpenAI'], ['router', 'OpenRouter']]); return { e: all.e, read() { all.read(); $$('button', all.e).forEach((x, i) => (x.hidden = i > 1 && !luna.cloud)) } } }, { also: 'llm ai language model provider lm studio ollama koboldcpp claude openai openrouter server' }) },
         row('Address', 'Such as http://192.168.1.20:1234/v1', bind('other'), (b) => text({ ...b, set: (v) => b.set(v.trim().replace(/\/+$/, ''), true) }, 'http://'), { under: true, when: () => p().from === 'other', also: 'url endpoint server' }),
         row('Type', '', bind('way'), (b) => choice(b, [['openai', 'OpenAI-compatible'], ['claude', 'Claude']]), { when: () => p().from === 'other', also: 'api format' }),
         { name: 'API key', note: () => (p().from === 'other' ? 'Only if the server needs one. Over plain http, it’s only sent to this PC.' : 'Kept in Windows Credential Manager and only sent to this server.'), under: true, when: away, make: key, also: 'token password secret' },
-        { name: 'Models', note: 'Lunaris needs one that can use tools.', under: true, make: models, also: 'llm ai language model choose' },
+        { name: 'Models', note: `${who.name} needs one that can use tools.`, under: true, make: models, also: 'llm ai language model choose' },
       ] },
       { title: 'Permissions', rows: [
         may('search', 'Search', 'Titles, artists, albums, genres, plays and ratings.', 'library look'), may('lists', 'Playlists', 'New ones, and adding to yours.', 'create'), may('queue', 'Queue', '', 'next'), may('play', 'Playback', 'Play, pause and skip.', 'control'),
@@ -128,7 +145,7 @@ export function lunarisPage(refresh: () => void): Page {
         { name: 'Notes', note: '', under: true, when: () => p().remember || luna.notes.length > 0, make: notes, also: 'remember forget' },
         { name: 'Forget everything', note: '', when: () => luna.notes.length > 0, make: () => button('Forget…', () => void sure('Forget everything?', `${many(luna.notes.length, 'note')} will be deleted.`, 'Forget').then((y) => { if (y) { luna.keep([]); refresh() } })), also: 'wipe clear delete memory' },
       ] },
-      { title: 'Picture', wide: true, rows: [{ name: 'Lunaris’s picture', note: 'A transparent PNG or WebP, or a Vis Anima model.', under: true, make: pictures, also: 'art portrait avatar image face character anima model live2d' },
+      { title: 'Picture', wide: true, rows: [{ name: `${who.name}’s picture`, note: 'A transparent PNG or WebP, or a Vis Anima model.', under: true, make: pictures, also: 'art portrait avatar image face character anima model live2d' },
         row<Prefs['artMoves']>('Motion', () => (moves() ? '' : 'Animations are off, so she stays still.'), { get: () => store.prefs.artMoves, set: (v) => setPrefs({ artMoves: v }), first: PREFS.artMoves }, (b) => choice(b, [['talk', 'While talking'], ['always', 'Always'], ['off', 'Off']]), { when: () => alive(), also: 'live animate move dance gesture vis anima' })] },
     ],
   }

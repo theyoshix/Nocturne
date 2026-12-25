@@ -10,8 +10,9 @@ use windows::{Win32::{Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE,
 
 /// Made by scripts/lunaris/peek.py.
 const ART: &[u8] = include_bytes!("../../src/luna/lunaris-peek.webp");
-/// How wide she is, and how far from the right end of the slim window, at 100%.
+/// How wide she is at most, and how tall above the edge, and how far from the right end of the slim window, at 100%.
 const WIDE: f64 = 150.0;
+const TALL: f64 = 125.0;
 const IN: f64 = 12.0;
 /// How long coming up takes, and ducking down.
 const UP: f32 = 0.38;
@@ -22,12 +23,14 @@ const FADE: u32 = WM_APP + 0x4C5;
 /// Her picture at the size it's shown: blue, green, red and how solid, already multiplied. `edge` is the row she's holding on to.
 struct Art { px: Vec<u8>, w: usize, h: usize, edge: usize }
 impl Art {
-    fn new(k: f64) -> Option<Art> {
-        let mut i = image::load_from_memory(ART).ok()?.into_rgba8();
-        for p in i.pixels_mut() { let a = p[3] as u32; for c in 0..3 { p[c] = (p[c] as u32 * a / 255) as u8 } p.0.swap(0, 2); }
-        let (w, h) = ((WIDE * k).round().max(1.0) as u32, (WIDE * k * i.height() as f64 / i.width() as f64).round().max(1.0) as u32);
-        let i = image::imageops::resize(&i, w, h, image::imageops::FilterType::CatmullRom);
+    fn new(art: &[u8], k: f64) -> Option<Art> {
+        let mut i = image::load_from_memory(art).ok()?.into_rgba8();
         // Her fingers go on below the edge, but the middle of her stops at it.
+        let over = (0..i.height()).rev().find(|y| i.get_pixel(i.width() / 2, *y)[3] > 127)? + 1;
+        let k = k * (WIDE / i.width() as f64).min(TALL / over as f64);
+        for p in i.pixels_mut() { let a = p[3] as u32; for c in 0..3 { p[c] = (p[c] as u32 * a / 255) as u8 } p.0.swap(0, 2); }
+        let (w, h) = ((k * i.width() as f64).round().max(1.0) as u32, (k * i.height() as f64).round().max(1.0) as u32);
+        let i = image::imageops::resize(&i, w, h, image::imageops::FilterType::CatmullRom);
         let edge = (0..h).rev().find(|y| i.get_pixel(w / 2, *y)[3] > 127)? as usize + 1;
         let mut px = i.into_raw();
         // Making it smaller can leave a color brighter than it's solid, which would glow.
@@ -45,13 +48,15 @@ impl Art {
     }
 }
 
-struct Peek { bar: HWND, me: HWND, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8, art: Art, dpi: u32, solid: u8, want: bool, glide: bool, up: f32, from: f32, to: f32, since: Instant, shown: bool }
+struct Peek { art_is: Option<Vec<u8>>, bar: HWND, me: HWND, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8, art: Art, dpi: u32, solid: u8, want: bool, glide: bool, up: f32, from: f32, to: f32, since: Instant, shown: bool }
 thread_local! { static HER: RefCell<Option<Peek>> = const { RefCell::new(None) }; }
 
-/// Has her come up or duck down. `solid` is how see-through the slim window is by now.
-pub fn set(bar: HWND, on: bool, glide: bool, solid: u8) {
+/// Has her come up or duck down, or somebody else if there's a picture of them. `solid` is how see-through the slim window is by now.
+pub fn set(bar: HWND, on: bool, glide: bool, art: Option<Vec<u8>>, solid: u8) {
+    // A new pose takes the place of the old one.
+    if on && HER.with_borrow(|p| p.as_ref().is_some_and(|p| p.art_is != art)) { let old = HER.with_borrow_mut(|p| p.take()); drop(old); let _ = unsafe { RemoveWindowSubclass(bar, Some(hears), ID) }; }
     if on && HER.with_borrow(|p| p.is_none()) {
-        let Some(p) = Peek::new(bar, solid) else { eprintln!("Lunaris couldn't come to the window"); return };
+        let Some(p) = Peek::new(bar, art, solid) else { eprintln!("Lunaris couldn't come to the window"); return };
         HER.with_borrow_mut(|h| *h = Some(p));
         let _ = unsafe { SetWindowSubclass(bar, Some(hears), ID, 0) };
     }
@@ -97,18 +102,18 @@ fn sheet(w: usize, h: usize) -> Option<(HDC, HBITMAP, HGDIOBJ, *mut u8)> {
 }
 
 impl Peek {
-    fn new(bar: HWND, solid: u8) -> Option<Peek> {
+    fn new(bar: HWND, art_is: Option<Vec<u8>>, solid: u8) -> Option<Peek> {
         let dpi = unsafe { GetDpiForWindow(bar) }.max(96);
-        let art = Art::new(dpi as f64 / 96.0)?;
+        let art = Art::new(art_is.as_deref().unwrap_or(ART), dpi as f64 / 96.0)?;
         let (dc, bmp, old, bits) = sheet(art.w, art.h)?;
         // No button in the taskbar, never in front, and the mouse doesn't notice it.
         let me = unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, w!("STATIC"), w!("Lunaris"), WS_POPUP, 0, 0, art.w as i32, art.h as i32, Some(bar), None, None, None) }.unwrap_or_default();
-        let p = Peek { bar, me, dc, bmp, old, bits, art, dpi, solid, want: false, glide: false, up: 0.0, from: 0.0, to: 0.0, since: Instant::now(), shown: false };
+        let p = Peek { art_is, bar, me, dc, bmp, old, bits, art, dpi, solid, want: false, glide: false, up: 0.0, from: 0.0, to: 0.0, since: Instant::now(), shown: false };
         (!me.is_invalid()).then_some(p)
     }
     /// Another screen can be sharper, and she's to be drawn at its size.
     fn resize(&mut self, dpi: u32) {
-        let Some(art) = Art::new(dpi as f64 / 96.0) else { return };
+        let Some(art) = Art::new(self.art_is.as_deref().unwrap_or(ART), dpi as f64 / 96.0) else { return };
         let Some((dc, bmp, old, bits)) = sheet(art.w, art.h) else { return };
         self.clear();
         (self.dc, self.bmp, self.old, self.bits, self.art, self.dpi) = (dc, bmp, old, bits, art, dpi);
@@ -164,7 +169,7 @@ mod tests {
     #[test]
     fn she_comes_up_from_behind_the_edge() {
         for k in [1.0, 1.5, 2.0] {
-            let a = Art::new(k).unwrap();
+            let a = Art::new(ART, k).unwrap();
             assert_eq!(a.w, (150.0 * k) as usize);
             // Mostly above it, with her fingertips over it.
             assert!((0.88..0.95).contains(&(a.edge as f64 / a.h as f64)), "the edge is at {} of {}", a.edge, a.h);

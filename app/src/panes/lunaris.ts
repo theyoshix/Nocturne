@@ -2,6 +2,7 @@
 import '../luna/lunaris.css'
 import { alive, chosen, dress, place } from '../luna/art'
 import type { Her } from '../luna/live'
+import { who } from '../luna/who'
 import { trackMenu } from '../actions'
 import { $, $$, el, html, icon, long, many, time } from '../dom'
 import { cover, total } from '../library'
@@ -19,7 +20,7 @@ export const modelMenu = (): Item[] => {
   const now = luna.where(), l = luna.around ?? []
   return [
     ...l.flatMap((s): Item[] => s.models.slice(0, 12).map((m) => ({ say: m.name, note: s.name, on: now?.url === s.url && now.model === m.id, run: () => luna.use('here', s.url, m.id) }))),
-    ...(l.length ? ['-' as const] : []), { say: 'Look again', run: () => void luna.look() }, { say: 'Lunaris settings…', run: () => luna.settings() },
+    ...(l.length ? ['-' as const] : []), { say: 'Look again', run: () => void luna.look() }, { say: `${who.name} settings…`, run: () => luna.settings() },
   ]
 }
 
@@ -53,10 +54,10 @@ function draw(b: Bit): HTMLElement {
 }
 
 export function lunaris(box: HTMLElement): View {
-  box.append(el`<div class="lu"><figure><div><img alt="Lunaris"></div></figure>
-    <div class="lu-bar"><i><img alt=""></i><span><b>Lunaris</b><button class="which" aria-haspopup="menu" title="Model"></button></span><button class="new" title="New chat" aria-label="New chat">${icon.add}</button></div>
-    <div class="say" role="log" aria-label="Chat with Lunaris"></div>
-    <form><textarea rows="1" maxlength="4000" placeholder="Ask Lunaris" aria-label="Ask Lunaris"></textarea><button title="Send" aria-label="Send"></button></form></div>`)
+  box.append(el`<div class="lu"><figure><div><img alt="${who.name}"></div></figure>
+    <div class="lu-bar"><i><img alt=""></i><span><b>${who.name}</b><button class="which" aria-haspopup="menu" title="Model"></button></span><button class="new" title="New chat" aria-label="New chat">${icon.add}</button></div>
+    <div class="say" role="log" aria-label="Chat with ${who.name}"></div>
+    <form><textarea rows="1" maxlength="4000" placeholder="Ask ${who.name}" aria-label="Ask ${who.name}"></textarea><button title="Send" aria-label="Send"></button></form></div>`)
   const say = $('.say', box), form = $('form', box), text = $<HTMLTextAreaElement>('textarea', box), go = $<HTMLButtonElement>('form button', box), which = $('.which', box), fresh = $<HTMLButtonElement>('.new', box)
   /** What each thing in the chat looked like when it was last drawn, so only what's different is drawn again. */
   let had: { b: Bit; key: string; e: HTMLElement }[] = [], asks: string[] | null = null, empty = ''
@@ -70,8 +71,8 @@ export function lunaris(box: HTMLElement): View {
     const e = el`<div class="hi"></div>`, b = (t: string, run: (x: HTMLElement) => void, cls = '') => { const x = el`<button class="${cls}">${t}</button>`; x.onclick = () => run(x); e.append(x) }
     if (at) { e.append(el`<p>What are we listening to?</p>`); for (const q of (asks ??= ideas())) b(q, () => void luna.send(q)) }
     else if (!luna.around) e.append(el`<p>Looking for a model on this PC…</p>`)
-    else if (luna.around.some((s) => s.models.length)) { e.append(el`<p>Which model should Lunaris use?</p><small>It runs on this PC. Nothing is sent anywhere.</small>`); for (const s of luna.around) for (const m of s.models.slice(0, 6)) b(`${m.name} · ${s.name}`, () => luna.use('here', s.url, m.id)); b('More…', () => luna.settings(), 'soft') }
-    else { e.append(el`<p>Lunaris needs a language model.</p>`, el`<small>${luna.around.length ? `${luna.around[0].name} is running, but has no model yet. Download one there` : 'Start LM Studio, Ollama or KoboldCpp on this PC'}, then look again.</small>`); b('Look again', () => void luna.look()); b('Settings', () => luna.settings(), 'soft') }
+    else if (luna.around.some((s) => s.models.length)) { e.append(el`<p>Which model should ${who.name} use?</p><small>It runs on this PC. Nothing is sent anywhere.</small>`); for (const s of luna.around) for (const m of s.models.slice(0, 6)) b(`${m.name} · ${s.name}`, () => luna.use('here', s.url, m.id)); b('More…', () => luna.settings(), 'soft') }
+    else { e.append(el`<p>${who.name} needs a language model.</p>`, el`<small>${luna.around.length ? `${luna.around[0].name} is running, but has no model yet. Download one there` : 'Start LM Studio, Ollama or KoboldCpp on this PC'}, then look again.</small>`); b('Look again', () => void luna.look()); b('Settings', () => luna.settings(), 'soft') }
     say.replaceChildren(e); had = []
   }
   // ---- the way she moves, while there's room for all of her
@@ -136,7 +137,7 @@ export function lunaris(box: HTMLElement): View {
   text.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } else if (e.key === 'Escape' && luna.busy) { e.preventDefault(); luna.stop() } }
   fresh.onclick = () => { luna.fresh(); text.focus() }
   which.onclick = () => openMenu({ title: 'Model', items: modelMenu() }, which)
-  onMenu(box, () => ({ title: 'Lunaris', items: [{ say: 'New chat', off: !luna.talk.length, run: () => luna.fresh() }, { say: 'Model', more: modelMenu }, { say: 'Lunaris settings…', run: () => luna.settings() }] }))
+  onMenu(box, () => ({ title: who.name, items: [{ say: 'New chat', off: !luna.talk.length, run: () => luna.fresh() }, { say: 'Model', more: modelMenu }, { say: `${who.name} settings…`, run: () => luna.settings() }] }))
   const art = () => { dress(still, 'body'); const laid = still.onload; still.onload = (e) => { laid?.call(still, e); live() }; dress($<HTMLImageElement>('.lu-bar img', box), 'face'); live() }
   art()
   luna.subs.add(build)

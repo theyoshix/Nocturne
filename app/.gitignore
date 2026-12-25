@@ -1,2 +1,4 @@
 node_modules
 dist
+# A mascot being tried out in the browser preview.
+/pretend-mascots

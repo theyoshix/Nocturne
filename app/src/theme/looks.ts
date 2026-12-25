@@ -1,6 +1,6 @@
 // The looks. A look has to choose every key color; it only mentions a part when the worked-out color isn't the one it wants.
 // `var(--album-a)` and `var(--album-b)` are the playing cover's own colors, already adjusted to be readable on this look's panes.
-import { CORNERS, type Key, type Part, type Shape } from './tokens'
+import { CORNERS, KEYS, PARTS, type Key, type Part, type Shape } from './tokens'
 
 export interface Look {
   name: string
@@ -43,3 +43,10 @@ export const LOOKS = {
 } satisfies Record<string, Look>
 
 export type LookId = keyof typeof LOOKS
+
+/** A mascot's look. Colors are plain ones, and it goes without any it doesn't choose: those come from Hologram or Daylight. */
+export function addLook(id: string, l: { dark?: boolean; corners?: string; picture?: boolean | string; drip?: boolean; oled?: boolean; colors?: Record<string, string> }, name: string, wall?: string) {
+  const dark = l.dark !== false, from: Look = dark ? LOOKS.hologram : LOOKS.daylight, own = Object.fromEntries(Object.entries(l.colors ?? {}).filter(([, v]) => /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)))
+  const pick = (names: object) => Object.fromEntries(Object.entries(own).filter(([k]) => k in names))
+  ;(LOOKS as Record<string, Look>)[id] = { name, dark, key: { ...from.key, ...pick(KEYS) }, part: pick(PARTS), shape: { ...plain, ...(CORNERS[l.corners as keyof typeof CORNERS] ?? {}), backdrop: l.picture ? 'picture' : 'haze', rays: false, drip: l.drip === true, drift: l.oled === true, wall } }
+}

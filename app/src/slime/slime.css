@@ -1,0 +1,15 @@
+/* Slime: see index.ts. Everything here waits for `.slimy`, which is only there while the look drips. */
+.ooze { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 3; &[hidden] { display: none; } canvas { display: block; }
+  &.foot { top: calc(100% - 1px); left: 0; } &.title { z-index: 0; right: 0; bottom: 0; overflow: clip; border-radius: inherit; corner-shape: inherit; } }
+.droplet { position: fixed; z-index: 10002; pointer-events: none; background: var(--at-drop) 50% 100% / contain no-repeat; }
+.pour { position: fixed; inset: 0; width: 100vw; height: 100vh; margin: 0; padding: 0; border: 0; background: none; overflow: visible; pointer-events: none; }
+
+.slimy {
+  /* Drips hang off the outside of a pane, so what's inside is cut off by the parts of it instead. */
+  .mp:not(.drawn) { overflow: visible; > .grip { border-radius: calc(var(--shape-corner) - 2px) calc(var(--shape-corner) - 2px) 0 0; corner-shape: var(--shape-cut); } > .in { overflow: clip; border-radius: 0 0 calc(var(--shape-corner) - 2px) calc(var(--shape-corner) - 2px); corner-shape: var(--shape-cut); } }
+  .grip { position: relative; > button { position: relative; z-index: 1; } &::after { background: none; } }
+  .k-play .art { position: relative; }
+  /* Squishy: a button gives way under the mouse. */
+  .tri button { transition: border-radius .45s cubic-bezier(.3, 1.8, .5, 1), scale .3s cubic-bezier(.3, 2, .5, 1); &:hover { border-radius: 58% 42% 47% 53% / 46% 55% 45% 54%; scale: 1.05; } &:active { scale: 1.14 .84; } }
+  .k-play .tri .pp { background: radial-gradient(ellipse 20% 12% at 33% 20%, var(--slime-shine) 60%, transparent), linear-gradient(var(--slime-a) 15%, var(--slime-mid) 62%, var(--slime-b)); color: var(--slime-shine); box-shadow: inset 0 0 0 1.5px var(--slime-rim); }
+}

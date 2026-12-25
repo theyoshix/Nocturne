@@ -88,6 +88,14 @@ pub fn leave(h: AppHandle, app: State<App>, w: WebviewWindow, plan: Plan) {
     tell(&h);
 }
 
+/// The page starts over, with the window where it is. Until it's back this looks after the music, as it does when the window's gone.
+#[tauri::command]
+pub fn swap(app: State<App>, plan: Plan) {
+    if app.away.alone() { return }
+    { let mut l = open(&app.away.live); (l.id, l.i, l.at) = (plan.id, plan.i, plan.at); }
+    *open(&app.away.alone) = Some(plan);
+}
+
 // ---- coming back
 /// Brings up the window, or puts it back together if it's gone, which takes about a second.
 pub fn back(h: &AppHandle, show: bool) {

@@ -4,8 +4,10 @@ import { backdrop, rays, words } from './backdrop'
 import { backend } from './backend'
 import { $, $$, clamp, el, follow, icon } from './dom'
 import { framed } from './experiments/frames'
+import { oozes } from './slime'
 import { lib } from './library'
 import { onMenu, openMenu, type Item, type Menu } from './menu'
+import { who } from './luna/who'
 import { KINDS, PANES, type Kind } from './panes'
 import type { View } from './panes/view'
 import { player } from './player'
@@ -19,6 +21,8 @@ interface Pane extends Rect { k: Kind; e: HTMLElement; box: HTMLElement; view: V
 
 const G = 10, M = 14, WIDE = 1120, play: Plan = { play: [0, 0.82, 1, 1] }
 /** Left, top, right and bottom as parts of the window, for a tall or square window and for a wide one. */
+/** What an arrangement's called. Hers goes by whoever's here. */
+export const setName = (k: string) => (k === 'Lunaris' ? who.name : k)
 export const SETS: Record<string, { tall: Plan; wide: Plan }> = {
   Browser: { tall: { songs: [0, 0.37, 0.67, 0.82], browse: [0, 0, 1, 0.37], board: [0.67, 0.37, 1, 0.82], ...play }, wide: { songs: [0, 0.4, 0.7, 0.82], browse: [0, 0, 0.7, 0.4], board: [0.7, 0, 1, 0.47], lyrics: [0.7, 0.47, 1, 0.82], ...play } },
   Booklet: { tall: { booklet: [0, 0, 0.67, 0.82], board: [0.67, 0, 1, 0.46], lyrics: [0.67, 0.46, 1, 0.82], ...play }, wide: { booklet: [0, 0, 0.5, 0.82], wall: [0.5, 0, 1, 0.45], board: [0.5, 0.45, 0.76, 0.82], lyrics: [0.76, 0.45, 1, 0.82], ...play } },
@@ -50,7 +54,7 @@ export function frame(root: HTMLElement) {
     if (had) return had
     const name = PANES[k].name
     const e = el`<article class="mp" data-p="${k}" aria-label="${name}" hidden><header class="grip"><button class="what" aria-haspopup="menu" title="Change pane">${name}<i></i></button><span class="here">Drop here to trade places</span><button class="full" aria-label="Maximize" title="Maximize">${icon.grow}</button><button class="shut" aria-label="Close ${name}" title="Close">${icon.close}</button></header><div class="in k-${k}"></div><i class="ex"></i><i class="ey"></i><i class="ec"></i></article>`
-    area.append(e); framed(e)
+    area.append(e); framed(e); oozes($('.grip', e), 'title'); oozes(e, 'foot')
     const box = $('.in', e), p: Pane = { k, e, box, view: PANES[k].make(box), on: false, told: '', x: 0, y: 0, w: 0, h: 0 }
     P.set(k, p)
     // Not twice for the same size: laying it out again replaces its covers, and the browser gives up on moving things that are replaced.
@@ -284,7 +288,7 @@ export function frame(root: HTMLElement) {
   return {
     sets: Object.keys(SETS), arrange: (name?: string) => glide(() => arrange(name)),
     /** What the right-click menus offer: something more to look at, or everything laid out another way. */
-    tail: (): Item[] => [{ say: 'Add pane', more: () => holds().items }, { say: 'Arrangement', more: () => Object.keys(SETS).map((k): Item => ({ say: k, on: k === set, run: () => glide(() => arrange(k)) })) }],
+    tail: (): Item[] => [{ say: 'Add pane', more: () => holds().items }, { say: 'Arrangement', more: () => Object.keys(SETS).map((k): Item => ({ say: setName(k), on: k === set, run: () => glide(() => arrange(k)) })) }],
     /** Paints what's behind the panes again. */
     paper() { if (!resting) backdrop(back) },
     /** Whether something's on screen. */

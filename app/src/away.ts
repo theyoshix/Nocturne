@@ -12,12 +12,16 @@ interface Bag { size: Shape; q: string; pick: Partial<Record<Pick, string | numb
 /** Things only the window knows about: a sleep timer, an episode that's playing, a download, a question, a half-filled form. */
 const busy = () => !!player.sleepAt || player.last || (player.on && !!player.pod) || luna.tied || pods.jobs.size > 0 || !!document.querySelector('dialog[open]:not(.prefs)')
 
+/** Everything it takes to go on from here. */
+export function pack(size: Shape, talk: Bit[]) {
+  const bag: Bag = { size, q: lib.q, pick: Object.fromEntries(Object.entries(lib.pick).map(([k, v]) => [k, typeof v === 'object' ? v.id : v])), talk }
+  return { ...player.hand(), shape: size, bag: JSON.stringify(bag) }
+}
 /** `size` also puts away whatever the window's better off without. */
 export function away(size: () => Shape) {
   backend.on('leave', () => {
     if (busy()) return
-    const bag: Bag = { size: size(), q: lib.q, pick: Object.fromEntries(Object.entries(lib.pick).map(([k, v]) => [k, typeof v === 'object' ? v.id : v])), talk: luna.packed() }
-    backend.leave({ ...player.hand(), shape: bag.size, bag: JSON.stringify(bag) })
+    backend.leave(pack(size(), luna.packed()))
   })
 }
 /** Puts back what was left, and says how big the window was. */

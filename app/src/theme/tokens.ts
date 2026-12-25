@@ -123,6 +123,12 @@ export const PARTS = {
   lane: ['Tonight, lanes', mix(accent, 8), 'Visuals'],
   board: ['Departures rows', 'var(--sunk)', 'Visuals'],
 
+  'slime-a': ['Top', accent, 'Slime'],
+  'slime-mid': ['Middle', mix(accent, 50, deep), 'Slime'],
+  'slime-b': ['Tips', deep, 'Slime'],
+  'slime-rim': ['Outline', mix(accent, 45, 'var(--slime-shine)'), 'Slime'],
+  'slime-shine': ['Glints', text, 'Slime'],
+
   'room-dark': ['Room, shadows', mix(back, 80, deep), 'Background'],
   'room-wall': ['Room, walls', mix(back, 62, deep), 'Background'],
   'room-sky': ['Room, top of the windows', mix(back, 55, deep), 'Background'],
@@ -137,7 +143,7 @@ export const PARTS = {
 
   wheel: ['Wheel', mix(back, 95), 'Wheel'],
   'wheel-edge': ['Wheel edges', mix(text, 26), 'Wheel'],
-} as const satisfies Record<string, readonly [name: string, from: string, group: string]>
+} satisfies Record<string, [name: string, from: string, group: string]>
 
 export type Key = keyof typeof KEYS
 export type Part = keyof typeof PARTS
@@ -165,6 +171,10 @@ export interface Shape {
   rays: boolean
   /** Moves a hair every few minutes, so nothing burns into an OLED screen. */
   drift?: boolean
+  /** Slime hangs off it: see src/slime. */
+  drip?: boolean
+  /** Its own picture for behind the panes. */
+  wall?: string
 }
 
 /** Corners any look can wear instead of its own. */

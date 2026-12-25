@@ -16,7 +16,7 @@ export const $ = <T extends HTMLElement = HTMLElement>(q: string, from: ParentNo
 export const $$ = <T extends HTMLElement = HTMLElement>(q: string, from: ParentNode = document) => [...from.querySelectorAll<T>(q)]
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
-const svg = (d: string) => new Markup(`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`)
+export const svg = (d: string) => new Markup(`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`)
 export const PATHS = {
   prev: 'M6 5h2v14H6zM20 5v14L9 12z', next: 'M16 5h2v14h-2zM4 5v14l11-7z', play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
   close: 'M5 3l7 7 7-7 2 2-7 7 7 7-2 2-7-7-7 7-2-2 7-7-7-7z', grow: 'M3 3h8v3H6v5H3zM21 21h-8v-3h5v-5h3z', add: 'M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z', min: 'M4 17h16v3H4z',
