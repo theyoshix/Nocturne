@@ -3,6 +3,7 @@ mod asf;
 mod audio;
 mod away;
 mod bee;
+mod brainz;
 mod companion;
 mod covers;
 mod desk;
@@ -38,7 +39,7 @@ use tauri::{AppHandle, DragDropEvent, Emitter, LogicalSize, Manager, PhysicalPos
 
 type Res<T> = Result<T, String>;
 
-struct App { lib: Arc<Library>, duck: mixer::Duck, hark: hark::Hark, away: away::Away, /** Where a small window was put, and where it's been moved to since by a few pixels. */ crept: Mutex<Option<[(i32, i32); 2]>>, talk: Arc<companion::Talk>, web: Web, dir: Arc<Directory>, pods: Arc<Pods>, engine: Engine, shapes: Arc<(Mutex<Vec<i64>>, Condvar)>, big: Mutex<Option<Big>>, slim: Mutex<Shape>, veil: Arc<Veil>, opts: Mutex<Options>, measuring: Arc<AtomicBool>, /** Says there may be songs to listen to. */ study: Arc<(Mutex<bool>, Condvar)>, given: Mutex<Option<Given>>, ear: Arc<Mutex<Ear>>, air: Arc<Mutex<Air>>, guests: Guests, parcel: Mutex<Option<parcels::Open>>, stop: AtomicBool }
+struct App { lib: Arc<Library>, duck: mixer::Duck, hark: hark::Hark, away: away::Away, /** Where a small window was put, and where it's been moved to since by a few pixels. */ crept: Mutex<Option<[(i32, i32); 2]>>, talk: Arc<companion::Talk>, web: Web, brainz: brainz::Brainz, dir: Arc<Directory>, pods: Arc<Pods>, engine: Engine, shapes: Arc<(Mutex<Vec<i64>>, Condvar)>, big: Mutex<Option<Big>>, slim: Mutex<Shape>, veil: Arc<Veil>, opts: Mutex<Options>, measuring: Arc<AtomicBool>, /** Says there may be songs to listen to. */ study: Arc<(Mutex<bool>, Condvar)>, given: Mutex<Option<Given>>, ear: Arc<Mutex<Ear>>, air: Arc<Mutex<Air>>, guests: Guests, parcel: Mutex<Option<parcels::Open>>, stop: AtomicBool }
 /// The station that's on, for the history: what it's called, and its picture.
 #[derive(Default, Clone)]
 struct Air { name: String, cover: String }
@@ -304,6 +305,12 @@ fn write_tags(h: AppHandle, app: State<App>, edits: Vec<tags::Edit>) -> Res<tags
 fn undo_tags(h: AppHandle, app: State<App>) -> Res<tags::Done> { let r = app.lib.undo_tags(|_| {}); let _ = h.emit("scanned", ()); r }
 #[tauri::command(async)]
 fn last_edit(app: State<App>) -> Res<Option<tags::Last>> { app.lib.last_edit() }
+#[tauri::command(async)]
+fn find_tags(app: State<App>, ask: brainz::Ask) -> Res<Vec<brainz::Found>> { app.brainz.find(&ask) }
+#[tauri::command(async)]
+fn open_album(app: State<App>, id: String, recording: String, songs: Vec<brainz::Mine>) -> Res<brainz::Whole> { app.brainz.open(&id, &recording, &songs) }
+#[tauri::command(async)]
+fn find_cover(app: State<App>, id: String, group: String) -> Res<Option<brainz::Art>> { app.brainz.cover(&app.lib, &id, &group) }
 #[tauri::command(async)]
 fn peek_cover(app: State<App>, path: String) -> Res<tags::Pic> { app.lib.peek_cover(Path::new(&path)) }
 #[tauri::command(async)]
@@ -798,6 +805,8 @@ pub fn run() {
             let dir = std::env::var_os("NOCTURNE_DATA").map_or_else(|| a.path().app_data_dir(), |d| Ok(d.into()))?;
             std::fs::create_dir_all(&dir)?;
             let lib = Arc::new(Library::open(&dir)?);
+            // Covers from last time that were found online. The ones that were wanted are in their songs.
+            let _ = std::fs::remove_dir_all(dir.join("finds"));
             a.asset_protocol_scope().allow_directory(&lib.covers, false)?;
             for pictures in ["walls", "art"] {
                 std::fs::create_dir_all(dir.join(pictures))?;
@@ -826,7 +835,7 @@ pub fn run() {
             opts.boot = desk::boots();
             a.manage(Desk::default());
             let study = Arc::new((Mutex::new(true), Condvar::new()));
-            a.manage(App { lib: lib.clone(), duck, hark, away: away::Away::default(), crept: Mutex::new(None), talk: Arc::new(companion::Talk::new()), web: Web::new(), dir: Arc::new(Directory::new()), pods: Arc::new(Pods::new()), engine, shapes, big: Mutex::new(None), slim: Mutex::new(Shape::Full), veil: Arc::default(), opts: Mutex::new(opts.clone()), measuring: Arc::default(), study: study.clone(), given: Mutex::new(None), ear, air, guests, parcel: Mutex::new(None), stop: AtomicBool::new(false) });
+            a.manage(App { lib: lib.clone(), duck, hark, away: away::Away::default(), crept: Mutex::new(None), talk: Arc::new(companion::Talk::new()), web: Web::new(), brainz: brainz::Brainz::new(), dir: Arc::new(Directory::new()), pods: Arc::new(Pods::new()), engine, shapes, big: Mutex::new(None), slim: Mutex::new(Shape::Full), veil: Arc::default(), opts: Mutex::new(opts.clone()), measuring: Arc::default(), study: study.clone(), given: Mutex::new(None), ear, air, guests, parcel: Mutex::new(None), stop: AtomicBool::new(false) });
             let h = a.handle();
             desk::apply(h, &opts);
             h.state::<App>().guests.rules(opts.guests());
@@ -855,7 +864,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![from_bee, listen, away::leave, away::here, sing, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .invoke_handler(tauri::generate_handler![from_bee, find_tags, open_album, find_cover, listen, away::leave, away::here, sing, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
         .build(tauri::generate_context!())
         .expect("Nocturne couldn't start")
         .run(|h, e| match e {

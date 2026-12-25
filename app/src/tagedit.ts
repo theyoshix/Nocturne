@@ -4,6 +4,7 @@ import './tagedit.css'
 import { sure } from './ask'
 import { backend, type Edit, type Pic, type Said } from './backend'
 import { $, $$, el, html, icon, many, rows, tell } from './dom'
+import { findTags } from './findtags'
 import { cover, lib, type Track } from './library'
 import { suggest } from './native'
 
@@ -30,7 +31,7 @@ export function editTags(l: Track[]) {
   const songs = [...new Map(l.map((t) => [t.id, t])).values()].filter((t) => lib.byId.has(t.id)).slice(0, MOST)
   if (!songs.length || document.querySelector('.tags')) return
   const one = songs.length === 1
-  const d = el<HTMLDialogElement>`<dialog class="smart tags ${one && 'one'}" aria-label="Edit tags"><header><h2>Edit tags</h2><p role="status">Reading…</p><button class="no">Cancel</button><button class="yes" disabled>Save</button></header>
+  const d = el<HTMLDialogElement>`<dialog class="smart tags ${one && 'one'}" aria-label="Edit tags"><header><h2>Edit tags</h2><p role="status">Reading…</p><button class="online" title="Search MusicBrainz for tags and a cover" disabled>Find online…</button><button class="no">Cancel</button><button class="yes" disabled>Save</button></header>
     <div class="body"><section class="songs"><div class="bar"><button class="all">Select all</button><button class="number" title="Numbers the selected songs from 1, in this order">Number tracks</button></div><div class="list" role="listbox" aria-multiselectable="true" aria-label="Songs" tabindex="0"></div></section>
     <section class="form"><div class="art"><button aria-label="Change cover" title="Change cover"><img alt=""></button><p></p><div><button class="swap">Change…</button><button class="drop">Remove</button></div></div>
     <div class="fields">${FIELDS.map(([k, name, kind]) => html`<div class="field ${kind} f-${k}" data-k="${k}"><span>${name}<button type="button" class="back" title="Undo" aria-label="Undo ${name}" hidden>${icon.undo}</button><button type="button" class="wipe" title="Clear for all" aria-label="Clear ${name} for all" hidden>${icon.close}</button></span><input type="text" maxlength="2000" aria-label="${name}"><small></small></div>`)}</div><p class="file"></p></section></div></dialog>`
@@ -104,6 +105,16 @@ export function editTags(l: Track[]) {
   const pick = () => void backend.findPic().then((p) => { if (!p) return; for (const id of free()) arts.set(id, p); show() }, oops)
   $('.swap', d).onclick = pick; $('.art > button', d).onclick = pick
 
+  // Only fills in what's here. It's still Save that writes it.
+  $('.online', d).onclick = () => {
+    const ids = free(); if (!ids.length) return
+    findTags(ids.map((id) => ({ id, words: Object.fromEntries(FIELDS.map(([k]) => [k, now(id, k)])), secs: lib.byId.get(id)?.duration ?? 0, pic: arts.get(id) === undefined ? (said.get(id)?.pic ?? null) : arts.get(id) || null })), ({ ids, set, cover }) => {
+      for (const [id, l] of set) for (const [k, v] of Object.entries(l)) put(id, k, v)
+      if (cover) for (const id of ids) arts.set(id, cover)
+      show()
+    })
+  }
+
   const wrong = () => [...typed.values()].some((t) => Object.entries(t).some(([k, v]) => RIGHT[k] && !RIGHT[k][0].test(v.trim())))
   const count = () => {
     const n = songs.filter((t) => changed(t.id)).length
@@ -114,7 +125,7 @@ export function editTags(l: Track[]) {
     for (const f of fields) f.read()
     const id = [...on][0], x = said.get(id)
     file.textContent = on.size > 1 ? '' : x?.stuck ? `${x.file}. Can’t be changed: ${x.stuck}.` : (x?.file ?? '')
-    $<HTMLButtonElement>('.number', d).disabled = busy || free().length < 2
+    $<HTMLButtonElement>('.number', d).disabled = busy || free().length < 2; $<HTMLButtonElement>('.online', d).disabled = busy || !free().length
     art(); count(); list.paint()
   }
 

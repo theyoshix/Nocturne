@@ -437,7 +437,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       ] },
       { title: 'Privacy', rows: [
         doing('Your files', 'Only change when you save in the tag editor. Ratings, play counts and lyrics are stored separately.', () => ({ e: el`<span></span>`, read() {} }), { also: 'privacy tags write' }),
-        doing('Online access', 'Only for radio, podcasts, lyrics and cloud language models, and only when you use them or turn them on.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
+        doing('Online access', 'Only for radio, podcasts, lyrics, finding tags and cloud language models, and only when you use them or turn them on.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
       ] },
       { title: 'Formats', rows: [doing('Supported', 'FLAC, ALAC, WavPack, APE, WAV, AIFF, DSD, MP3, AAC, WMA, Opus and Ogg Vorbis. Radio in MP3, AAC, Opus, Vorbis and FLAC.', () => ({ e: el`<span></span>`, read() {} }), { also: 'format codec' })] },
       { title: 'Reset', rows: [doing('Reset settings', 'Music, ratings, playlists, layouts and colors are kept.', () => button('Reset…', () => void sure('Reset all settings?', 'Music, ratings, playlists, layouts and colors are kept.', 'Reset').then((yes) => { if (yes) { setAudio(AUDIO); const { presets, walls, wallCrops, arts, artCrops, mascot, before } = store.prefs; setPrefs({ ...PREFS, mascot, before, presets, walls, wallCrops, arts, artCrops }); void luna.allow(false).catch(oops); void setOptions(OPTIONS) } })), { also: 'reset default' })] },

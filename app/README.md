@@ -89,7 +89,7 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
   - WMA goes through the decoder in Windows. `src/asf.rs` reads its tags
   - DSD is turned into 88.2 or 96 kHz samples
 - `src-tauri/src/words.rs`: lyrics. A song's own come first (a `.lrc` beside it, or its tags). LRCLIB fills the gaps, only when that's switched
-  on and the Lyrics pane can be seen, one request at a time, and what it finds is kept in the library. Besides the radio, podcasts and Lunaris’s cloud models, `Web::get` is the only thing in Nocturne that goes online
+  on and the Lyrics pane can be seen, one request at a time, and what it finds is kept in the library. Besides the radio, podcasts, finding tags and Lunaris’s cloud models, `Web::get` is the only thing in Nocturne that goes online
 - The library is SQLite, with covers kept small beside it. Stars, hearts and playlists live in the library too, not in your files.
   It keeps a copy of itself every week in `copies/`, the newest four
 
@@ -236,6 +236,14 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
   something else has changed them since. The newest 30 saves are kept, up to about 2 GB
 - Tags Nocturne doesn't know are left as they are. WMA has a writer of its own in `src/asf.rs`
 - `cargo test --lib tags::` edits and undoes copies of every kind of file in `tests-data`
+
+## Finding tags online
+
+- Find online, in the tag editor, asks [MusicBrainz](https://musicbrainz.org) about the songs that are chosen (`src-tauri/src/brainz.rs`, `src/findtags.ts`),
+  and its Cover Art Archive for the cover. One song is looked for by its title and album, more by their album. Only what's in the boxes at the top is sent
+- Pressings of the same album are folded into one row. Songs are matched by title, length and place, so another script is no trouble
+- What's ticked only fills in the tag editor. A genre you've chosen, and names in our letters when the found ones aren't, start out unticked
+- MusicBrainz allows one question a second and is often busy, so there's a wait between them, and a few tries
 
 ## The radio
 

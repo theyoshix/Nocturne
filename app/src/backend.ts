@@ -50,6 +50,11 @@ export interface Match { id: number; title: string; artist: string; album: strin
 /** What a song's file says. `stuck` is why it can't be changed, and `pic` the picture inside it. */
 export interface Said { id: number; file: string; words: Record<string, string>; pic: Pic | null; stuck: string | null }
 export interface Pic { name: string; w: number; h: number; size: number }
+/** What to look for online. One song goes by its title, more by their album; the rest only helps to pick the right one. */
+export interface Sought { title: string; artist: string; album: string; songs: number; secs: number }
+export interface Hit { id: string; group: string; title: string; artist: string; date: string; kind: string; songs: number; recording: string }
+/** An album from MusicBrainz. `song` is which of yours that track is. */
+export interface Whole { album: string; artist: string; date: string; genre: string; discs: number; tracks: { disc: number; no: number; of: number; title: string; artist: string; secs: number; song: number | null }[] }
 /** An empty word takes it out. `cover` is a picture's path, or empty to take out the one that's there. */
 export interface Edit { id: number; set: Record<string, string>; cover?: string }
 export interface Saved { saved: number; lost: [id: number, file: string, why: string][] }
@@ -254,6 +259,10 @@ export interface Backend {
   showData(): void
   window(what: 'min' | 'max' | 'close' | 'drag'): void
   readTags(ids: number[]): Promise<Said[]>
+  /** These three go online, to MusicBrainz and its Cover Art Archive. */
+  findTags(ask: Sought): Promise<Hit[]>
+  openAlbum(id: string, recording: string, songs: { id: number; title: string; no: number; disc: number; secs: number }[]): Promise<Whole>
+  findCover(id: string, group: string): Promise<(Pic & { path: string }) | null>
   /** Hears `tagging` as it goes, and `scanned` once it's done. */
   writeTags(edits: Edit[]): Promise<Saved>
   undoTags(): Promise<Saved>
@@ -324,6 +333,7 @@ async function tauri(): Promise<Backend> {
     async backUp() { const path = await save({ title: 'Save a copy of your library as', defaultPath: `Nocturne ${new Date().toLocaleDateString('en-CA')}.db`, filters: [{ name: 'Nocturne libraries', extensions: ['db'] }] }); if (path) await invoke('back_up', { path }); return !!path },
     async restore() { const path = await open({ title: 'Choose a copy of a library', filters: [{ name: 'Nocturne libraries', extensions: ['db'] }] }); if (path) await invoke('restore', { path }); return !!path },
     async pickCover(album) { const path = await open({ title: 'Choose a cover', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? invoke('set_cover', { album, path }) : null },
+    findTags: (ask) => invoke('find_tags', { ask }), openAlbum: (id, recording, songs) => invoke('open_album', { id, recording, songs }), findCover: (id, group) => invoke('find_cover', { id, group }),
     readTags: (ids) => invoke('read_tags', { ids }), writeTags: (edits) => invoke('write_tags', { edits }), undoTags: () => invoke('undo_tags'), lastEdit: () => invoke('last_edit'),
     async findPic() { const path = await open({ title: 'Choose a cover', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? { ...(await invoke<Pic>('peek_cover', { path })), path } : null },
     spectrum: (n) => invoke('spectrum', { n }), sing: (on, left) => send('sing', { on, left }), full: (on) => send('full', { on }), awake: (on) => send('awake', { on }),
