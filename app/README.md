@@ -166,7 +166,9 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 - Cover: the art as light. The Strip: the queue as signs in a street in the rain; the mouse wheel walks down it, and a click plays a sign.
   Its rain comes down harder where the sound is loud, low notes left and high ones right, lands on the beat, and hangs in the air before a drop.
   The city behind it is `skyline.webp`, 640 pixels across, which `scripts/skyline.py` makes from a big painted one: it finds the real pixels, and
-  what's a window, a neon tube, a sign, a billboard or sky, so all of those can be lit by the music
+  what's a window, a neon tube, a sign, a billboard or sky, so all of those can be lit by the music.
+  Its weather follows the song: drizzle and mist where it's quiet, a downpour where it's loud, the moon in a quiet stretch or a long one without
+  singing, and lightning on a drop
   Voxel: the art in 4,096 columns, with the song lying around the front. Holograms: a solid for every kind of music, with the art wrapped around it
 - Nothing large may flash more than three times in a second, because that can bring on a seizure. No scene flickers, and in very fast music
   `calm` in `mood.ts` has every scene's light sink slowly between the beats.
