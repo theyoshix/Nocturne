@@ -3,6 +3,13 @@
  "art": { "up": "../../../art/Lunaris Pixel/Outfits/Barefoot, umbrella, boots beside 200px.png", "shut": "../../../art/Lunaris Pixel/Outfits/Barefoot, umbrella, boots beside, eyes closed 200px.png", "happy": "../../../art/Lunaris Pixel/Outfits/Barefoot, umbrella, boots beside, happy 200px.png", "down": "../../../art/Lunaris Pixel/Outfits/Barefoot, boots beside 200px.png" },
  "to": "../../src/luna/lunaris-bare.webp",
  "crop": [20, 4, 176, 198],
+ "beside": null,
  "wiggle": [[36, 166, 47, 186, 0, -1], [76, 188, 91, 194, 0, -1]],
- "poses": ["../../../art/Lunaris Pixel/Outfits/Barefoot, hugging knees, boots beside 200px.png", "../../../art/Lunaris Pixel/Outfits/Barefoot, kneeling, boots beside 200px.png"]
+ "poses": ["../../../art/Lunaris Pixel/Outfits/Barefoot, hugging knees, boots beside 200px.png", "../../../art/Lunaris Pixel/Outfits/Barefoot, kneeling, boots beside 200px.png"],
+ "between": ["../../../art/Lunaris Pixel/Outfits/In-betweens/Barefoot, hugging knees 1 of 3, boots beside 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/In-betweens/Barefoot, hugging knees 2 of 3, boots beside 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/In-betweens/Barefoot, hugging knees 3 of 3, boots beside 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/In-betweens/Barefoot, kneeling 1 of 3, boots beside 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/In-betweens/Barefoot, kneeling 2 of 3, boots beside 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/In-betweens/Barefoot, kneeling 3 of 3, boots beside 200px.png"]
 }

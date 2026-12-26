@@ -16,7 +16,10 @@ parts are. Boxes are [left, top, right, bottom], and the last two aren't in it a
   poses  pictures of them sitting in other ways, with the head in the same place: hugging their knees, and kneeling. They may go down past the
          row they sit on, as they're drawn that much higher
   like   another .json that has everything this one leaves out, for the same drawing in other clothes
-With `wiggle` there's one more part at the end, and with `poses` two more after that. A picture may be wider than the usual 144 dots, for what's put down next to them: that's on
+  between  for getting there: three pictures on the way to the first of those poses, and three to the second. In the first of each their feet
+         still dangle
+  beside   the picture with the umbrella set down, only without it. What's left is put next to them while they sit in another way
+With `wiggle` there's one more part at the end, and with `poses` two more after that, then the six of `between`, and then `beside`. A picture may be wider than the usual 144 dots, for what's put down next to them: that's on
 the left.
 The rows of the picture that comes out are PARTS, in that order. See src/luna/sitting.ts and src-tauri/src/sitting.rs, which put her together.
 """
@@ -30,6 +33,8 @@ file = Path(sys.argv[1]); c = json.loads(file.read_text('utf8'))
 if 'like' in c: c = json.loads((file.parent / c['like']).read_text('utf8')) | c
 if 'wiggle' in c: PARTS += ['toes']
 if 'poses' in c: PARTS += ['hugging', 'kneeling']
+if 'between' in c: PARTS += [f'{p} {i}' for p in ('hugging', 'kneeling') for i in (1, 2, 3)]
+if c.get('beside'): PARTS += ['beside']
 pic = lambda n: np.array(Image.open(file.parent / c['art'][n]).convert('RGBA'))
 up, shut, happy, down = (pic(n) for n in ('up', 'shut', 'happy', 'down'))
 H, W = up.shape[:2]
@@ -56,7 +61,18 @@ def over(a, b): o = a.copy(); m = b[..., 3] > 0; o[m] = b[m]; return o
 # With the umbrella set down there's nothing behind the head, so that one shows its shape.
 head = inside(c['head']['in'], c['head'].get('not', ())) & (down[..., 3] > 0)
 body_up, body_down = up.copy(), down.copy(); body_down[inside(c.get('gone', []))] = 0
-poses = [np.array(Image.open(file.parent / p).convert('RGBA')) for p in c.get('poses', [])]
+poses = [np.array(Image.open(file.parent / p).convert('RGBA')) for p in c.get('poses', []) + c.get('between', [])]
+if 'bob' in c:
+    # What floats comes with `sway`, so a pose keeps only them: the largest piece of it.
+    for b in poses:
+        left, best = {(int(y), int(x)) for y, x in zip(*np.nonzero(b[..., 3]))}, set()
+        while left:
+            todo = [left.pop()]; piece = set(todo)
+            while todo:
+                y, x = todo.pop()
+                near = {(y + j, x + i) for j in (-1, 0, 1) for i in (-1, 0, 1)} & left; left -= near; piece |= near; todo += near
+            best = max(best, piece, key=len)
+        m = np.ones(b.shape[:2], bool); m[tuple(np.array(list(best)).T)] = False; b[m] = 0
 for body in (body_up, body_down, *poses):
     body[head] = 0; left = head.copy()
     # When the head drops, what's behind it shows. That can't be known, but it's only a dot or two, so it goes on the way it is above and beside.
@@ -107,6 +123,7 @@ for x0, y0, x1, y1, by in c.get('flick', []):
     ear = flick[y0:y1, x0:x1].copy(); flick[y0:y1, x0:x1] = 0
     part = none(); part[y0:y1, x0:x1] = ear; flick = over(flick, moved(part, lambda x, y: (by, 0)))
 parts = sway + legs + [body_up, body_down, only(down, head), face(shut), face(happy), flick] + more + poses
+if c.get('beside'): b = np.array(Image.open(file.parent / c['beside']).convert('RGBA')); parts.append(only(down, (np.abs(down.astype(int) - b).max(2) > 0) & (down[..., 3] > 0) & ~head))
 assert len(parts) == len(PARTS)
 
 # Only as large as it has to be. The row she sits on and her middle are kept in the same place for everybody.
