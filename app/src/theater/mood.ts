@@ -42,7 +42,8 @@ function follow() {
   const gone = (now - air.tick) / 1000, right = player.t + air.base
   air.tick = now
   // When the next song starts, its time starts over a moment before or after its place is known. Until both are, the clock just runs on.
-  if (air.told) { air.t += gone; if (Math.abs(right - air.t) < 0.7 || air.off > 3) { air.t = right; air.off = 0 } else air.off += gone }
+  // Small corrections are spread out and never go backward, or a beat that's just been would land again.
+  if (air.told) { air.t += gone; const by = right - air.t; if (Math.abs(by) < 0.7) { air.t += Math.max(by * (1 - Math.exp(-gone * 4)), -gone * 0.6); air.off = 0 } else if (air.off > 3) { air.t = right; air.off = 0 } else air.off += gone }
   if (air.busy || now - air.asked < (air.off ? 120 : 400)) return
   air.asked = now; air.busy = true
   void backend.pulse().then((b) => {

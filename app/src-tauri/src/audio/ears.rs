@@ -302,7 +302,7 @@ pub fn heard(bands: &[[f32; BANDS]]) -> Option<Vec<[f32; BANDS]>> {
 }
 
 /// How much is starting, moment by moment. A note that only wavers in pitch doesn't count as a new one.
-fn starts(l: &[[f32; BANDS]], from: usize, to: usize) -> Vec<f32> {
+pub fn starts(l: &[[f32; BANDS]], from: usize, to: usize) -> Vec<f32> {
     let mut out = vec![0.0; l.len()];
     for t in 2..l.len() {
         let was = &l[t - 2];
