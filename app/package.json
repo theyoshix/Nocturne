@@ -6,7 +6,7 @@
   "scripts": {
     "tauri": "tauri",
     "app": "tauri dev",
-    "app:build": "tauri build --config src-tauri/tauri.installer.conf.json",
+    "app:build": "node scripts/tidy.mjs && tauri build --config src-tauri/tauri.installer.conf.json",
     "dev": "vite",
     "build": "npm run check && vite build",
     "check": "tsc --noEmit && node scripts/check-colors.mjs"

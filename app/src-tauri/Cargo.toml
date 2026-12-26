@@ -7,7 +7,8 @@ edition = "2024"
 
 [lib]
 name = "nocturne_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Phones would need "staticlib" and "cdylib" too. They're over a gigabyte with every build.
+crate-type = ["rlib"]
 
 [build-dependencies]
 cc = "1"
@@ -56,9 +57,14 @@ yaml-rust2 = { version = "0.13.2", default-features = false }
 [dev-dependencies]
 windows = { version = "0.62", features = ["Media_Core", "Media_Playback"] }
 
+# Line numbers in errors are all that's needed, and the rest takes gigabytes.
+[profile.dev]
+debug = "line-tables-only"
+
 # Decoding audio files is slow without optimization, even while developing.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 # Its sums are meant to wrap around, as they do in the format itself.
 [profile.dev.package.ape-decoder]

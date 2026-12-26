@@ -5,7 +5,7 @@ The music player. Tauri 2, a Rust engine (`src-tauri/`), and plain TypeScript fo
 ```bash
 npm install
 npm run app         # the app, with live reload (the finished build lands in src-tauri/target/release/nocturne.exe)
-npm run app:build   # the installer
+npm run app:build   # the installer. Clears out old build files first (scripts/tidy.mjs)
 npm run check       # types, and that no color is written in by hand
 cd src-tauri && cargo test   # the engine and the library
 ```
