@@ -17,8 +17,8 @@ export function bench(box: HTMLElement, stage: Stage, most = 2560 * 1440) {
   const me = {
     every: cardless(gl) ? 0.1 : 0, cv, gl, room, fine, sound, art, W: 1, H: 1, ink: {} as Inks, src: '',
     /** Hears what's playing. After this unit 1 holds the pitches and unit 2 the wave. */
-    begin(count: number, dt: number) {
-      sound.hear(count, dt)
+    begin(count: number, dt: number, calm: number) {
+      sound.hear(count, dt, calm)
       send(pitch, 1, count, sound.bands); send(wave, 2, WAVE, sound.wave)
       const sized = fine.fit(cv, me.W, me.H)
       fine.begin(); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(bare)

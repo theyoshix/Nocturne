@@ -44,7 +44,7 @@ export function spectrum(box: HTMLElement, stage: Stage): Scene {
   return {
     draw(m, dt) {
       const ring = store.prefs.visRing, count = ring ? clamp(Math.round(Math.min(b.W, b.H) / 6), 40, 128) : clamp(Math.round(b.W / 13), 20, 160)
-      b.begin(count, dt)
+      b.begin(count, dt, m.calm)
       const dpr = b.cv.width / b.W, l = b.sound.bands, n = Math.max(1, Math.round(count * 0.18))
       let low = 0; for (let i = 0; i < n; i++) low += l[i * 2] / n
       bass = mix(bass, low, step(dt, 14))

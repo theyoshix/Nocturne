@@ -133,7 +133,7 @@ export function holo(box: HTMLElement, { wake, lost }: Stage): Scene {
       p = !moves() || Math.abs(goal - p) > 12 ? goal : p + (goal - p) * step(dt, 4.5)
       if (!held) own = [mix(own[0], Math.round(own[0] / 6.2832) * 6.2832, step(dt, 0.7)), mix(own[1], 0, step(dt, 0.7))]
       change = moves() ? Math.min(1, change + dt / 1.5) : 1; form[2] = moves() ? Math.min(1, form[2] + dt * 1.5) : 1; spin += dt * (0.12 + m.loud * 0.55)
-      tint = tint.map((v, k) => mix(v, aim[k], step(dt, 2.5))) as Rgb; hot = mix(hot, over >= 0 ? 1 : 0, step(dt, 10)); line = mix(line, on === 'line' ? 1 : 0, step(dt, 12)); since = m.beat > 0.97 ? 0 : since + dt
+      tint = tint.map((v, k) => mix(v, aim[k], step(dt, 2.5))) as Rgb; hot = mix(hot, over >= 0 ? 1 : 0, step(dt, 10)); line = mix(line, on === 'line' ? 1 : 0, step(dt, 12)); since = m.struck ? 0 : since + dt
       turn = rot(moves() ? Math.sin(t * 0.11) * 0.07 : 0, moves() ? Math.sin(t * 0.083) * 0.025 : 0)
       const { S, y, cell, ring, rx, rz, tall } = G, layer = (e: Entry) => art.layer(e.src, e.palette[0] ?? '')
 

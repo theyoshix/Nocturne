@@ -57,9 +57,11 @@ export function tunnel(box: HTMLElement, stage: Stage): Scene {
     if (old[0]) copy(gl, old[0], ow, oh, pics[0], w, h)
     for (const t of old) gl.deleteTexture(t)
   }
+  /** How much less there is of each in very fast music, where all that light streaming by would flash. */
+  const SLOWER = { zoom: 0.55, turn: 0.4, swirl: 0.4, bend: 0, fine: 0, ring: 0.35, line: 0.35, dots: 0.35 }
   return {
     draw(m, dt) {
-      if (b.begin(40, dt) || !pics.length) screens()
+      if (b.begin(40, dt, m.calm) || !pics.length) screens()
       at += dt; if (at > 24 || (at > 8 && m.hit > 0.85)) next()
       for (const n of NAMES) now[n] = mix(now[n], WAYS[k][n], step(dt, 0.9))
       const l = b.sound.bands; bass = mix(bass, (l[0] + l[2] + l[4] + l[6] + l[8]) / 5 || 0, step(dt, 16))
@@ -67,7 +69,7 @@ export function tunnel(box: HTMLElement, stage: Stage): Scene {
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, pics[0])
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pics[1], 0); gl.viewport(0, 0, w, h)
       flow.use().int('was', 3).int('wave', 2).int('pitch', 1).num('size', w, h).num('time', m.time).num('dt', dt).num('bass', bass).num('beat', m.beat).num('keep', Math.exp(-dt * 0.95)).num('low', ...ink.low).num('high', ...ink.high).num('peak', ...ink.peak)
-      for (const n of ['zoom', 'turn', 'swirl', 'bend', 'fine', 'ring', 'line', 'dots'] as const) flow.num(n, now[n])
+      for (const n of ['zoom', 'turn', 'swirl', 'bend', 'fine', 'ring', 'line', 'dots'] as const) flow.num(n, now[n] * (1 - SLOWER[n] * m.calm))
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       pics.reverse()
       b.paint()

@@ -16,8 +16,8 @@ export function listener() {
     bands: new Float32Array(0),
     /** Left, right, left, right. About -1 to 1. */
     wave: new Float32Array(WAVE * 2),
-    /** Called for every picture. What it gets is from the last time, so nothing waits. */
-    hear(count: number, dt: number) {
+    /** Called for every picture. What it gets is from the last time, so nothing waits. `calm` is the mood's. */
+    hear(count: number, dt: number, calm: number) {
       if (count !== n) { n = count; raw = null; me.bands = new Float32Array(n * 2); wait = Array<number>(n).fill(0); fall = [...wait] }
       const on = player.on && audible()
       if (on && !asking) { asking = true; void backend.sound(n).then((v) => { if (v.length === n + WAVE * 2) raw = v }, () => {}).finally(() => (asking = false)) }
@@ -28,7 +28,7 @@ export function listener() {
       top = Math.max(high, top - dt * 1.6, -58)
       for (let i = 0; i < n; i++) {
         const want = clamp(1 + (at(i) - top) / 46, 0, 1) ** 1.25, k = i * 2, had = me.bands[k]
-        me.bands[k] = want > had ? had + (want - had) * (1 - Math.exp(-dt * 45)) : had + (want - had) * (1 - Math.exp(-dt * 11))
+        me.bands[k] = want > had ? had + (want - had) * (1 - Math.exp(-dt * (45 - 38 * calm))) : had + (want - had) * (1 - Math.exp(-dt * (11 - 10.5 * calm)))
         // A peak hangs for a moment, and then it drops like anything else.
         if (me.bands[k] >= me.bands[k + 1]) { me.bands[k + 1] = me.bands[k]; wait[i] = 0.45; fall[i] = 0 }
         else if ((wait[i] -= dt) < 0) { fall[i] += dt * 1.5; me.bands[k + 1] = Math.max(me.bands[k], me.bands[k + 1] - fall[i] * dt) }

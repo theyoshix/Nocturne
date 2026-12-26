@@ -54,12 +54,12 @@ export function scope(box: HTMLElement, stage: Stage): Scene {
     return best
   }
   return {
-    draw(_, dt) {
-      const sized = b.begin(32, dt), stereo = store.prefs.visStereo, v = b.sound.wave
+    draw(m, dt) {
+      const sized = b.begin(32, dt, m.calm), stereo = store.prefs.visStereo, v = b.sound.wave
       if (sized || !tex || w !== b.cv.width) screen()
       let apart = 0; for (let i = 0; i < v.length; i += 8) apart += Math.abs(v[i] - v[i + 1])
       split = mix(split, apart / (WAVE / 4) > 0.012 ? 1 : 0, step(dt, 3))
-      const kept = Math.exp(-dt * (stereo ? 13 : 34)), dpr = b.cv.width / b.W, span = 1100, from = steady(v, WAVE - span - 1), sigma = Math.max(0.75, dpr * (b.H > 700 ? 1.5 : 1.05)), size = [b.cv.width, b.cv.height]
+      const kept = Math.exp(-dt * (stereo ? 13 : 34 - 20 * m.calm)), dpr = b.cv.width / b.W, span = 1100, from = steady(v, WAVE - span - 1), sigma = Math.max(0.75, dpr * (b.H > 700 ? 1.5 : 1.05)), size = [b.cv.width, b.cv.height]
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, null)
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, size[0], size[1])
       // What was there fades, all at once when it's changed over.
@@ -67,7 +67,7 @@ export function scope(box: HTMLElement, stage: Stage): Scene {
       fade.use(); gl.drawArrays(gl.TRIANGLES, 0, 3)
       gl.blendFunc(gl.ONE, gl.ONE)
       // What fades is what's added, so it's as bright however many pictures there are in a second.
-      beam.use().int('wave', 2).num('size', size[0], size[1]).num('mode', stereo ? 1 : 0).num('split', split).num('from', from).num('span', span).num('sigma', sigma).num('power', (1 - kept) * 3.8)
+      beam.use().int('wave', 2).num('size', size[0], size[1]).num('mode', stereo ? 1 : 0).num('split', split).num('from', from).num('span', span).num('sigma', sigma).num('power', (1 - kept) * 3.8 * (1 - 0.4 * m.calm))
       for (const part of stereo || split < 0.01 ? [0] : [0, 1]) { beam.num('part', part); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, stereo ? WAVE - 1 : span - 1) }
       b.paint(); const { ink } = b
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tex)

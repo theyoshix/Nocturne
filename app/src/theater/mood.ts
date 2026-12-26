@@ -12,6 +12,11 @@ export interface Mood {
   bands: Float32Array; loud: number; bass: number
   /** Jumps to 1 on every beat and falls away. */
   beat: number
+  /** Did a beat land since the last picture? In very fast music it's only every other one. */
+  struck: boolean
+  /** 1 while the music pulses about three times a second or faster. Anything large that flashed along could bring on a seizure, so then light
+   *  has to sink slowly between the beats. `bands` and `bass` already do. */
+  calm: number
   /** How far the lights are down before a drop, and how much of it is still ringing after. 0 to 1. */
   dim: number; hit: number
   /** Beats in a second, or nought if there's no telling. */
@@ -31,7 +36,8 @@ function study() {
 }
 
 export function moods(): (dt: number, words: boolean) => Mood {
-  const m: Mood = { time: 0, bands: new Float32Array(8), loud: 0, bass: 0, beat: 0, dim: 0, hit: 0, pace: 0, words: 0 }
+  const m: Mood = { time: 0, bands: new Float32Array(8), loud: 0, bass: 0, beat: 0, struck: false, calm: 0, dim: 0, hit: 0, pace: 0, words: 0 }
+  let clock = 0, trough = 0, crest = 0, up = false, odd = false, rises: number[] = []
   let live: number[] | null = null, asked = 0, top = 0.4, flow = 0
   /** Without a score there's only what can be heard now, evened out so a quiet station moves as much as a loud one. */
   const hear = (): number[] | null => {
@@ -64,7 +70,17 @@ export function moods(): (dt: number, words: boolean) => Mood {
       // Nothing to go by: it breathes.
       if (!want) want = Array.from({ length: 8 }, (_, b) => 0.34 + 0.2 * Math.sin(m.time * (0.9 + b * 0.23) + b * 1.7))
     }
-    for (let b = 0; b < 8; b++) { const v = want?.[b] ?? 0, by = v - m.bands[b]; m.bands[b] += by * (1 - Math.exp(-dt * (by > 0 ? 34 : on ? 9 : 3))) }
+    // How fast it pulses is heard, and not only read off the tempo, which can be out by half.
+    clock += dt
+    const now = want ? (Math.max(want[0], want[1]) + Array.from(want).reduce((a, v) => a + v, 0) / 8) / 2 : 0
+    if (up) { crest = Math.max(crest, now); if (now < crest - 0.1) { up = false; trough = now } }
+    else { trough = Math.min(trough, now); if (now > trough + 0.12) { up = true; crest = now; rises = [...rises.slice(-2), clock] } }
+    const fast = on && (m.pace > 2.85 || (rises.length > 2 && clock - rises[0] < 1.05 && rises[2] - rises[0] < 0.7))
+    m.calm += ((fast ? 1 : 0) - m.calm) * (1 - Math.exp(-dt * (fast ? 10 : 0.3)))
+    const landed = beat > m.beat + 0.02
+    if (landed) odd = !odd
+    m.struck = landed && (m.calm < 0.5 || odd)
+    for (let b = 0; b < 8; b++) { const v = want?.[b] ?? 0, by = v - m.bands[b]; m.bands[b] += by * (1 - Math.exp(-dt * (by > 0 ? 34 : on ? 9 - 8 * m.calm : 3))) }
     m.loud = m.bands.reduce((a, v) => a + v, 0) / 8
     m.bass = Math.max(m.bands[0], m.bands[1])
     m.beat = beat; m.dim += (dim - m.dim) * (1 - Math.exp(-dt * (dim > m.dim ? 8 : 30))); m.hit = hit

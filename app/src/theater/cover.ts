@@ -12,7 +12,7 @@ export function cover(box: HTMLElement): Scene {
   let of = ''
   return {
     draw(m) {
-      hot.style.opacity = (Math.min(1, m.bass * 0.55 + m.beat * 0.12 + m.hit * 0.5) * (1 - m.dim * 0.9)).toFixed(3)
+      hot.style.opacity = (Math.min(1, m.bass * 0.55 + m.beat * 0.12 * (1 - m.calm) + m.hit * 0.5) * (1 - m.dim * 0.9)).toFixed(3)
       cool.style.opacity = ((0.5 + m.loud * 0.3 + m.hit * 0.2) * (1 - m.dim * 0.75)).toFixed(3)
       stand.style.opacity = (1 - m.dim * 0.55).toFixed(3)
       stand.style.scale = (1 + m.bass * 0.012 + m.hit * 0.03).toFixed(4)

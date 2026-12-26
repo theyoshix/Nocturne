@@ -168,6 +168,8 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
   The city behind it is `skyline.webp`, 640 pixels across, which `scripts/skyline.py` makes from a big painted one: it finds the real pixels, and
   what's a window, a neon tube, a sign, a billboard or sky, so all of those can be lit by the music
   Voxel: the art in 4,096 columns, with the song lying around the front. Holograms: a solid for every kind of music, with the art wrapped around it
+- Nothing large may flash more than three times in a second, because that can bring on a seizure. No scene flickers, and in very fast music
+  `calm` in `mood.ts` has every scene's light sink slowly between the beats.
 - They're written for WebGL as it is, without a library. It draws 60 times a second at most, and not at all once the music's stopped. At 4K
   The Strip takes an RTX 4090 half a millisecond per picture. `sharp` in `gl.ts` measures that, and draws less sharply on slower cards
 

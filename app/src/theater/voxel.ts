@@ -77,7 +77,7 @@ export function voxel(box: HTMLElement, { wake, lost }: Stage): Scene {
     draw(m, dt) {
       if (!W || !now) return
       const t = player.track, s = player.mine && shapeOf(player.mine)
-      turn = Math.min(1, turn + dt / 1.7); since = m.beat > 0.97 ? 0 : since + dt
+      turn = Math.min(1, turn + dt / 1.7); since = m.struck ? 0 : since + dt
       if (!held) own = mix(own, Math.round(own / (Math.PI * 2)) * Math.PI * 2, step(dt, 0.5))
       glow = glow.map((v, k) => mix(v, aim[k], step(dt, 2.5))) as Rgb; over = mix(over, on ? 1 : 0, step(dt, 12))
       if (s !== had) { had = s; if (s?.length) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shape); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, s.length, 1, 0, gl.RED, gl.UNSIGNED_BYTE, s); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4) } }

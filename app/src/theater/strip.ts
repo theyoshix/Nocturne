@@ -3,6 +3,8 @@
 //
 // One small program works out every pixel. The city at the end of the street is pixel art, made by scripts/skyline.py from a painted one. It's
 // lit anew for every picture, at its own small size, and the street and the water both look at that.
+//
+// Nothing large may flash more than three times in a second, because that can bring on a seizure. So lights fade or go out once: they never flicker.
 import { $, clamp, el } from '../dom'
 import { player } from '../player'
 import { moves } from '../store'
@@ -10,7 +12,7 @@ import { ALL, covers, free, light, mix, program, sharp, step, surface, token, ty
 import { lineup, type Entry } from './lineup'
 import type { Scene, Stage } from '.'
 
-const MAX = 9, VIEW = 0.72, EYE = 0.98, SIZE = 512
+const MAX = 9, WAVES = 10, LIFE = 2.8, VIEW = 0.72, EYE = 0.98, SIZE = 512
 /** How large one of the skyline's pixels is at the end of the street, how many there are across and up, and where the first one is. */
 const DOT = 0.001775, ACROSS = 640, UP = 231, LEFT = -0.633
 
@@ -29,7 +31,7 @@ vec3 haze(float x, float y) { vec3 g = mix(ca, cb, smoothstep(-.6, .9, x)); retu
 
 /** The city, one dot for each of its pixels. It goes on past its sides, over and over. */
 const CITY = `${BOTH}
-uniform sampler2D shot; uniform int first; uniform vec2 size; uniform float layer[${MAX}], bands[8], punch, ready;
+uniform sampler2D shot; uniform int first; uniform vec2 size; uniform float layer[${MAX}], bands[8], punch, ready, dark;
 float loud(float x) { float k = clamp(x, 0., 1.) * 7., i = floor(k); return mix(bands[int(i)], bands[int(min(7., i + 1.))], smoothstep(0., 1., k - i)); }
 vec3 lin(vec3 c) { return c * c * (c * .3 + .7); }
 // Made-up lettering, three across: another character for every number.
@@ -43,6 +45,8 @@ void main() {
   if (ready > .5 && t.y >= 0) {
     vec3 art = lin(texelFetch(shot, t, 0).rgb), own = floor(texelFetch(shot, t + ivec2(0, ${UP * 2}), 0).rgb * 255. + .5); vec2 what = texelFetch(shot, t + ivec2(0, ${UP}), 0).rg; int kind = int(what.g * 6.375 + .5);
     float lum = dot(art, vec3(.3, .59, .11)), id = own.r + float(turn) * 57., far_ = smoothstep(.004, .05, lum);
+    // Before a drop the lights go out block by block, each of them only once.
+    float block = h1(floor(float(dot_.x) / 34.) + 11.) * .62 + h1(id) * .12, live = 1. - smoothstep(block, block + .2, dark);
     // What's hazy in it takes the color of the air tonight.
     vec3 hue = air * .7 + low * .5 + glow * .12; hue /= max(.001, dot(hue, vec3(.3, .59, .11)));
     vec3 wall = mix(art, lum * hue, .62 * far_) * 1.5 + sky * .25 * far_;
@@ -53,18 +57,19 @@ void main() {
       float home = step(.16, h1(id * 1.7 + floor(time / 9. + h1(id) * 9.) * 3.1)); c = mix(wall * .3, art * (1.7 + .9 * here * here), home);
     } else if (kind == 2) c = mix(art, art * glow / max(.05, max(glow.r, max(glow.g, glow.b))), .3) * (1.1 + 3.2 * here * here + 1.6 * punch) + glow * .06;
     else if (kind == 3) c = art * .3 + red * (.4 + 1.8 * step(.55, fract(time * .5 + own.r * .37)));
-    else if (kind == 4) { // signs: now and then a letter changes, and one that's worn out stutters
-      float page = floor(time * .4 + h1(id + 5.) * 7.), bad = step(.9, h1(own.r + 2.)), up = mix(1., step(.35, h1(floor(time * 11.) + own.r)), bad), ink = own.g < 3.5 ? glyph(ivec2(own.gb), id + page * step(.8, h1(id + page)) * 13.) : 0.;
+    else if (kind == 4) { // signs: now and then a letter changes, and one that's worn out goes off for a while
+      float page = floor(time * .4 + h1(id + 5.) * 7.), bad = step(.9, h1(own.r + 2.)), up = mix(1., step(.35, h1(floor(time * .8) + own.r)), bad), ink = own.g < 3.5 ? glyph(ivec2(own.gb), id + page * step(.8, h1(id + page)) * 13.) : 0.;
       c = art * (.35 + .5 * here) + (art * 1.6 + .12) * ink * up * (1.2 + 2.2 * here + 1.2 * punch);
     } else if (kind == 5) { // meters
       vec2 q = own.gb; float bar = floor(q.x / 2.), v = loud(fract(bar * .137 + own.r * .3)) * 13.; c = vec3(.002) + mix(ca, cb, q.y / 13.) * step(q.y, v) * step(.5, mod(q.x, 2.) + step(20., q.x) * 0.) * 1.5;
     }
+    if (kind > 0 && kind < 6) c = mix(wall * .25, c, live);
   }
   // A billboard on the last roof, with an album that's coming up.
   ivec2 b = ivec2(t.x - 604, at.y - 62);
   if (b.x >= -1 && b.x <= 30 && b.y >= -1 && b.y <= 30) {
     int who = min(1 + ((turn % 2) + 2) % 2, n - 1); vec2 a = (vec2(b) + .5) / 30.; bool rim = b.x < 0 || b.y < 0 || b.x > 29 || b.y > 29;
-    c = rim ? col[max(0, who)] * (.8 + 1.5 * punch) + .02 : lin(textureLod(art, vec3(a.x, 1. - a.y, layer[max(0, who)]), 4.).rgb) * (1. - .22 * float(b.y & 1)) * 1.3; open = 0.;
+    c = rim ? col[max(0, who)] * (.8 + 1.5 * punch) + .02 : lin(textureLod(art, vec3(a.x, 1. - a.y, layer[max(0, who)]), 4.).rgb) * (1. - .22 * float(b.y & 1)) * 1.3; c *= 1. - smoothstep(.3, .6, dark); open = 0.;
   } else if ((b.x == 3 || b.x == 26) && b.y < 0 && b.y > -9) { c = air * .12; open = 0.; }
   // Traffic, behind everything.
   if (open > .5) for (int l = 0; l < 4; l++) {
@@ -75,7 +80,7 @@ void main() {
 }`
 
 const STREET = `${BOTH}
-uniform vec2 res; uniform float mx, hz, unit, bass, neon, wave, punch, power, shine, fall, rush, beats, bands[8], fat; uniform vec4 pos[${MAX}], par[${MAX}], tpos; uniform float hot[${MAX}]; uniform sampler2D words, city;
+uniform vec2 res; uniform float mx, hz, unit, bass, neon, punch, power, shine, fall, rush, lean, bands[8], fat; uniform vec3 waves[${WAVES}]; uniform vec4 pos[${MAX}], par[${MAX}], tpos; uniform float hot[${MAX}]; uniform sampler2D words, city;
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }
 // How loud it is in this part of the street: the lowest sounds on the left, the highest on the right.
 float loud(float x) { float k = clamp(x, 0., 1.) * 7., i = floor(k); return mix(bands[int(i)], bands[int(min(7., i + 1.))], smoothstep(0., 1., k - i)); }
@@ -139,13 +144,14 @@ void main() {
     float wet = smoothstep(.34, .6, noise(g * vec2(.9, .5) + 3.) * .7 + noise(g * 2.7) * .3), grit = noise(g * 60.);
     vec2 w = (vec2(noise(g * vec2(11, 5) + time * .35), noise(g * vec2(11, 5) - time * .3 + 40.)) - .5) * vec2(.35, 1.) * mix(.09, .022, wet);
     w += (vec2(noise(g * 46.), grit) - .5) * vec2(.3, 1.) * mix(.12, .0, wet);
-    // Every beat goes out over the water from the sign that's playing.
-    vec2 f = g - vec2(pos[0].x, pos[0].z - .1); float r = length(f), out_ = r - wave * 3.2, ring = sin(out_ * 13.) * exp(-out_ * out_ * 3.5) * punch * exp(-r * .3) + sin(r * 15. - time * 9.) * exp(-r * .7) * bass * .4;
+    // Every beat goes out over the water from the sign that's playing. The ones before it are still on their way, wider and weaker.
+    vec2 f = g - vec2(pos[0].x, pos[0].z - .1); float r = length(f), ring = sin(r * 15. - time * 9.) * exp(-r * .7) * max(bands[0], bands[1]) * .2;
+    for (int k = 0; k < ${WAVES}; k++) { float out_ = r - waves[k].x * 3.2; ring += sin(out_ * 13.) * exp(-out_ * out_ * 3.5 / (1. + .5 * waves[k].x)) * waves[k].y * .62 * exp(-r * .2); }
     w += f / max(r, .1) * ring * .05;
     // The rain lands: some of it whenever, as much as there's high sound, and a whole lot of it on the beat.
     float here = clamp(p.x / res.x, 0., 1.), keen = max(bands[5], max(bands[6], bands[7])), near = exp(-t * .16); vec3 drops = vec3(0);
     for (int k = 0; k < 2; k++) { float fk = float(k), s = .3 + fk * .16, own = h2(floor(g / s) + fk * 40.), ph = fall * .5 + own * 7.; drops += land(g, s, floor(ph) * 3.7 + fk * 19., fract(ph) * 1.2, (.06 + .5 * keen) * (.4 + loud(here))); }
-    drops += land(g + .13, .42, beats * 5.3, wave, .75 * punch / max(.05, exp(-wave * 2.2))) * 1.7;
+    for (int k = 0; k < ${WAVES}; k++) if (waves[k].x < .9) drops += land(g + .13, .42, waves[k].z * 5.3, waves[k].x, .75 * waves[k].y) * 1.7 * smoothstep(.9, .5, waves[k].x);
     w += drops.xy * near * mix(.1, .3, wet);
     vec3 m = vec3(rd.x + w.x * calm, max(.0006, -rd.y + w.y * calm), 1);
     float steep = min(1., -rd.y * 1.1), rough = mix(.3, .03, wet) * min(1., .35 + t * .12);
@@ -162,8 +168,8 @@ void main() {
   // Rain, near and far. It comes down harder where its part of the sound is loud, and before a drop it hangs in the air as beads.
   float side = clamp(p.x / res.x, 0., 1.), much = loud(side); vec3 lamp = mix(ca, cb, smoothstep(.1, .9, side));
   for (int k = 0; k < 4; k++) {
-    float fk = float(k), sc = 62. + fk * fk * 34. + fk * 26., thin = .3 / (1. + fk * .15); vec2 u = vec2(p.x - p.y * (.03 + .05 * rush), -p.y) / unit; float id = floor(u.x * sc), own = h1(id + fk * 57.);
-    float y = u.y * (1.1 + fk * .8) + fall * (1.5 + own * .8) + own * 37., cell = floor(y), f = fract(y), on = step(1. - (.05 + .42 * much * much + .1 * punch), h1(id * 1.3 + cell * 31. + fk * 7.));
+    float fk = float(k), sc = 62. + fk * fk * 34. + fk * 26., thin = .3 / (1. + fk * .15); vec2 u = vec2(p.x - p.y * (.03 + .05 * lean), -p.y) / unit; float id = floor(u.x * sc), own = h1(id + fk * 57.);
+    float y = u.y * (1.1 + fk * .8) + fall * (1.5 + own * .8) + own * 37., cell = floor(y), f = fract(y), on = smoothstep(0., .07, h1(id * 1.3 + cell * 31. + fk * 7.) - 1. + .08 + .42 * much * much + .06 * punch);
     float tail = mix(.012, .2 + .12 * much, rush), drop = smoothstep(1. - tail - .02, 1. - .02, f) * smoothstep(1., .99, f), wide = max(thin * (.15 + .85 * smoothstep(1. - tail, 1., f)), .6 * sc / unit), across = smoothstep(wide, 0., abs(fract(u.x * sc) - .5));
     c += drop * across * on / (1. + fk * .45) * (c * 1.1 + lamp * (.1 + .75 * much * much + .5 * punch * bass) + haze(0., .1) * .25) * mix(1., power, .5);
   }
@@ -208,7 +214,9 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
   img.onload = () => { if (gone) return; gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, shot); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, img); ready = 1; wake() }
   img.src = new URL('./skyline.webp', import.meta.url).href
   const lens = () => { const w = box.clientWidth, h = box.clientHeight, narrow = w < 760, unit = Math.min(h, w * (narrow ? 0.9 : 0.5)); return { w, h, mx: w * (narrow ? 0.4 : w < 1150 ? 0.62 : 0.55), hz: h / 2 + unit * 0.02, unit, narrow } }
-  let L = lens(), span: Rgb = [-1, 1, 0.5], p = lineup()[1], peek = 0, away = 0, over = -1, shown: (ReturnType<typeof stand> & { t: Entry; i: number })[] = [], hue: number[] | null = null, wrote = '', since = 0, age = 9, dark = 0, fall = 0, rush = 1, beats = 0, usual = 0
+  let L = lens(), span: Rgb = [-1, 1, 0.5], p = lineup()[1], peek = 0, away = 0, over = -1, shown: (ReturnType<typeof stand> & { t: Entry; i: number })[] = [], hue: number[] | null = null, wrote = '', since = 0, age = 9, dark = 0, fall = 0, rush = 1, lean = 1, beats = 0, usual = 0, was = 0, punch = 0, waves: { age: number; much: number; id: number }[] = []
+  /** How loud it's been: up at once, and down slowly, so what the rain does outlasts the sound. */
+  const lately = new Float32Array(8)
   const spot = (x: number, y: number, z: number): [number, number] => [L.mx + ((x / z) * L.unit) / VIEW, L.hz - ((y - EYE) / z / VIEW) * L.unit]
   const corners = (g: (typeof shown)[0]) => [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([a, b]) => spot(g.x + Math.cos(g.yaw) * a * g.s, g.y + b * g.s, g.z - Math.sin(g.yaw) * a * g.s))
   const under = (x: number, y: number) => shown.find((g) => g.on > 0.4 && corners(g).every(([ax, ay], i, c) => { const [bx, by] = c[(i + 1) % 4]; return (bx - ax) * (y - ay) - (by - ay) * (x - ax) >= 0 }))
@@ -252,22 +260,30 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
       age += dt
       // Without beats known ahead, a sudden thump will do.
       usual = mix(usual, m.bass, step(dt, 3))
-      const hit = m.pace ? m.beat > 0.9 && since > 0.12 : m.bass > usual + 0.14 && since > 0.28
-      since = hit ? 0 : since + dt; if (hit) beats = (beats + 1) % 997
+      const hit = player.on && since > 0.28 && (m.pace ? m.beat > was + 0.02 : m.bass > usual + 0.14)
+      was = m.beat; since = hit ? 0 : since + dt
+      // Every beat's wave lives its own life, so a new one never cuts the last one short. They hurry a little once the music stops.
+      for (const w of waves) w.age += dt * (player.on ? 1 : 1.7)
+      waves = waves.filter((w) => w.age < LIFE)
+      if (hit) { waves.unshift({ age: 0, much: 0, id: (beats = (beats + 1) % 997) }); waves.length = Math.min(waves.length, WAVES) }
+      const force = 0.35 + m.bass * 0.65
+      if (waves[0]?.age < 0.1) waves[0].much = Math.max(waves[0].much, force)
+      // The light swells into a beat from wherever the last one left it.
+      punch = player.on && since < 0.08 ? Math.max(punch, mix(punch, force, step(dt, 38))) : punch * Math.exp(-dt * 2.2)
+      for (let k = 0; k < 8; k++) lately[k] = mix(lately[k], m.bands[k], step(dt, m.bands[k] > lately[k] ? 12 : 1.4))
       // The rain hangs still before a drop, and then it all comes down.
       rush = mix(rush, player.on ? clamp((1 - m.dim * 1.15) * (0.5 + m.loud * 0.8) + m.hit * 0.8, 0.015, 1.5) : 0.1, step(dt, m.hit > 0.3 ? 20 : 4))
+      lean = mix(lean, Math.min(1, rush), step(dt, 0.7))
       fall = moves() ? (fall + dt * rush * 2.6) % 4096 : fall
-      // The power doesn't go smoothly: it stutters on the way out, and comes back all at once.
-      dark = m.dim > 0.3 && Math.sin(m.time * 61) * Math.sin(m.time * 23) > 0.75 - m.dim * 0.4 ? 1 : m.dim
-      const tube = age > 0.9 || !moves() ? 1 : Math.sin(age * 47) * Math.sin(age * 23) > 0.25 - age ? Math.min(1, 0.4 + age) : 0.06
+      dark = m.dim
+      const tube = age > 0.9 || !moves() ? 1 : 0.06 + 0.94 * (age / 0.9) ** 2
       const both = (q: typeof far) => q.num('time', m.time % 1000).int('n', shown.length).num('span', ...span).list('col', 3, col).num('ca', ...(hue!.slice(0, 3) as Rgb)).num('cb', ...(hue!.slice(3) as Rgb))
 
-      const punch = player.on ? Math.exp(-since * 2.2) * (0.35 + m.bass * 0.65) : 0
       fine.fit(cv, L.w, L.h)
       art.bind(0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tubes); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, shot); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null)
       fine.begin()
       gl.bindFramebuffer(gl.FRAMEBUFFER, city.fb); gl.viewport(0, 0, city.w, city.h)
-      both(far.use()).int('first', city.first).num('size', city.w, city.h).list('layer', 1, layer).list('bands', 1, m.bands).num('punch', punch).num('ready', ready); gl.drawArrays(gl.TRIANGLES, 0, 3)
+      both(far.use()).int('first', city.first).num('size', city.w, city.h).list('layer', 1, layer).list('bands', 1, m.bands).num('punch', punch).num('ready', ready).num('dark', dark); gl.drawArrays(gl.TRIANGLES, 0, 3)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, city.tex); gl.generateMipmap(gl.TEXTURE_2D)
 
       const k = cv.width / L.w, z = 3, left = ((Math.max(4, L.w * 0.03) - L.mx) / L.unit) * VIEW * z, half = Math.min(1.5, (-0.8 - left) / 2)
@@ -275,8 +291,9 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
       both(near.use()).list('pos', 4, pos).list('par', 4, par).list('hot', 1, shown.map((g) => (g.i === over ? 1 : 0)))
         .num('tpos', left + half, 0.93, z, half).num('neon', L.narrow ? 0 : tube * (1 - m.words) * (1 - m.dim * 0.55))
         .num('res', cv.width, cv.height).num('mx', L.mx * k).num('hz', L.hz * k).num('unit', L.unit * k)
-        .num('bass', m.bass * 0.9).num('fall', fall).num('rush', Math.min(1, rush)).num('beats', beats).list('bands', 1, m.bands).num('wave', since).num('punch', punch).num('fat', (L.unit * k * DOT) / VIEW)
-        .num('power', ((1 - dark * 0.98) ** 1.8 + m.hit * 0.5) * (1 - m.words * 0.45)).num('shine', ((1 - dark * 0.9) ** 1.4 + m.hit * 0.45) * (1 - m.words * 0.45))
+        .num('bass', m.bass * 0.9).num('fall', fall).num('rush', Math.min(1, rush)).num('lean', lean).list('bands', 1, lately).num('punch', punch)
+        .list('waves', 3, Array.from({ length: WAVES }, (_, k) => { const w = waves[k]; return w ? [w.age, w.much * step(w.age, 9) * (1 - w.age / LIFE) ** 1.6, w.id] : [9, 0, 0] }).flat()).num('fat', (L.unit * k * DOT) / VIEW)
+        .num('power', (1 - dark ** 2.4 * 0.98 + m.hit * 0.5) * (1 - m.words * 0.45)).num('shine', ((1 - dark * 0.9) ** 1.4 + m.hit * 0.45) * (1 - m.words * 0.45))
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       fine.end()
     },
