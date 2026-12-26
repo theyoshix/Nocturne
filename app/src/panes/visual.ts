@@ -3,6 +3,8 @@
 import { $, el, icon, tell } from '../dom'
 import { ACTS } from '../keys'
 import { onMenu, openMenu, type Item } from '../menu'
+import { perched } from '../luna/perch'
+import { who } from '../luna/who'
 import { player } from '../player'
 import { changed, setPrefs, store } from '../store'
 import type { Scene, Stage } from '../theater'
@@ -29,7 +31,7 @@ export function visual(box: HTMLElement): View {
   }
   const ask = () => { raf ||= requestAnimationFrame(loop) }
   const wake = () => { if (!seen()) return; if (on !== want()) return void put(); still = 0; if (!raf && scene) { last = performance.now() - 17; ask() } }
-  const stage: Stage = { wake, lost: () => setTimeout(() => { drop(); wake() }, 600) }
+  const stage: Stage = { wake, lost: () => setTimeout(() => { drop(); wake() }, 600), elsewhere: (second) => perched.now[+second] || (store.prefs.roams && !!who.small) }
   async function put() {
     drop()
     const me = turn, id = (on = want())
@@ -43,7 +45,9 @@ export function visual(box: HTMLElement): View {
   pick.onclick = () => openMenu({ items: scenes() }, pick)
   $('.big', box).onclick = big; view.ondblclick = big
   onMenu(view, () => ({ items: [...scenes(), '-', ...(scene?.menu?.() ?? []), '-', { say: 'Theater', note: 'F', run: big }] }))
-  changed.add((kind, k) => { if (kind !== 'prefs' || !k.startsWith('vis')) return; scene?.fresh('skin'); wake() })
+  changed.add((kind, k) => { if (kind !== 'prefs') return; if (k === 'roams') return wake(); if (!k.startsWith('vis')) return; scene?.fresh('skin'); wake() })
+  // Whoever's on a pane, or out on other windows, isn't in the picture too.
+  perched.subs.add(wake)
   document.addEventListener('visibilitychange', wake); addEventListener('focus', wake)
   return {
     rest: drop,

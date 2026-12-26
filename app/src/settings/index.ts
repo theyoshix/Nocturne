@@ -31,7 +31,14 @@ export function settings(root: HTMLElement, state: { folders: string[]; version:
     live.push(() => { const s = typeof r.note === 'function' ? r.note() : (r.note ?? ''); if (note.textContent !== s) note.textContent = s; note.hidden = !s; un.hidden = !r.undo?.changed(); if (!searching()) e.hidden = r.when?.() === false; c.read() })
     return e
   }
-  const card = (c: Card, rows = c.rows) => { const e = el`<section class="card ${c.wide && 'wide'}"><h2>${c.title}</h2></section>`; e.append(...rows.map(row)); return e }
+  const card = (c: Card, rows = c.rows) => { const e = el`<section class="card ${c.wide && 'wide'}"><h2>${c.title}</h2></section>`; if (!c.fold || searching()) { e.append(...rows.map(row)); return e }
+    // Its rows are only made once it's opened.
+    const b = el<HTMLButtonElement>`<button class="fold" aria-expanded="false"><b>${c.title}</b><small></small></button>`, inside = el`<div hidden></div>`, say = $('small', b)
+    b.onclick = () => { const on = inside.hidden; if (on && !inside.firstChild) { const n = live.length; inside.append(...rows.map(row)); for (const f of live.slice(n)) f() } inside.hidden = !on; b.ariaExpanded = String(on) }
+    live.push(() => { const s = c.fold!(); if (say.textContent !== s) say.textContent = s })
+    $('h2', e).replaceChildren(b); e.append(inside)
+    return e
+  }
   const searching = () => !!find.value.trim()
 
   const tabs = () => { for (const b of $$('[data-p]', rail)) { const p = all.find((x) => x.id === b.dataset.p)!, on = p === page && !searching(); b.ariaSelected = String(on); b.tabIndex = p === page ? 0 : -1; const s = p.say(), m = $('small', b); if (m.textContent !== s) m.textContent = s } if (!searching()) says.textContent = page.say() }
@@ -60,6 +67,8 @@ export function settings(root: HTMLElement, state: { folders: string[]; version:
     void lookRoom().then(refresh)
     if (page.id === 'sound') void backend.devices().then((l) => { win.devices = l; refresh() }, (e) => tell(String(e)))
     if (page.id === 'podcasts' && !win.podsFolder) void backend.podsFolder().then((f) => { win.podsFolder = f; refresh() }, () => {})
+    // What's asked for may be in a part that's closed.
+    if (name) { const at = page.cards.findIndex((c) => c.fold && c.rows.some((r) => r.name === name)); if (at >= 0) $$('.card', flow)[at]?.querySelector<HTMLElement>('.fold[aria-expanded=false]')?.click() }
     if (name) { const r = $$('.row', body).find((x) => x.dataset.name === name); r?.scrollIntoView({ block: 'center' }); r?.classList.add('here'); setTimeout(() => r?.classList.remove('here'), 1600); r?.querySelector<HTMLElement>('button:not(.un), input, select')?.focus({ preventScroll: true }) } else if (fresh) $(`[data-p="${page.id}"]`, rail).focus({ preventScroll: true })
   }
   rail.append(...all.map((p) => { const b = el`<button role="tab" data-p="${p.id}">${icon[p.icon]}<span><b>${p.name}</b><small></small></span></button>`; b.onclick = () => open(p.id); return b }))

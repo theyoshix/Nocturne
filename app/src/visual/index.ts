@@ -16,7 +16,7 @@ const shared = (id: string, get: () => Promise<Make>) => async (into: HTMLElemen
     // Whoever has it now is asked, and not whoever had it made.
     it = { id, box, stage, scene: null! }
     into.append(box)
-    try { it.scene = make(box, { wake: () => it.stage.wake(), lost: () => { it.dead = true; if (left?.scene === it.scene) clear(); else it.stage.lost() } }) } catch (e) { box.remove(); throw e }
+    try { it.scene = make(box, { wake: () => it.stage.wake(), lost: () => { it.dead = true; if (left?.scene === it.scene) clear(); else it.stage.lost() }, elsewhere: (second) => !!it.stage.elsewhere?.(second) }) } catch (e) { box.remove(); throw e }
   }
   const { scene, box } = it
   it.stage = stage

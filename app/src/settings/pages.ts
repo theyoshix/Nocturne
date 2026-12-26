@@ -42,7 +42,7 @@ export interface Row {
   /** Whether it's been changed, and putting it back. */
   undo?: { changed(): boolean; back(): void }
 }
-export interface Card { title: string; rows: Row[]; /** Takes the whole width. */ wide?: boolean }
+export interface Card { title: string; rows: Row[]; /** Takes the whole width. */ wide?: boolean; /** Closed until it's clicked, and what it says next to its name. */ fold?(): string }
 export interface Page { id: string; name: string; icon: keyof typeof PATHS; /** How things stand, in a few words. */ say(): string; stage(): Control; cards: Card[] }
 /** What the pages need from the window. */
 export interface Win { folders: string[]; podsFolder: string; version: string; data: string; devices: Device[]; scanning: string; measuring: [number, number]; studying: [number, number]; close(): void; go(page: string, row?: string): void; refresh(): void; addFolder(): void }
@@ -349,11 +349,11 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       { title: 'Corners', wide: true, rows: [
         row('Shape', '', pref('corners'), (b) => choice(b, [['look', 'Default'], ['round', 'Round'], ['soft', 'Soft'], ['chamfer', 'Chamfer'], ['notch', 'Notch'], ['scoop', 'Scoop'], ['ticket', 'Ticket'], ['brackets', 'Brackets']]), { under: true, also: 'corner shape edge border radius rounded bevel' }),
       ] },
-      { title: 'Colors', wide: true, rows: [
+      { title: 'Color', wide: true, fold: () => { const n = Object.keys(changes()[current()] ?? {}).length; return n ? `${n.toLocaleString()} changed` : '' }, rows: [
         doing('Main colors', 'The rest follow these. Saved per look.', swatches(Object.entries(KEYS) as [Token, string][]), { under: true, also: `color color theme skin ${Object.values(KEYS).join(' ')}` }),
         doing('Reset colors', '', () => button('Reset', () => { reset(); save() }, () => !Object.keys(changes()[current()] ?? {}).length), { also: 'reset color color' }),
+        ...groups.map((g) => { const l = Object.entries(PARTS).filter(([, p]) => p[2] === g).map(([t, p]): [Token, string] => [t as Token, p[0]]); return doing(`${g.replace(/^(Pane|Visual)s$/, '$1').replace('Lists and buttons', 'List and button')} colors`, '', swatches(l), { under: true, also: `color color ${l.map((x) => x[1]).join(' ')}` }) }),
       ] },
-      ...groups.map((g): Card => { const l = Object.entries(PARTS).filter(([, p]) => p[2] === g).map(([t, p]): [Token, string] => [t as Token, p[0]]); return { title: g, wide: true, rows: [doing(`${g.replace(/^(Pane|Visual)s$/, '$1').replace('Lists and buttons', 'List and button')} colors`, '', swatches(l), { under: true, also: `color color ${l.map((x) => x[1]).join(' ')}` })] } }),
     ],
   }
 
@@ -375,9 +375,9 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('Lyrics', 'Slim shows the line being sung.', pref('slimWords'), toggle, { also: 'lyric words karaoke slim line' }),
         row(who.name, () => (store.prefs.roams ? 'Out on your windows.' : 'On the top edge of Slim.'), pref('peek'), toggle, { also: 'peek catgirl mascot character cat girl lunaris' }),
         row('Pose', '', pref('pose'), (b) => choice({ ...b, get: () => pose()?.file ?? '' }, who.poses.map((p) => [p.file, p.say])), { under: true, when: () => store.prefs.peek && who.poses.length > 1, also: 'peek mascot picture' }),
-        row('Sits on panes', `Drag ${who.name} onto any pane with room above it.`, { ...pref('perch'), set: (perch, keep) => { setPrefs(perch ? { perch, roams: false } : { perch }, keep) } }, toggle, { when: () => !!who.small, also: 'pet buddy mascot sit pane lunaris' }),
+        row('Sits on panes', `Drag ${who.name} onto any pane with room above it.`, { ...pref('perch'), set: (perch, keep) => { setPrefs(perch ? { perch, perchOn: store.prefs.perchOn || 'play', palOn: store.prefs.palOn || 'play', roams: false } : { perch }, keep) } }, toggle, { when: () => !!who.small, also: 'pet buddy mascot sit pane lunaris' }),
         row('Sits on windows', `Drag ${who.name} onto any window. Double-click opens Nocturne.`, { ...pref('roams'), set: (roams, keep) => { setPrefs(roams ? { roams, perch: false } : { roams }, keep) } }, toggle, { when: () => !!who.small, also: 'desktop pet buddy mascot sit window taskbar lunaris' }),
-        row('Second mascot', '', pref('pal'), (b) => choice({ ...b, get: () => pal()?.id ?? '-' }, [['-', 'None'], ...pals().map((m): [string, string] => [m.id, m.name])]), { under: true, when: () => pals().length > 0 && !!who.small, also: 'two both together friend pal lunaris' }),
+        row('Second mascot', '', pref('pal'), (b) => choice({ ...b, get: () => pal()?.id ?? '-', set: (v) => setPrefs({ pal: v, palOn: store.prefs.palOn || 'play' }) }, [['-', 'None'], ...pals().map((m): [string, string] => [m.id, m.name])]), { under: true, when: () => pals().length > 0 && !!who.small, also: 'two both together friend pal lunaris' }),
         row('Size', '', pref('sitSize'), (b) => choice(b, [[0, 'Small'], [1, 'Medium'], [2, 'Large']]), { under: true, when: () => !!who.small && (store.prefs.roams || store.prefs.perch || (store.prefs.peek && pose()?.file === SIT)), also: 'mascot scale big' }),
         row('Pixel shift', 'For OLED screens. Always on with Blackout.', pref('creep'), toggle, { also: 'oled burn-in burn in move pixel shift orbit' }),
         doing('Shortcut', () => (keyOf('slim') ? `${sayKeys(keyOf('slim')).join(' ')} opens and closes it.` : 'None set.'), () => button('Change…', () => win.go('keys', ACTS.slim.name)), { also: 'always on top game overlay' }),

@@ -7,12 +7,12 @@ import { framed } from './experiments/frames'
 import { oozes } from './slime'
 import { lib } from './library'
 import { onMenu, openMenu, type Item, type Menu } from './menu'
-import { perch } from './luna/perch'
+import { perch, seat } from './luna/perch'
 import { who } from './luna/who'
 import { KINDS, PANES, type Kind } from './panes'
 import type { View } from './panes/view'
 import { player } from './player'
-import { changed, moves, setPrefs } from './store'
+import { changed, moves } from './store'
 import { onColors, tint } from './theme'
 
 type Rect = { x: number; y: number; w: number; h: number }
@@ -70,7 +70,7 @@ export function frame(root: HTMLElement) {
     const g = $('.grip', e)
     g.ondblclick = (v) => { if (!(v.target as Element).closest('button')) grow() }
     g.onpointerdown = (v) => carry(v, p)
-    onMenu(g, () => { const sits = small.map((s, i) => (s.can(p.k) || s.sits(p.k)) && { say: `${s.name} sits here`, on: s.sits(p.k), run: () => setPrefs(s.sits(p.k) ? (i ? { pal: '-' } : { perch: false }) : { perch: true, roams: false, ...(i ? { palOn: p.k } : { perchOn: p.k }) }) }).filter((x) => !!x); return { items: narrow ? sits : [{ say: big?.p === p ? 'Restore' : 'Maximize', run: grow }, { say: `Close ${name}`, run: away }, ...sits] } })
+    onMenu(g, () => { const sits = small.map((s, i) => (s.can(p.k) || s.sits(p.k)) && { say: `${s.name} sits here`, on: s.sits(p.k), run: () => seat(i > 0, s.sits(p.k) ? '' : p.k) }).filter((x) => !!x); return { items: narrow ? sits : [{ say: big?.p === p ? 'Restore' : 'Maximize', run: grow }, { say: `Close ${name}`, run: away }, ...sits] } })
     for (const [q, x, y] of [['.ex', true, false], ['.ey', false, true], ['.ec', true, true]] as const) $(q, e).onpointerdown = (v) => stretch(v, p, x, y)
     return p
   }

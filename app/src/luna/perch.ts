@@ -15,6 +15,12 @@ const ASLEEP = 1, HAPPY = 2
 /** How large a dot is: whole pixels of the screen, the same as on windows. */
 const dot = () => { const k = devicePixelRatio, s = store.prefs.sitSize; return clamp(s === 0 ? Math.floor(k) : Math.round(k * (s === 1 ? 1.34 : 2)), 1, 12) / k }
 
+/** Who's sitting on a pane right now, the second one last, and who wants to hear when that changes. */
+export const perched = { now: [false, false], subs: new Set<() => void>() }
+
+/** Puts one of them on a pane, or takes them off it. They're still out then, so a visualizer in a pane has them instead. */
+export const seat = (second: boolean, k: Kind | '', at?: number) => setPrefs(!k && !perched.now[+!second] ? { perch: false } : { ...(k && { perch: true, roams: false }), /* Only the one that was asked for. */ ...(k && !store.prefs.perch && (second ? { perchOn: '' } : { palOn: '' })), ...(second ? { palOn: k, palAt: at ?? store.prefs.palAt } : { perchOn: k, perchAt: at ?? store.prefs.perchAt }) })
+
 /** `second` is for whoever else is out. */
 export function perch(area: HTMLElement, second = false) {
   const them = () => (second ? pal() : who), place = () => (second ? { k: store.prefs.palOn, at: store.prefs.palAt } : { k: store.prefs.perchOn, at: store.prefs.perchAt })
@@ -44,7 +50,7 @@ export function perch(area: HTMLElement, second = false) {
   const spot = (p: Ledge, at = place().at) => { const d = dot(), w = WIDE * d; return { x: Math.round((p.x + clamp(at, 0, 1) * Math.max(0, p.w - w)) * devicePixelRatio) / devicePixelRatio, y: Math.round((p.y - SEAT * d) * devicePixelRatio) / devicePixelRatio } }
   const go = ({ x, y }: { x: number; y: number }) => { box.style.left = `${x}px`; box.style.top = `${y}px` }
   function settle() {
-    const src = store.prefs.perch ? (them()?.small ?? '') : '', want = !!src
+    const src = store.prefs.perch && place().k ? (them()?.small ?? '') : '', want = !!src
     if (want && src !== asked) { asked = src; put = null; sheet(src).then((s) => { if (asked !== src) return; put = s; was = ''; settle() }, () => {}) }
     if (held) return
     // Theirs, or else the nearest thing to it that's there: Now playing, which is in every arrangement, or anything with room.
@@ -60,6 +66,7 @@ export function perch(area: HTMLElement, second = false) {
     }
     if (box.hidden === show) { box.hidden = !show; was = ''; if (!show) box.classList.remove('tuck') }
     if (show && !timer) beat()
+    if (perched.now[+second] !== show) { perched.now[+second] = show; for (const f of perched.subs) f() }
   }
 
   // ---- being picked up. Only the body can be grabbed, so what's under the legs and the umbrella still works.
@@ -77,10 +84,10 @@ export function perch(area: HTMLElement, second = false) {
       box.classList.remove('held'); held = false
       if (!moved) { glad = performance.now() + 1600; beat(); return }
       // The closest edge to where they're let go. Dropped inside a pane, that's most likely the one that's meant.
-      const seat = { x: at.x + (HAND / 2) * d, y: at.y + SEAT * d }
-      const far = (p: Ledge) => { const side = Math.max(p.x - seat.x, 0, seat.x - p.x - p.w), up = Math.abs(p.y - seat.y); return side * 2 + (side === 0 && seat.y > p.y && seat.y < p.y + p.h ? up * 0.4 : up) }
+      const sat = { x: at.x + (HAND / 2) * d, y: at.y + SEAT * d }
+      const far = (p: Ledge) => { const side = Math.max(p.x - sat.x, 0, sat.x - p.x - p.w), up = Math.abs(p.y - sat.y); return side * 2 + (side === 0 && sat.y > p.y && sat.y < p.y + p.h ? up * 0.4 : up) }
       const p = ledges.filter(fits).sort((a, b) => far(a) - far(b))[0]
-      if (p) { const free = p.w - WIDE * d; const by = +(free > 0 ? clamp((at.x - p.x) / free, 0, 1) : 0).toFixed(4); setPrefs(second ? { palOn: p.k, palAt: by } : { perchOn: p.k, perchAt: by }) }
+      if (p) { const free = p.w - WIDE * d; const by = +(free > 0 ? clamp((at.x - p.x) / free, 0, 1) : 0).toFixed(4); seat(second, p.k, by) }
       settle()
       const to = { x: box.offsetLeft, y: box.offsetTop }, dx = at.x - to.x, dy = at.y - to.y
       if (moves()) hopping = box.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: `translate(${dx / 2}px, ${Math.min(dy, 0) / 2 - 26}px)`, offset: 0.5, easing: 'ease-in' }, { transform: 'none' }], { duration: 300, easing: 'ease-out' })
@@ -88,7 +95,7 @@ export function perch(area: HTMLElement, second = false) {
   }
   onMenu(hold, () => ({ title: them()?.name, items: [
     ...(['Small', 'Medium', 'Large'] as const).map((say, i) => ({ say, on: store.prefs.sitSize === i, run: () => setPrefs({ sitSize: i as 0 | 1 | 2 }) })), '-',
-    { say: 'Hide', run: () => setPrefs(second ? { pal: '-' } : { perch: false }) },
+    { say: 'Hide', run: () => seat(second, '') },
   ] }))
   // What they're in front of comes first once the mouse is near it: the title, or a button their boots reach.
   const tuck = (yes: boolean) => box.classList.toggle('tuck', yes)

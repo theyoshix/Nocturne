@@ -15,7 +15,7 @@ import { karaoke } from './karaoke'
 import { moods, type Mood } from './mood'
 
 /** What a scene can ask of the Theater: to go on drawing, and to be made again because the graphics card lost it. */
-export interface Stage { wake(): void; lost(): void }
+export interface Stage { wake(): void; lost(): void; /** Whether a mascot, or the second one, can be seen somewhere else already. */ elsewhere?(second: boolean): boolean }
 export interface Scene {
   /** The least time between two pictures, where there's no graphics card to draw them. */
   every?: number

@@ -252,7 +252,7 @@ const wordless = () => {
   return b.at - from > 12 && t > from + 2 && t < b.at - 1.5
 }
 
-export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
+export function strip(box: HTMLElement, { wake, lost, elsewhere }: Stage): Scene {
   const [cv, gl, hdr] = surface(box, lost, wake), tag = el`<div class="tag" hidden><b></b><span></span></div>`
   if (!gl.getExtension('EXT_color_buffer_float')) throw Error('the graphics card can’t draw into this kind of picture')
   box.append(tag)
@@ -291,17 +291,23 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
   // Whoever sits on the sign, and somebody else next to them if there are two: what they look like, and which way every dot of them faces. The
   // pictures are only put together again when something about them changes.
   let dry = false
-  const guests = [who.small, pal()?.small ?? null].map((src, i) => {
-    const unit = gl.TEXTURE4 + i * 2, tex = [gl.createTexture(), gl.createTexture()], g = { put: null as Sheet | null, sat: CALM, second: i > 0, bind() { tex.forEach((t, k) => { gl.activeTexture(unit + k); gl.bindTexture(gl.TEXTURE_2D, t) }) }, pose(_: Look) {} }
+  const guests = [() => who.small, () => pal()?.small ?? null].map((now, i) => {
+    const unit = gl.TEXTURE4 + i * 2, tex = [gl.createTexture(), gl.createTexture()], g = { src: null as string | null, put: null as Sheet | null, sat: CALM, second: i > 0, bind() { tex.forEach((t, k) => { gl.activeTexture(unit + k); gl.bindTexture(gl.TEXTURE_2D, t) }) }, pose(_: Look) {}, /** Somebody else may have been chosen since. */ look }
     g.bind()
     for (const k of [0, 1]) { gl.activeTexture(unit + k); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST) }
-    if (src) parts(src).then((s) => {
-      if (gone) return
-      const both = [s, s.bumps()]
-      g.put = s
-      g.pose = (l) => { g.sat = l; g.bind(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); both.forEach((of, k) => { gl.activeTexture(unit + k); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, WIDE, HIGH, 0, gl.RGBA, gl.UNSIGNED_BYTE, of(l)); gl.generateMipmap(gl.TEXTURE_2D) }) }
-      g.pose(CALM); wake()
-    }, () => {})
+    function look() {
+      const src = now()
+      if (src === g.src) return
+      g.src = src; g.put = null
+      if (src) parts(src).then((s) => {
+        if (gone || g.src !== src) return
+        const both = [s, s.bumps()]
+        g.put = s
+        g.pose = (l) => { g.sat = l; g.bind(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); both.forEach((of, k) => { gl.activeTexture(unit + k); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, WIDE, HIGH, 0, gl.RGBA, gl.UNSIGNED_BYTE, of(l)); gl.generateMipmap(gl.TEXTURE_2D) }) }
+        g.pose(CALM); wake()
+      }, () => {})
+    }
+    look()
     return g
   })
   const lens = () => { const w = box.clientWidth, h = box.clientHeight, narrow = w < 760, unit = Math.min(h, w * (narrow ? 0.9 : 0.5)); return { w, h, mx: w * (narrow ? 0.4 : w < 1150 ? 0.62 : 0.55), hz: h / 2 + unit * 0.02, unit, narrow } }
@@ -392,9 +398,9 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
       const sign0 = stand(0), px = cv.width / L.w, turn = p - Math.floor(p), where = (side: number) => spot(sign0.x + side * sign0.s * Math.cos(sign0.yaw), sign0.y + sign0.s * 1.036, sign0.z - side * sign0.s * Math.sin(sign0.yaw)), [, sy] = where(-0.3)
       // Whole pixels of the screen, that is. When the picture's drawn less sharply than that, they stay as large as they were.
       const fit = Math.min((sy * 0.97) / SEAT, L.unit / 900) * devicePixelRatio, dot = ((fit >= 1 ? Math.floor(fit) : fit) / devicePixelRatio) * px, here = store.prefs.stripSits && fit > 0.25
-      if (here) { if (clear > 0.6) dry = true; else if (clear < 0.25) dry = false; for (const g of guests) if (g.put) { const l = sitting(m.time, dry, g.second); if ((Object.keys(l) as (keyof Look)[]).some((q) => l[q] !== g.sat[q])) g.pose(l) } }
+      if (here) { if (clear > 0.6) dry = true; else if (clear < 0.25) dry = false; for (const g of guests) g.look(); for (const g of guests) if (g.put) { const l = sitting(m.time, dry, g.second); if ((Object.keys(l) as (keyof Look)[]).some((q) => l[q] !== g.sat[q])) g.pose(l) } }
       const lift = Math.sin(Math.PI * turn) * 34 * dot
-      const seats = guests.flatMap((g) => { if (!here || !g.put) return [0, 0, 0]; const [x, y] = where(g.second ? 0.3 : -0.3); return [Math.round(x * px - (HAND / 2) * dot), Math.round(y * px - SEAT * dot - lift), dot] }), halos = guests.flatMap((g) => (g.put && !g.sat.down ? g.put.halo.map((v) => v ** 2.2) : [0, 0, 0]))
+      const seats = guests.flatMap((g) => { if (!here || !g.put || elsewhere?.(g.second)) return [0, 0, 0]; const [x, y] = where(g.second ? 0.3 : -0.3); return [Math.round(x * px - (HAND / 2) * dot), Math.round(y * px - SEAT * dot - lift), dot] }), halos = guests.flatMap((g) => (g.put && !g.sat.down ? g.put.halo.map((v) => v ** 2.2) : [0, 0, 0]))
       for (const g of guests) g.bind()
 
       const k = cv.width / L.w, z = 3, left = ((Math.max(4, L.w * 0.03) - L.mx) / L.unit) * VIEW * z, half = Math.min(1.5, (-0.8 - left) / 2)
@@ -410,7 +416,7 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
     },
     fresh(what) { if (what === 'size') size(); else if (what === 'skin') paint(); else { peek = 0; point() } },
     wheel(by) { const [n, i] = lineup(); peek = clamp(peek + by, -i, n - 1 - i); away = 0; over = -1; point() },
-    menu: () => (who.small ? [{ say: who.name, on: store.prefs.stripSits, run: () => { setPrefs({ stripSits: !store.prefs.stripSits }); wake() } }] : []),
+    menu: () => (who.small ? [{ say: who.name, on: store.prefs.stripSits, off: guests.every((g) => !g.put || !!elsewhere?.(g.second)), run: () => { setPrefs({ stripSits: !store.prefs.stripSits }); wake() } }] : []),
     off() { gone = true; art.off(); tag.remove(); hdr.off(); free(cv, gl) },
   }
   const point = (g?: (typeof shown)[0]) => {
