@@ -1,4 +1,5 @@
 // The settings window. A page for each part of Nocturne, with a picture at the top of what its settings do, and a search over all of them.
+import { lookRoom } from '../theater/hdr'
 import './settings.css'
 import { backend, type Given } from '../backend'
 import { $, $$, el, icon, tell } from '../dom'
@@ -56,6 +57,7 @@ export function settings(root: HTMLElement, state: { folders: string[]; version:
     page = to; find.value = ''
     if (!box.open) { box.showModal(); track() }
     if (fresh) { draw(); body.scrollTop = 0; arrive(flow) }
+    void lookRoom().then(refresh)
     if (page.id === 'sound') void backend.devices().then((l) => { win.devices = l; refresh() }, (e) => tell(String(e)))
     if (page.id === 'podcasts' && !win.podsFolder) void backend.podsFolder().then((f) => { win.podsFolder = f; refresh() }, () => {})
     if (name) { const r = $$('.row', body).find((x) => x.dataset.name === name); r?.scrollIntoView({ block: 'center' }); r?.classList.add('here'); setTimeout(() => r?.classList.remove('here'), 1600); r?.querySelector<HTMLElement>('button:not(.un), input, select')?.focus({ preventScroll: true }) } else if (fresh) $(`[data-p="${page.id}"]`, rail).focus({ preventScroll: true })

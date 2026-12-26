@@ -7,11 +7,12 @@ import { framed } from './experiments/frames'
 import { oozes } from './slime'
 import { lib } from './library'
 import { onMenu, openMenu, type Item, type Menu } from './menu'
+import { perch } from './luna/perch'
 import { who } from './luna/who'
 import { KINDS, PANES, type Kind } from './panes'
 import type { View } from './panes/view'
 import { player } from './player'
-import { moves } from './store'
+import { changed, moves, setPrefs } from './store'
 import { onColors, tint } from './theme'
 
 type Rect = { x: number; y: number; w: number; h: number }
@@ -46,7 +47,9 @@ export function frame(root: HTMLElement) {
   const sizeOf = (p: Pane) => `${p.box.offsetWidth} ${p.box.offsetHeight}`
   const hear = (p: Pane, ...what: (keyof View)[]) => { for (const w of what) { if (w === 'size') p.told = sizeOf(p); p.view[w]?.() } }
   const place = (p: Pane) => Object.assign(p.e.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` })
-  const light = () => rays(cv, area.clientWidth, area.clientHeight, narrow ? [] : shown().map((p) => ({ ...rect(p), held: p.e.classList.contains('held') })))
+  const small = [perch(area), perch(area, true)], WHERE = ['perch', 'perchOn', 'perchAt', 'sitSize', 'pal', 'palOn', 'palAt']
+  changed.add((kind, k) => { if (kind === 'prefs' && WHERE.includes(String(k))) for (const s of small) s.fresh() })
+  const light = () => { for (const s of small) s.on(resting ? [] : big ? [big.p] : shown()); rays(cv, area.clientWidth, area.clientHeight, narrow ? [] : shown().map((p) => ({ ...rect(p), held: p.e.classList.contains('held') }))) }
 
   // ---- panes
   function pane(k: Kind): Pane {
@@ -67,7 +70,7 @@ export function frame(root: HTMLElement) {
     const g = $('.grip', e)
     g.ondblclick = (v) => { if (!(v.target as Element).closest('button')) grow() }
     g.onpointerdown = (v) => carry(v, p)
-    onMenu(g, () => { const m = holds(p); return narrow ? m : { ...m, items: [{ say: big?.p === p ? 'Restore' : 'Maximize', run: grow }, { say: `Close ${name}`, run: away }, '-', ...m.items] } })
+    onMenu(g, () => { const sits = small.map((s, i) => (s.can(p.k) || s.sits(p.k)) && { say: `${s.name} sits here`, on: s.sits(p.k), run: () => setPrefs(s.sits(p.k) ? (i ? { pal: '-' } : { perch: false }) : { perch: true, roams: false, ...(i ? { palOn: p.k } : { perchOn: p.k }) }) }).filter((x) => !!x); return { items: narrow ? sits : [{ say: big?.p === p ? 'Restore' : 'Maximize', run: grow }, { say: `Close ${name}`, run: away }, ...sits] } })
     for (const [q, x, y] of [['.ex', true, false], ['.ey', false, true], ['.ec', true, true]] as const) $(q, e).onpointerdown = (v) => stretch(v, p, x, y)
     return p
   }
@@ -101,6 +104,7 @@ export function frame(root: HTMLElement) {
     const tag = (e: HTMLElement, n: string, kind: string) => { if (used.has(n) || !e.offsetWidth) return; used.add(n); e.style.viewTransitionName = n; e.style.setProperty('view-transition-class', kind); named.push(e) }
     // What's laid out differently than last time fades out before it fades in.
     const soft = (n: string, now: string) => { const was = sizes.get(n); sizes.set(n, now); return was && was !== now ? ' soft' : '' }
+    small.forEach((s, i) => { if (!s.box.hidden) tag(s.box, `perch-${i}`, 'pic front') })
     let left = 60
     for (const p of shown()) {
       const top = p === front ? ' front' : ''
@@ -294,7 +298,7 @@ export function frame(root: HTMLElement) {
     /** Whether something's on screen. */
     has(k: Kind) { return !!P.get(k)?.on },
     /** Nothing here is on screen, so nothing here does any work. Afterwards everything catches up. */
-    rest(on: boolean) { if (resting === on) return; resting = on; if (on) { for (const p of shown()) hear(p, 'rest'); return } tint(player.track?.album.palette ?? []); backdrop(back); size(); for (const p of shown()) hear(p, 'size', 'fresh', 'track', 'tick'); light() },
+    rest(on: boolean) { if (resting === on) return; resting = on; if (on) { for (const s of small) s.on([]); for (const p of shown()) hear(p, 'rest'); return } tint(player.track?.album.palette ?? []); backdrop(back); size(); for (const p of shown()) hear(p, 'size', 'fresh', 'track', 'tick'); light() },
     start(first: string | undefined, panes: string | undefined) {
       try { Object.assign(own, JSON.parse(panes ?? '{}')) } catch { /* an arrangement that can't be read is just forgotten */ }
       set = first && first in SETS ? first : 'Browser'

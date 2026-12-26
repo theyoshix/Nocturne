@@ -99,7 +99,7 @@ const rot = (yaw: number, tilt: number) => { const c = Math.cos(yaw), s = Math.s
 const soft = (a: number, b: number, v: number) => { const k = clamp((v - a) / (b - a), 0, 1); return k * k * (3 - 2 * k) }
 
 export function holo(box: HTMLElement, { wake, lost }: Stage): Scene {
-  const [cv, gl] = surface(box, lost), room = darkroom(gl), art = covers(gl, 256, wake), fine = sharp(gl, 2560 * 1440)
+  const [cv, gl, hdr] = surface(box, lost, wake), room = darkroom(gl), art = covers(gl, 256, wake), fine = sharp(gl, 2560 * 1440)
   const dots = program(gl, POINTS, DOT), lines = program(gl, THREAD, GLOW), air = program(gl, ALL, AIR), bare = gl.createVertexArray()
   /** Numbers in fours, one set for every thing that's drawn. */
   const feed = (n: number) => { const vao = gl.createVertexArray(), buf = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); for (let i = 0; i < n; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, n * 16, i * 16); gl.vertexAttribDivisor(i, 1) } return (v: number[]) => { gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STREAM_DRAW); return v.length / n / 4 } }
@@ -167,6 +167,7 @@ export function holo(box: HTMLElement, { wake, lost }: Stage): Scene {
       }
 
       fine.fit(cv, G.W, G.H)
+      const peak = hdr.open()
       const dpr = cv.width / G.W, share = (q: typeof dots) => q.use().mat('turn', turn).num('half_', G.W / 2, G.H / 2).num('dpr', dpr)
       art.bind(0)
       fine.begin()
@@ -178,8 +179,8 @@ export function holo(box: HTMLElement, { wake, lost }: Stage): Scene {
       share(dots).num('time', t % 1000).num('bass', m.bass).num('dim', m.dim).num('hit', m.hit).list('bands', 1, m.bands).num('ray', ...ink.ray)
       const side = clamp(Math.round(S / 2.7 / 2) * 2, 130, 256)
       for (const [q, l] of [[side, main], [56, small]] as const) if (l.length) { dots.num('N', q); gl.drawArraysInstanced(gl.POINTS, 0, q * q, clouds(l)) }
-      room.develop(0.9)
-      fine.end()
+      room.develop(0.9, peak)
+      fine.end(); hdr.show()
       name.style.transform = `translateX(-50%) perspective(${DEPTH}px) rotateY(${(Math.atan2(turn[6], turn[0]) * 1.6).toFixed(4)}rad)`
     },
     fresh(what) {
@@ -205,7 +206,7 @@ export function holo(box: HTMLElement, { wake, lost }: Stage): Scene {
     },
     wheel(by) { const [n, i] = lineup(); peek = clamp(peek + by, -i, n - 1 - i); away = 0; over = -1; point() },
     menu: () => [{ say: 'Flat cover', on: store.prefs.hallFlat, run: () => { setPrefs({ hallFlat: !store.prefs.hallFlat }); remake() } }],
-    off() { art.off(); wantShapes('hall', []); name.remove(); tag.remove(); free(cv, gl) },
+    off() { art.off(); wantShapes('hall', []); name.remove(); tag.remove(); hdr.off(); free(cv, gl) },
   }
   /** The part of the song's line that's straight above or below a place in the window, and how far off to the side it still is. */
   const nearest = (x: number): [number, number] => { let best = 0, off = 1e9; for (let j = 0; j <= 240; j++) { const [X] = spot(...along(j / 240)); if (Math.abs(X - x) < off) { off = Math.abs(X - x); best = j / 240 } } return [best, off] }

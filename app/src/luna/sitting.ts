@@ -4,7 +4,7 @@ import { known } from '../theater/mood'
 import { player } from '../player'
 import { store } from '../store'
 
-export const WIDE = 144, HIGH = 194, /** The row she sits on, and how far her hand reaches. */ SEAT = 143, HAND = 112
+export const WIDE = 144, HIGH = 194, /** The row she sits on, how far her hand reaches, and how many rows are free above her once the umbrella's down. */ SEAT = 143, HAND = 112, FOLD = 36
 const PARTS = 14, AWAKE = 0, ASLEEP = 1, HAPPY = 2, FLICK = 3
 /** Which of the parts are showing, and how many dots her head's down. */
 export interface Look { sway: number; legs: number; down: boolean; head: number; nod: number }
@@ -18,25 +18,58 @@ export async function sheet(src: string) {
   if (img.width !== WIDE || img.height !== HIGH * PARTS) throw Error('that picture isn’t made for sitting')
   const pen = new OffscreenCanvas(WIDE, img.height).getContext('2d', { willReadFrequently: true })!
   pen.drawImage(img, 0, 0)
-  const all = new Uint32Array(pen.getImageData(0, 0, WIDE, img.height).data.buffer), size = WIDE * HIGH, out = new Uint32Array(size), bytes = new Uint8ClampedArray(out.buffer)
-  return (l: Look) => {
-    out.fill(0)
-    for (const [part, low] of [[l.sway, 0], [5 + l.legs, 0], [8 + +l.down, 0], [10 + l.head, l.nod]]) for (let i = 0, from = part * size; i < size - low * WIDE; i++) { const p = all[from + i]; if (p >>> 24 > 127) out[i + low * WIDE] = p }
-    return bytes
+  const all = new Uint32Array(pen.getImageData(0, 0, WIDE, img.height).data.buffer), size = WIDE * HIGH
+  const build = (from: Uint32Array) => { const out = new Uint32Array(size), bytes = new Uint8Array(out.buffer); return (l: Look) => { out.fill(0); join(all, from, out, l); return bytes } }
+  /** The umbrella's own light, if it has any: the mean of what's bright and not red on it, 0 to 1. */
+  const lit = [...all.subarray(8 * size, 9 * size)].filter((p) => p >>> 24 > 127).map((p) => [p & 255, (p >> 8) & 255, (p >> 16) & 255]).filter(([r, g, b]) => Math.min(g, b) - r > 115)
+  const halo = [0, 1, 2].map((k) => lit.reduce((sum, c) => sum + c[k], 0) / Math.max(1, lit.length) / 255)
+  return Object.assign(build(all), { halo, /** The same, but which way every dot faces. */ bumps: () => build(relief(all)) })
+}
+/** Lays the parts over each other. `all` says where there's anything. */
+function join(all: Uint32Array, from: Uint32Array, out: Uint32Array, l: Look) {
+  const size = WIDE * HIGH
+  for (const [part, low] of [[l.sway, 0], [5 + l.legs, 0], [8 + +l.down, 0], [10 + l.head, l.nod]]) for (let i = 0, k = part * size; i < size - low * WIDE; i++) if (all[k + i] >>> 24 > 127) out[i + low * WIDE] = from[k + i]
+}
+/** Makes a flat picture round, so light can come from somewhere: it swells from its edges, and what's painted lighter stands out a bit. Each
+ *  part's looked at where it belongs, with the others around it, or there'd be an edge wherever two of them meet. The umbrella's a thing of its
+ *  own. Red and green say which way a dot faces, and blue whether it's the umbrella. */
+function relief(all: Uint32Array): Uint32Array {
+  const size = WIDE * HIGH, out = new Uint32Array(all.length), is = new Uint8Array(size), dots = new Uint32Array(size), far = new Float32Array(size), high = new Float32Array(size), ROUND = 13, BRIM = 68
+  for (let part = 0; part < PARTS; part++) {
+    const o = part * size
+    is.fill(0)
+    // The one that's looked at goes on last, so all of it can be seen.
+    for (const q of [3, 5, part === 9 ? 9 : 8, 10, part]) for (let i = 0; i < size; i++) if (all[q * size + i] >>> 24 > 127) { is[i] = q === 8 && i < BRIM * WIDE ? 2 : 1; dots[i] = all[q * size + i] }
+    // How far it is to the edge: once from the top left, and once from the bottom right.
+    const next = (i: number, x: number, y: number, by: number) => { const u = (i % WIDE) + x, v = Math.floor(i / WIDE) + y, k = i + x + y * WIDE; return (u < 0 || v < 0 || u >= WIDE || v >= HIGH || is[k] !== is[i] ? 0 : far[k]) + by }
+    for (let i = 0; i < size; i++) far[i] = is[i] && Math.min(ROUND, next(i, -1, 0, 1), next(i, 0, -1, 1), next(i, -1, -1, 1.41), next(i, 1, -1, 1.41))
+    for (let i = size - 1; i >= 0; i--) if (is[i]) far[i] = Math.min(far[i], next(i, 1, 0, 1), next(i, 0, 1, 1), next(i, 1, 1, 1.41), next(i, -1, 1, 1.41))
+    for (let i = 0; i < size; i++) { const p = dots[i], k = 1 - far[i] / ROUND; high[i] = is[i] ? ROUND * Math.sqrt(1 - k * k) + ((p & 255) * 0.3 + ((p >> 8) & 255) * 0.59 + ((p >> 16) & 255) * 0.11) * 0.014 : 0 }
+    for (let i = 0; i < size; i++) if (all[o + i] >>> 24 > 127) {
+      const x = i % WIDE, y = (i - x) / WIDE, at = (u: number, v: number) => (u < 0 || v < 0 || u >= WIDE || v >= HIGH || is[v * WIDE + u] !== is[i] ? 0 : high[v * WIDE + u])
+      const dx = (at(x - 1, y) - at(x + 1, y)) * 0.5 + (at(x - 2, y) - at(x + 2, y)) * 0.15, dy = (at(x, y - 1) - at(x, y + 1)) * 0.5 + (at(x, y - 2) - at(x, y + 2)) * 0.15, l = Math.hypot(dx, dy, 1)
+      out[o + i] = ((255 << 24) | ((is[i] === 2 ? 255 : 0) << 16) | (Math.round((dy / l) * 127 + 128) << 8) | Math.round((dx / l) * 127 + 128)) >>> 0
+    }
   }
+  return out
 }
 export type Sheet = Awaited<ReturnType<typeof sheet>>
 /** A picture of her, sitting still. */
 export async function portrait(src: string): Promise<string> {
   const c = document.createElement('canvas')
   c.width = WIDE; c.height = HIGH
-  c.getContext('2d')!.putImageData(new ImageData((await sheet(src))(CALM), WIDE, HIGH), 0, 0)
+  c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray((await sheet(src))(CALM)), WIDE, HIGH), 0, 0)
   return c.toDataURL()
 }
 
 const dice = (n: number) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v) }
-/** How she sits right now. `t` is a clock in seconds. */
-export function sitting(t: number, down: boolean): Look {
+/** How she sits right now. `t` is a clock in seconds. The second one of two blinks at other times, and leans the other way. */
+export function sitting(t: number, down: boolean, second = false): Look {
+  if (!second) return sits(t, down)
+  const l = sits(t + 17.3, down)
+  return { ...l, sway: 4 - l.sway, legs: (3 - l.legs) % 3 }
+}
+function sits(t: number, down: boolean): Look {
   // Every few seconds something small, at no set time.
   const now = (every: number, long: number, salt: number) => { const n = Math.floor(t / every); return Math.abs(t - n * every - dice(n * 7 + salt) * (every - long)) * 2 < long }
   const swing = (turn: number) => Math.round(2 + 2 * Math.sin(turn * Math.PI * 2)), s = known.score, at = known.at - store.prefs.late

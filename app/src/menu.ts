@@ -119,7 +119,7 @@ export function menus(on: HTMLElement, tail: () => Item[]) {
     if (t.closest('dialog, .menu, .veil')) return
     for (let n: Element | null = t; n; n = n.parentElement) {
       const m = makers.get(n)?.(e)
-      if (m && n !== root && n.closest('main')) m.items = [...m.items, '-', ...tail()]
+      if (m && n !== root && n.closest('main')) m.items = [...m.items, ...(m.items.length ? ['-' as const] : []), ...tail()]
       if (m) { const keys = e.button !== 2; return openMenu(m, keys && m.by ? m.by : { x: e.clientX, y: e.clientY }, keys) }
     }
   })

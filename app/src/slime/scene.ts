@@ -76,7 +76,7 @@ void main() {
 }`
 
 export function slime(box: HTMLElement, { wake, lost }: Stage): Scene {
-  const [cv, gl] = surface(box, lost), room = darkroom(gl), art = covers(gl, 512, wake), fine = sharp(gl, 2560 * 1440), all = program(gl, ALL, GOO), bare = gl.createVertexArray()
+  const [cv, gl, hdr] = surface(box, lost, wake), room = darkroom(gl), art = covers(gl, 512, wake), fine = sharp(gl, 2560 * 1440), all = program(gl, ALL, GOO), bare = gl.createVertexArray()
   all.use().int('art', 0)
   const colors = () => ({ a: token('slime-a'), mid: token('slime-mid'), b: token('slime-b'), rim: token('slime-rim'), back: token('stage'), lit: token('slime-shine') })
   let W = 0, H = 0, ink = colors(), was = '', now = ' ', turn = 1, beat = 0, bob = 0, quick = 0, since = 0
@@ -116,19 +116,19 @@ export function slime(box: HTMLElement, { wake, lost }: Stage): Scene {
       quick = m.hit; beat = m.beat; bob = mix(bob, 0.008 * Math.sin(m.time * 0.8) + wave[WAVES >> 1] * 0.25, step(dt, 6))
       for (let left = Math.min(dt, 0.05); left > 0; left -= 1 / 240) physics(Math.min(left, 1 / 240))
       const pic = [art.layer(was || now, ''), art.layer(now, player.track?.album.palette?.[0] ?? '')]
-      fine.fit(cv, W, H); art.bind(0); fine.begin()
+      fine.fit(cv, W, H); const peak = hdr.open(); art.bind(0); fine.begin()
       room.open(cv.width, cv.height); gl.bindVertexArray(bare); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND)
       all.use().num('res', cv.width, cv.height).num('pic', pic[0], pic[1]).num('turn', turn * turn * (3 - 2 * turn)).num('time', m.time).num('bass', m.bass).num('dim', Math.max(m.dim, m.words * 0.6)).num('hit', m.hit).num('bob', bob)
         .num('a', ...ink.a).num('mid', ...ink.mid).num('b', ...ink.b).num('rim', ...ink.rim).num('bare', Math.max(...ink.back) < 0.0005 ? 1 : 0).num('back', ...ink.back).num('lit', ...ink.lit).list('wave', 1, wave).list('coat', 1, coat)
         .list('drip', 4, Array.from({ length: DRIPS }, (_, i) => [at(i), fat(i), tip(i), 0.004]).flat()).list('drop', 4, drops.flatMap((d) => [d.x, d.y, d.r, 1 + Math.min(0.6, Math.abs(d.v) * 0.45)]))
       gl.drawArrays(gl.TRIANGLES, 0, 3)
-      const oled = Math.max(...ink.back) < 0.0005 ? 1 : 0; room.develop(oled ? 0.22 : 0.5, oled); fine.end()
+      const oled = Math.max(...ink.back) < 0.0005 ? 1 : 0; room.develop(oled ? 0.22 : 0.5, peak, oled); fine.end(); hdr.show()
     },
     fresh(what) {
       if (what === 'skin') ink = colors()
       else if (what === 'size') { W = box.clientWidth; H = box.clientHeight }
       else { const a = player.track?.album, src = a?.cover ? cover(a, 640) : ' '; if (src !== now) { was = now; now = src; turn = 0 } }
     },
-    off() { art.off(); free(cv, gl) },
+    off() { art.off(); hdr.off(); free(cv, gl) },
   }
 }

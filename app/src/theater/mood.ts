@@ -67,6 +67,8 @@ function follow() {
     known.score = { ...b.score, beats, drops }; known.from = b.from; known.power = b.power
   }, () => { air.busy = false })
 }
+/** Finds out about the song that's on. For whoever moves to the music without a scene of their own. */
+export const learn = () => study()
 function study() {
   follow()
   const id = player.mine?.id ?? 0

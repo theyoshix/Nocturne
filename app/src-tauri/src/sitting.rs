@@ -14,6 +14,9 @@ const ART: &[u8] = include_bytes!("../../src/luna/lunaris-sitting.webp");
 const PARTS: usize = 14;
 const SEAT: i32 = 143;
 const HAND: i32 = 112;
+/// How many rows are free above her once the umbrella's down, and how far apart two of them sit.
+const FOLD: i32 = 36;
+const SIDE: i32 = 118;
 /// How long she takes from one window to another.
 const HOP: f32 = 0.3;
 const LOOK: u32 = WM_APP + 1;
@@ -101,18 +104,20 @@ impl Mind {
 }
 
 /// Goes up whenever another thread is to think for her, or none.
-static TURN: AtomicU64 = AtomicU64::new(0);
-/// Her window, whether there's anything of her to see, and whether she fades along with the slim window.
-static ME: AtomicIsize = AtomicIsize::new(0);
-static SEEN: AtomicBool = AtomicBool::new(false);
-static FADES: AtomicBool = AtomicBool::new(false);
-fn think(me: isize, lib: Arc<Library>, sh: Arc<Shared>) {
-    let turn = TURN.fetch_add(1, Relaxed) + 1;
+static TURN: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// There can be two of them, each in a place of their own here. Her window, whether there's anything of her to see, and whether she fades along with the slim window.
+static ME: [AtomicIsize; 2] = [const { AtomicIsize::new(0) }; 2];
+static SEEN: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+static FADES: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+fn think(n: usize, me: isize, lib: Arc<Library>, sh: Arc<Shared>) {
+    let turn = TURN[n].fetch_add(1, Relaxed) + 1;
     let _ = std::thread::Builder::new().name("sitting".into()).spawn(move || {
         let (mut mind, found, start, mut was) = (Mind::default(), Found::default(), Instant::now(), None);
-        while TURN.load(Relaxed) == turn {
-            if !SEEN.load(Relaxed) { was = None; std::thread::sleep(Duration::from_millis(250)); continue }
-            let l = mind.think(start.elapsed().as_secs_f64(), &sh, &lib, &found);
+        while TURN[n].load(Relaxed) == turn {
+            if !SEEN[n].load(Relaxed) { was = None; std::thread::sleep(Duration::from_millis(250)); continue }
+            // The second one blinks at other times, and leans the other way.
+            let mut l = mind.think(start.elapsed().as_secs_f64() + n as f64 * 17.3, &sh, &lib, &found);
+            if n == 1 { l.sway = 4 - l.sway; l.legs = (3 - l.legs) % 3 }
             if was != Some(l) { was = Some(l); let _ = unsafe { PostMessageW(Some(HWND(me as _)), LOOK, WPARAM(l.pack()), LPARAM(0)) }; }
             std::thread::sleep(Duration::from_millis(if mind.still.is_some() { 150 } else { 16 }));
         }
@@ -163,36 +168,39 @@ pub enum Place { /** On the slim window, and clicks go through her. */ Slim, /**
 #[derive(Clone, Copy)]
 struct Along { right: bool, by: f64 }
 struct Sit {
-    me: HWND, art_is: Option<Vec<u8>>, art: Art, dot: usize, size: u8, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8,
+    n: usize, /** There's no room for the umbrella. */ low: bool, me: HWND, art_is: Option<Vec<u8>>, art: Art, dot: usize, size: u8, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8,
     place: Place, /** Nocturne's own window, the one she's been put on, and the one she's on for now. */ home: HWND, seat: HWND, on: HWND, along: Along,
     look: Look, solid: u8, shown: bool, at: (i32, i32), hop: Option<((i32, i32), Instant)>, held: Option<(POINT, (i32, i32), bool)>, glad: Option<Instant>,
     hooks: Vec<HWINEVENTHOOK>, hooked: HWND, /** What's in front of her on the slim window, from its top left corner: left, top, right and bottom. */ front: Vec<[i32; 4]>,
 }
-thread_local! { static HER: RefCell<Option<Sit>> = const { RefCell::new(None) }; }
+thread_local! { static HER: RefCell<[Option<Sit>; 2]> = const { RefCell::new([None, None]) }; }
 /// What a double click does.
 pub static OPEN: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
-/// Has her sit down somewhere, or leave. Only on the main thread.
+/// Has her sit down somewhere, or leave. `n` is which of the two it is. Only on the main thread.
 #[allow(clippy::too_many_arguments)]
-pub fn set(home: HWND, place: Option<Place>, size: u8, art: Option<Vec<u8>>, solid: u8, lib: &Arc<Library>, sh: &Arc<Shared>) {
-    let Some(place) = place else { TURN.fetch_add(1, Relaxed); drop(HER.with_borrow_mut(|h| h.take())); return };
-    if HER.with_borrow(|h| h.as_ref().is_some_and(|h| h.art_is != art || h.place != place)) { drop(HER.with_borrow_mut(|h| h.take())) }
-    if HER.with_borrow(|h| h.is_none()) {
-        let Some(s) = Sit::new(home, place, size, art, solid) else { eprintln!("she couldn't sit down"); return };
-        think(s.me.0 as isize, lib.clone(), sh.clone());
-        HER.with_borrow_mut(|h| *h = Some(s));
+pub fn set(n: usize, home: HWND, place: Option<Place>, size: u8, art: Option<Vec<u8>>, solid: u8, lib: &Arc<Library>, sh: &Arc<Shared>) {
+    let Some(place) = place else { TURN[n].fetch_add(1, Relaxed); drop(HER.with_borrow_mut(|h| h[n].take())); return };
+    if HER.with_borrow(|h| h[n].as_ref().is_some_and(|h| h.art_is != art || h.place != place)) { drop(HER.with_borrow_mut(|h| h[n].take())) }
+    if HER.with_borrow(|h| h[n].is_none()) {
+        let Some(s) = Sit::new(n, home, place, size, art, solid) else { eprintln!("she couldn't sit down"); return };
+        think(n, s.me.0 as isize, lib.clone(), sh.clone());
+        HER.with_borrow_mut(|h| h[n] = Some(s));
     }
-    with(|s| {
+    with(|s| if s.n == n {
         s.home = home; s.size = size;
         if place == Place::Slim || !real(s.seat) { s.seat = home }
         s.settle();
     });
 }
 /// The slim window fades: so does she, if she's on it. This one may come from any thread.
-pub fn fade(solid: u8) { let me = ME.load(Relaxed); if me != 0 && FADES.load(Relaxed) { let _ = unsafe { PostMessageW(Some(HWND(me as _)), SOLID, WPARAM(solid as usize), LPARAM(0)) }; } }
+pub fn fade(solid: u8) { for n in 0..2 { let me = ME[n].load(Relaxed); if me != 0 && FADES[n].load(Relaxed) { let _ = unsafe { PostMessageW(Some(HWND(me as _)), SOLID, WPARAM(solid as usize), LPARAM(0)) }; } } }
 /// The slim window's buttons are out, or away again. She's a window on top of it, so what they'd cover of her is left out.
-pub fn behind(front: Vec<[i32; 4]>) { with(|s| if s.place == Place::Slim && s.front != front { s.front = front; s.paint() }) }
-fn with(f: impl FnOnce(&mut Sit)) { HER.with(|h| if let Ok(mut h) = h.try_borrow_mut() && let Some(s) = h.as_mut() { f(s) }) }
+pub fn behind(front: Vec<[i32; 4]>) { with(|s| if s.place == Place::Slim && s.front != front { s.front = front.clone(); s.paint() }) }
+/// Does it for everybody who's out.
+fn with(mut f: impl FnMut(&mut Sit)) { HER.with(|h| if let Ok(mut h) = h.try_borrow_mut() { for s in h.iter_mut().flatten() { f(s) } }) }
+/// Is it one of theirs?
+fn ours(h: HWND) -> bool { !h.is_invalid() && ME.iter().any(|m| m.load(Relaxed) == h.0 as isize) }
 
 fn real(h: HWND) -> bool { !h.is_invalid() && unsafe { IsWindow(Some(h)) }.as_bool() }
 /// Can it be seen? Windows keeps some around that only look as if they could, such as those on another desktop.
@@ -210,7 +218,7 @@ fn above_all(h: HWND) -> bool { (unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) }) a
 fn filled() -> bool { let f = unsafe { GetForegroundWindow() }; real(f) && !matches!(class(f).as_str(), "Progman" | "WorkerW") && frame(f) == screen(f) }
 
 impl Sit {
-    fn new(home: HWND, place: Place, size: u8, art_is: Option<Vec<u8>>, solid: u8) -> Option<Sit> {
+    fn new(n: usize, home: HWND, place: Place, size: u8, art_is: Option<Vec<u8>>, solid: u8) -> Option<Sit> {
         let art = Art::new(art_is.as_deref().unwrap_or(ART))?;
         let dot = dots(unsafe { GetDpiForWindow(home) }.max(96), size);
         let (dc, bmp, old, bits) = sheet(art.w * dot, art.h * dot)?;
@@ -218,10 +226,10 @@ impl Sit {
         CLASS.get_or_init(|| unsafe { RegisterClassW(&WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(hears), hCursor: LoadCursorW(None, IDC_HAND).unwrap_or_default(), lpszClassName: w!("NocturneSitting"), ..Default::default() }) });
         let through = if place == Place::Slim { WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
         let me = unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | through, w!("NocturneSitting"), w!("Nocturne"), WS_POPUP, 0, 0, 1, 1, None, None, None, None) }.unwrap_or_default();
-        let s = Sit { me, art_is, art, dot, size, dc, bmp, old, bits, place, home, seat: home, on: HWND::default(), along: Along { right: false, by: 0.0 }, look: Look { sway: 2, legs: 0, down: false, head: AWAKE, nod: 0 },
+        let s = Sit { n, low: false, me, art_is, art, dot, size, dc, bmp, old, bits, place, home, seat: home, on: HWND::default(), along: Along { right: false, by: 0.0 }, look: Look { sway: 2, legs: 0, down: false, head: AWAKE, nod: 0 },
             solid: if place == Place::Slim { solid } else { 255 }, shown: false, at: (0, 0), hop: None, held: None, glad: None, hooks: vec![], hooked: HWND::default(), front: vec![] };
         if me.is_invalid() { return None }
-        ME.store(me.0 as isize, Relaxed); FADES.store(place == Place::Slim, Relaxed);
+        ME[n].store(me.0 as isize, Relaxed); FADES[n].store(place == Place::Slim, Relaxed);
         Some(s)
     }
     /// Listens for where the window she's on goes, and for what comes to the front.
@@ -256,23 +264,29 @@ impl Sit {
         self.on = on;
         self.hook();
         let Some(to) = to else { return self.show(false) };
-        self.scale(unsafe { GetDpiForWindow(on) });
+        let (to, dot, low) = to;
+        let folds = self.low != low;
+        self.low = low;
+        if !self.scale(dot) && folds { self.paint() }
         self.stack();
         if hopped { self.hop = Some((self.at, Instant::now())); self.at = to; unsafe { SetTimer(Some(self.me), TIMER, 10, None) }; } else if self.hop.is_none() || self.at != to { self.hop = None; self.at = to; self.go(to) }
         self.show(true);
     }
-    /// Where she'd be on that window, if there's room above it.
-    fn fits(&self, on: HWND) -> Option<(i32, i32)> {
+    /// Where she'd be on that window, how large, and whether the umbrella has to go down, if there's room above it. If it's tight she's smaller.
+    fn fits(&self, on: HWND) -> Option<((i32, i32), usize, bool)> { (1..=dots(unsafe { GetDpiForWindow(on) }.max(96), self.size)).rev().flat_map(|d| [(d, false), (d, true)]).find_map(|(d, low)| self.fit(on, d, low).map(|at| (at, d, low))) }
+    fn fit(&self, on: HWND, dot: usize, low: bool) -> Option<(i32, i32)> {
         let (r, dpi) = (frame(on), unsafe { GetDpiForWindow(on) }.max(96));
-        let (dot, k) = (dots(dpi, self.size) as i32, dpi as f64 / 96.0);
+        let (dot, k) = (dot as i32, dpi as f64 / 96.0);
+        // Next to each other, until they're put somewhere else.
+        let aside = self.n as i32 * SIDE * dot;
         let (wide, half) = (r.right - r.left, HAND * dot / 2);
-        let x = if self.place == Place::Slim { r.right - HAND * dot - (4.0 * k) as i32 }
+        let x = if self.place == Place::Slim { r.right - HAND * dot - (4.0 * k) as i32 - aside }
             // On a taskbar she stays above where she was.
             else if on != self.seat { (self.at.0 + half).clamp(r.left + half, (r.right - half).max(r.left + half)) - half }
-            else if self.along.by == 0.0 { r.left + wide / 2 - half }
+            else if self.along.by == 0.0 { (r.left + wide / 2 - half + aside).min((r.right - half * 2).max(r.left)) }
             else { let by = (self.along.by * k) as i32; (if self.along.right { r.right - by } else { r.left + by }).clamp(r.left + half.min(wide / 2), r.right - half.min(wide / 2)) - half };
         let y = r.top - SEAT * dot;
-        (!unsafe { MonitorFromPoint(POINT { x: x + half, y }, MONITOR_DEFAULTTONULL) }.is_invalid()).then_some((x, y))
+        (!unsafe { MonitorFromPoint(POINT { x: x + half, y: y + if low { FOLD * dot } else { 0 } }, MONITOR_DEFAULTTONULL) }.is_invalid()).then_some((x, y))
     }
     /// Right above the window she's on, so whatever covers that covers her.
     fn stack(&self) {
@@ -280,8 +294,9 @@ impl Sit {
         unsafe {
             let top = above_all(self.on);
             if top != above_all(self.me) { let _ = SetWindowPos(self.me, Some(if top { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, STAY); }
-            let over = GetWindow(self.on, GW_HWNDPREV).unwrap_or_default();
-            if over == self.me { return }
+            // Somebody else on the same one is fine there too.
+            let mut over = GetWindow(self.on, GW_HWNDPREV).unwrap_or_default();
+            while ours(over) { if over == self.me { return } over = GetWindow(over, GW_HWNDPREV).unwrap_or_default(); }
             let _ = SetWindowPos(self.me, Some(if over.is_invalid() || (above_all(over) && !top) { HWND_TOP } else { over }), 0, 0, 0, 0, STAY);
         }
     }
@@ -289,23 +304,24 @@ impl Sit {
     fn show(&mut self, on: bool) {
         if on == self.shown { return }
         self.shown = on;
-        SEEN.store(on, Relaxed);
+        SEEN[self.n].store(on, Relaxed);
         if on { self.paint() } else { self.hop = None; let _ = unsafe { KillTimer(Some(self.me), TIMER) }; }
         let _ = unsafe { ShowWindow(self.me, if on { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
     }
-    fn scale(&mut self, dpi: u32) {
-        let dot = dots(dpi.max(96), self.size);
-        if dot == self.dot { return }
-        let Some(new) = sheet(self.art.w * dot, self.art.h * dot) else { return };
+    fn scale(&mut self, dot: usize) -> bool {
+        if dot == self.dot { return false }
+        let Some(new) = sheet(self.art.w * dot, self.art.h * dot) else { return false };
         self.clear();
         ((self.dc, self.bmp, self.old, self.bits), self.dot) = (new, dot);
         self.paint();
+        true
     }
     fn paint(&mut self) {
         if !self.shown { return }
         let mut l = self.look;
         // She likes being clicked on.
         if self.glad.is_some_and(|g| g.elapsed().as_secs_f32() < 1.6) { l.head = HAPPY }
+        l.down |= self.low;
         let (w, h) = (self.art.w * self.dot, self.art.h * self.dot);
         let bits = unsafe { std::slice::from_raw_parts_mut(self.bits, w * h * 4) };
         self.art.draw(l, self.dot, bits);
@@ -344,7 +360,7 @@ impl Sit {
         let mut to = taskbar();
         for _ in 0..3000 {
             if h.is_invalid() { break }
-            if h != self.me && open(h) && !matches!(class(h).as_str(), "Progman" | "WorkerW") {
+            if !ours(h) && open(h) && !matches!(class(h).as_str(), "Progman" | "WorkerW") {
                 let (r, ex) = (frame(h), unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32);
                 // Not on something a click goes through, such as what another program draws over the whole screen.
                 if r.right - r.left > 150 && r.bottom - r.top > 30 && ex & WS_EX_TRANSPARENT.0 == 0 && (r.left..r.right).contains(&x) && (r.top - near..r.bottom).contains(&y) { to = h; break }
@@ -360,23 +376,24 @@ impl Sit {
     }
     fn clear(&mut self) { unsafe { SelectObject(self.dc, self.old); let _ = DeleteObject(self.bmp.into()); let _ = DeleteDC(self.dc); } }
 }
-impl Drop for Sit { fn drop(&mut self) { ME.store(0, Relaxed); SEEN.store(false, Relaxed); self.unhook(); self.clear(); let _ = unsafe { DestroyWindow(self.me) }; } }
+impl Drop for Sit { fn drop(&mut self) { ME[self.n].store(0, Relaxed); SEEN[self.n].store(false, Relaxed); self.unhook(); self.clear(); let _ = unsafe { DestroyWindow(self.me) }; } }
 
 /// What Windows tells her window.
 unsafe extern "system" fn hears(me: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let with = |f: &dyn Fn(&mut Sit)| with(|s| if s.me == me { f(s) });
     match m {
-        LOOK => with(|s| { let l = Look::unpack(wp.0); if s.me == me && s.look != l { s.look = l; s.paint() } }),
-        SOLID => with(|s| if s.solid != wp.0 as u8 { s.solid = wp.0 as u8; s.paint() }),
+        LOOK => with(&|s| { let l = Look::unpack(wp.0); if s.look != l { s.look = l; s.paint() } }),
+        SOLID => with(&|s| if s.solid != wp.0 as u8 { s.solid = wp.0 as u8; s.paint() }),
         // For tests, which have no mouse: lets go of her there.
         #[cfg(debug_assertions)]
-        DROP => with(|s| { s.at = (wp.0 as i32, lp.0 as i32); s.go(s.at); s.held = Some((POINT::default(), s.at, true)); s.drop_at() }),
-        WM_TIMER => with(Sit::step),
-        WM_LBUTTONDOWN => with(Sit::grab),
-        WM_MOUSEMOVE => with(Sit::drag),
-        WM_LBUTTONUP => with(Sit::drop_at),
+        DROP => with(&|s| { s.at = (wp.0 as i32, lp.0 as i32); s.go(s.at); s.held = Some((POINT::default(), s.at, true)); s.drop_at() }),
+        WM_TIMER => with(&Sit::step),
+        WM_LBUTTONDOWN => with(&Sit::grab),
+        WM_MOUSEMOVE => with(&Sit::drag),
+        WM_LBUTTONUP => with(&Sit::drop_at),
         WM_LBUTTONDBLCLK => if let Some(f) = OPEN.get() { f() },
         // Something took the mouse away while she was held.
-        WM_CAPTURECHANGED => with(|s| if s.held.is_some_and(|h| h.2) { s.drop_at() } else { s.held = None }),
+        WM_CAPTURECHANGED => with(&|s| if s.held.is_some_and(|h| h.2) { s.drop_at() } else { s.held = None }),
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         _ => return unsafe { DefWindowProcW(me, m, wp, lp) },
     }

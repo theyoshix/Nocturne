@@ -11,7 +11,7 @@ import { framePictures, FRAMES } from '../experiments/frames'
 import { ACTS, alone, assign, combo, keyOf, sayKeys } from '../keys'
 import { lib } from '../library'
 import { lunarisPage } from '../luna/page'
-import { pose, SIT, who } from '../luna/who'
+import { pal, pals, pose, SIT, who } from '../luna/who'
 import { luna } from '../lunaris'
 import { forgot } from '../panes/history'
 import { openMenu } from '../menu'
@@ -24,6 +24,7 @@ import { AUDIO, OPTIONS, PREFS, setAudio, setOptions, setPrefs, store, type Pref
 import { changes, current, ink, KEYS, LOOKS, PARTS, recolor, reset, shape, toHex, wear, type LookId, type Token } from '../theme'
 import { undoTags } from '../tagedit'
 import { pickColor } from '../theme/picker'
+import { canGlow } from '../theater/hdr'
 import { SCENES, sceneIds } from '../visual'
 import { setLookup, words } from '../words'
 import { button, buttons, choice, list, slider, text, toggle, type Bind, type Control } from './controls'
@@ -339,6 +340,8 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       ] },
       { title: 'Visualizer', wide: true, rows: [
         row('Pane', '', pref('vis'), (b) => choice(b, sceneIds().map((id) => [id, SCENES[id].name])), { under: true, also: 'visualizer visualiser strip cover voxel holograms spectrum scope tunnel milkdrop oscilloscope analyzer' }),
+        row('HDR', '', pref('hdr'), toggle, { when: canGlow, also: 'visualizer theater bright high dynamic range' }),
+        row('HDR brightness', '', pref('hdrMost'), (b) => slider(b, { min: 0.1, max: 1, step: 0.05, say: (v) => `${Math.round(v * 100)}%` }), { under: true, when: () => canGlow() && store.prefs.hdr, also: 'visualizer theater nits peak' }),
         row('Spectrum', '', pref('visRing'), (b) => choice({ ...b, get: () => (b.get() ? 'ring' : 'bars'), set: (v, keep) => b.set(v === 'ring', keep), first: 'bars' }, [['bars', 'Bars'], ['ring', 'Ring']]), { also: 'visualizer bars ring circle' }),
         row('Scope', '', pref('visStereo'), (b) => choice({ ...b, get: () => (b.get() ? 'xy' : 'waves'), set: (v, keep) => b.set(v === 'xy', keep), first: 'waves' }, [['waves', 'Waves'], ['xy', 'Left against right']]), { also: 'visualizer oscilloscope stereo lissajous vectorscope' }),
         row('Cover colors', '', pref('visCover'), toggle, { also: 'visualizer album color' }),
@@ -372,8 +375,10 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('Lyrics', 'Slim shows the line being sung.', pref('slimWords'), toggle, { also: 'lyric words karaoke slim line' }),
         row(who.name, () => (store.prefs.roams ? 'Out on your windows.' : 'On the top edge of Slim.'), pref('peek'), toggle, { also: 'peek catgirl mascot character cat girl lunaris' }),
         row('Pose', '', pref('pose'), (b) => choice({ ...b, get: () => pose()?.file ?? '' }, who.poses.map((p) => [p.file, p.say])), { under: true, when: () => store.prefs.peek && who.poses.length > 1, also: 'peek mascot picture' }),
-        row('Sits on windows', `Drag ${who.name} onto any window. Double-click opens Nocturne.`, pref('roams'), toggle, { when: () => !!who.small, also: 'desktop pet buddy mascot sit window taskbar lunaris' }),
-        row('Size', '', pref('sitSize'), (b) => choice(b, [[0, 'Small'], [1, 'Medium'], [2, 'Large']]), { under: true, when: () => !!who.small && (store.prefs.roams || (store.prefs.peek && pose()?.file === SIT)), also: 'mascot scale big' }),
+        row('Sits on panes', `Drag ${who.name} onto any pane with room above it.`, { ...pref('perch'), set: (perch, keep) => { setPrefs(perch ? { perch, roams: false } : { perch }, keep) } }, toggle, { when: () => !!who.small, also: 'pet buddy mascot sit pane lunaris' }),
+        row('Sits on windows', `Drag ${who.name} onto any window. Double-click opens Nocturne.`, { ...pref('roams'), set: (roams, keep) => { setPrefs(roams ? { roams, perch: false } : { roams }, keep) } }, toggle, { when: () => !!who.small, also: 'desktop pet buddy mascot sit window taskbar lunaris' }),
+        row('Second mascot', '', pref('pal'), (b) => choice({ ...b, get: () => pal()?.id ?? '-' }, [['-', 'None'], ...pals().map((m): [string, string] => [m.id, m.name])]), { under: true, when: () => pals().length > 0 && !!who.small, also: 'two both together friend pal lunaris' }),
+        row('Size', '', pref('sitSize'), (b) => choice(b, [[0, 'Small'], [1, 'Medium'], [2, 'Large']]), { under: true, when: () => !!who.small && (store.prefs.roams || store.prefs.perch || (store.prefs.peek && pose()?.file === SIT)), also: 'mascot scale big' }),
         row('Pixel shift', 'For OLED screens. Always on with Blackout.', pref('creep'), toggle, { also: 'oled burn-in burn in move pixel shift orbit' }),
         doing('Shortcut', () => (keyOf('slim') ? `${sayKeys(keyOf('slim')).join(' ')} opens and closes it.` : 'None set.'), () => button('Change…', () => win.go('keys', ACTS.slim.name)), { also: 'always on top game overlay' }),
       ] },

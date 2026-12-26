@@ -63,7 +63,7 @@ uniform vec3 stage, glow; uniform vec2 res, mid; uniform float bass, dim, hit; o
 void main() { vec2 p = (gl_FragCoord.xy / res - mid) * vec2(res.x / res.y, 1); float d = length(p * vec2(.8, 1.25)); frag = vec4(stage + glow * (.05 * exp(-d * d * 5.) + .025 * exp(-d * 1.8)) * (.7 + .6 * bass + hit * 1.4) * (1. - dim * .85), 1); }`
 
 export function voxel(box: HTMLElement, { wake, lost }: Stage): Scene {
-  const [cv, gl] = surface(box, lost), room = darkroom(gl), art = covers(gl, 512, wake), fine = sharp(gl, 2560 * 1440)
+  const [cv, gl, hdr] = surface(box, lost, wake), room = darkroom(gl), art = covers(gl, 512, wake), fine = sharp(gl, 2560 * 1440)
   const columns = program(gl, COLUMNS, LIT), plate = program(gl, GROUND, PLATE), air = program(gl, ALL, AIR), bare = gl.createVertexArray(), shape = gl.createTexture()
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shape)
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
@@ -83,6 +83,7 @@ export function voxel(box: HTMLElement, { wake, lost }: Stage): Scene {
       if (s !== had) { had = s; if (s?.length) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shape); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, s.length, 1, 0, gl.RED, gl.UNSIGNED_BYTE, s); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4) } }
       const spin = own + Math.sin(m.time * 0.13) * 0.42 - 0.18, pic = [art.layer(was || now, ''), art.layer(now, t?.album.palette?.[0] ?? '')], lit = 1 - m.words * 0.35
       fine.fit(cv, W, H)
+      const peak = hdr.open()
       art.bind(0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shape)
       fine.begin()
       room.open(cv.width, cv.height); gl.bindVertexArray(bare)
@@ -93,8 +94,8 @@ export function voxel(box: HTMLElement, { wake, lost }: Stage): Scene {
       plate.use().mat('eye', cam.m).num('stage', ...ink.stage).num('lit', ...ink.lit).num('spark', ...ink.spark).num('glow', ...glow).num('here', t?.duration ? player.t / t.duration : 0).num('spin', spin).num('bass', m.bass).num('dim', m.dim).num('hit', m.hit).num('over', over).list('bands', 1, m.bands).int('known', line() && s?.length ? 1 : 0)
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
       gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); stand(1)
-      room.develop(0.75 * lit)
-      fine.end()
+      room.develop(0.75 * lit, peak)
+      fine.end(); hdr.show()
     },
     fresh(what) {
       if (what === 'skin') ink = { stage: token('stage'), lit: token('stage-lit'), spark: token('wave-head') }
@@ -111,7 +112,7 @@ export function voxel(box: HTMLElement, { wake, lost }: Stage): Scene {
         was = now; now = src; turn = was ? 0 : 0.42
       }
     },
-    off() { art.off(); wantShapes('hall', []); free(cv, gl) },
+    off() { art.off(); wantShapes('hall', []); hdr.off(); free(cv, gl) },
   }
   /** How far into the song a place in the picture is, if it's on its line. */
   const place = (e: PointerEvent) => { const f = line() && cam.floor((e.offsetX / W) * 2 - 1, 1 - (e.offsetY / H) * 2); if (!f) return null; const r = Math.hypot(...f), u = Math.atan2(f[0], f[1]) / ARC / 2 + 0.5; return r > NEAR - 0.1 && r < FAR + 0.14 && u > -0.01 && u < 1.01 ? clamp(u, 0, 1) : null }

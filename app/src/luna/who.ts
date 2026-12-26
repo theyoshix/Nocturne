@@ -35,35 +35,43 @@ const LUNARIS = {
 }
 export let who: typeof LUNARIS = LUNARIS
 /** Everyone there is. */
-export let cast: { id: string; name: string; src: string; face: Part; solid: boolean }[] = []
+export let cast: { id: string; name: string; src: string; face: Part; solid: boolean; small: string | null; smallFile: string }[] = []
+/** Who else is out: somebody who can sit, and isn't already here. */
+export const pals = () => cast.filter((m) => m.id !== who.id && m.small)
+export const pal = () => pals().find((m) => m.id === store.prefs.pal) ?? null
 
 const say = (v: unknown, or: string, most = 60) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, most) : or), num = (v: unknown, or: number) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : or)
 const list = <T>(v: T[] | undefined) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : [])
 const part = (p: Partial<Part> | undefined): Part => ({ x: num(p?.x, 0), y: num(p?.y, 0), w: num(p?.w, 1) || 1, h: num(p?.h, 1) || 1 })
 
+const seated = (m: Mascot) => (typeof m.sitting === 'string' ? { small: backend.mascot(m.id, m.sitting), smallFile: m.sitting } : { small: null, smallFile: '' })
+
 /** Before anything's drawn: puts the one that's chosen in place. */
 export function adopt(all: Mascot[]) {
   const pictures = (m: Mascot) => list(m.pictures).map((p, i): Own => ({ say: say(p.name, `Picture ${i + 1}`), src: backend.mascot(m.id, p.file), face: part(p.face), least: num(p.least, 0.82) || 0.82, at: num(p.at, 0.5), key: `${m.id}.${p.file}`, solid: p.solid === true }))
   all = all.filter((m) => pictures(m).length)
-  cast = [{ id: '', name: LUNARIS.name, src: desk, face: LUNARIS.own[''].face, solid: false }, ...all.map((m) => { const p = pictures(m)[0]; return { id: m.id, name: say(m.name, m.id), src: p.src, face: p.face, solid: !!p.solid } })]
+  cast = [{ id: '', name: LUNARIS.name, src: desk, face: LUNARIS.own[''].face, solid: false, small, smallFile: '' }, ...all.map((m) => { const p = pictures(m)[0]; return { id: m.id, name: say(m.name, m.id), src: p.src, face: p.face, solid: !!p.solid, ...seated(m) } })]
   const m = all.find((x) => x.id === store.prefs.mascot)
   if (!m) return
   who = {
     id: m.id, name: say(m.name, m.id), about: say(m.about, '', 2000), room: m.room ? backend.mascot(m.id, m.room) : room, slime: list(m.looks).some((l) => l.drip),
     own: Object.fromEntries(pictures(m).map((p, i) => [i ? `${m.id}.${i}` : '', p])),
     poses: [...list(m.poses).map((p, i) => ({ say: say(p.name, `Pose ${i + 1}`), file: p.file, src: backend.mascot(m.id, p.file) })), ...(typeof m.sitting === 'string' ? [{ say: 'Sitting', file: SIT, src: '' }] : [])],
-    small: typeof m.sitting === 'string' ? backend.mascot(m.id, m.sitting) : null, smallFile: typeof m.sitting === 'string' ? m.sitting : '',
+    ...seated(m),
   }
   if (typeof m.icon === 'string' && /^[MLHVCSQTAZ\s\d.,-]+$/i.test(m.icon)) icon.lunaris = svg(m.icon)
   list(m.looks).forEach((l, i) => addLook(`${m.id}.${i}`, l, say(l.name, who.name), typeof l.picture === 'string' ? backend.mascot(m.id, l.picture) : undefined))
 }
 /** How the one that's here holds on, or null if they don't. */
 export const pose = () => who.poses.find((p) => p.file === store.prefs.pose) ?? who.poses[0] ?? null
-/** Has them hold on to the slim window or sit on it, or on whatever window they've been put on. They can only be in one place. */
+/** Has them hold on to the slim window or sit on it, or on whatever window they've been put on. They can only be in one place.
+ *  Somebody else who's out sits next to them. */
 export const hold = (slim: boolean, glide: boolean) => {
-  const p = pose(), free = store.prefs.roams && !!who.small, on = slim && store.prefs.peek && !free, sits = p?.file === SIT
+  const p = pose(), too = pal(), free = store.prefs.roams && !!who.small, on = slim && store.prefs.peek && !free, sits = p?.file === SIT
   backend.peek(on && !!p && !sits, glide, who.id, sits ? '' : (p?.file ?? ''))
-  backend.sit(free ? 'free' : on && sits ? 'slim' : '', store.prefs.sitSize, who.id, who.smallFile)
+  const where = free ? 'free' : on && sits ? 'slim' : ''
+  backend.sit(0, where, store.prefs.sitSize, who.id, who.smallFile)
+  backend.sit(1, too ? where : '', store.prefs.sitSize, too?.id ?? '', too?.smallFile ?? '')
 }
 
 /** Changes over to another one, with their looks and background. Lunaris brings back what you had before. */
@@ -75,7 +83,8 @@ export async function become(id: string) {
   const first = list(m?.looks)[0]
   // Slime comes in over everything, and runs off again once they're here: see main.ts.
   if (m && first?.drip) { addLook(look, first, m.name); await pour(true, (e) => dress(e, look as LookId)); sessionStorage.setItem('poured', '1') }
-  setPrefs({ hall: first?.drip ? 'slime' : (was.hall ?? 'cover'), mascot: m?.id ?? '', art: '', pose: store.prefs.pose === SIT ? SIT : '', wallCrops, before: was, scene: m?.room ? 'look' : was.scene })
+  // Whoever was out with them trades places.
+  setPrefs({ pal: store.prefs.pal === id ? who.id : store.prefs.pal, hall: first?.drip ? 'slime' : (was.hall ?? 'cover'), mascot: m?.id ?? '', art: '', pose: store.prefs.pose === SIT ? SIT : '', wallCrops, before: was, scene: m?.room ? 'look' : was.scene })
   backend.save('look', look in LOOKS || m ? look : ('hologram' satisfies LookId))
   await backend.swap(pack('full', []))
   location.reload()

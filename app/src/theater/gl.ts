@@ -1,6 +1,7 @@
 // What the Theater's pictures have in common: a canvas that the graphics card draws, colors it can use, covers for it to look things up in, and
 // a sharpness that goes down before the graphics card has to work for it.
 import { ink, type Token } from '../theme'
+import { beam, FILM, type Beam } from './hdr'
 
 /** One triangle that covers everything. */
 export const ALL = `#version 300 es
@@ -8,12 +9,12 @@ void main() { gl_Position = vec4(vec2(gl_VertexID << 1 & 2, gl_VertexID & 2) * 2
 
 export type Gl = WebGL2RenderingContext
 /** `lost` is called if the graphics card lets go of the picture, as it does when its driver's updated, but not when we do so ourselves. */
-export function surface(box: HTMLElement, lost: () => void, more: WebGLContextAttributes = {}): [HTMLCanvasElement, Gl] {
+export function surface(box: HTMLElement, lost: () => void, wake: () => void, more: WebGLContextAttributes = {}): [HTMLCanvasElement, Gl, Beam] {
   const cv = document.createElement('canvas'), gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, ...more })
   if (!gl) throw Error('it needs WebGL, which is off')
   cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (cv.isConnected) lost() }, { once: true })
   box.append(cv)
-  return [cv, gl]
+  return [cv, gl, beam(cv, gl, wake)]
 }
 /** Copies one picture over another, whatever their sizes. */
 export function copy(gl: Gl, from: WebGLTexture, fw: number, fh: number, to: WebGLTexture, w: number, h: number) {
@@ -84,7 +85,7 @@ export function camera(eye: V3, at: V3, wide: number, aspect: number, drop = 0) 
 }
 
 const PRINT = `#version 300 es
-precision highp float; uniform sampler2D pic; uniform float glow, off; uniform vec2 px; out vec4 frag;
+precision highp float; uniform sampler2D pic; uniform float glow, off; uniform vec2 px; out vec4 frag;${FILM}
 // A picture that's been made small, enlarged again without its squares showing.
 vec3 soft(vec2 uv, float lod) {
   vec2 s = vec2(textureSize(pic, int(lod))), p = uv * s - .5, f = fract(p); p -= f;
@@ -96,8 +97,7 @@ void main() {
   c += max(vec3(0), soft(uv, 2.) * .3 + soft(uv, 3.) * .26 + soft(uv, 4.) * .2 + soft(uv, 5.) * .15 + soft(uv, 6.) * .12) * glow;
   // For OLED screens: what's almost black is, so those pixels are off.
   c *= mix(1., smoothstep(.0035, .014, max(c.r, max(c.g, c.b))), off);
-  c = c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14) * 1.04;
-  float n = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))); frag = vec4(pow(clamp(c, 0., 1.), vec3(1. / 2.2)) + (n - .5) / 255. * step(1e-5, c), 1);
+  float n = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))); frag = vec4(film(c, 1.04) + (n - .5) / 255. * step(1e-5, c), 1);
 }`
 /** Somewhere to draw light that's brighter than a screen can show. What's too bright spills over onto what's around it. */
 export function darkroom(gl: Gl) {
@@ -121,12 +121,12 @@ export function darkroom(gl: Gl) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); gl.clear(gl.DEPTH_BUFFER_BIT)
     },
     /** Puts what's been drawn on the screen. */
-    develop(glow: number, off = 0) {
+    develop(glow: number, peak: number, off = 0) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, out); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
       gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]); gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, tex); gl.generateMipmap(gl.TEXTURE_2D)
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(bare)
-      print.use().int('pic', 7).num('glow', glow).num('off', off).num('px', 1 / w, 1 / h); gl.drawArrays(gl.TRIANGLES, 0, 3)
+      print.use().int('pic', 7).num('glow', glow).num('off', off).num('peak', peak).num('px', 1 / w, 1 / h); gl.drawArrays(gl.TRIANGLES, 0, 3)
       gl.bindTexture(gl.TEXTURE_2D, null)
     },
   }
