@@ -670,10 +670,10 @@ fn room(w: WebviewWindow) -> f32 { w.hwnd().map_or(1.0, |h| bright::room(HWND(h.
 
 /// The small ones who sit on windows, of whom there can be two: `slim` on the slim one, `free` wherever she's put, and anything else is nowhere.
 #[tauri::command]
-fn sit(app: State<App>, w: WebviewWindow, n: usize, place: String, size: u8, id: String, file: String) -> Res<()> {
+fn sit(app: State<App>, w: WebviewWindow, n: usize, place: String, size: u8, id: String, file: String, dry: bool) -> Res<()> {
     let place = match &*place { "slim" => Some(sitting::Place::Slim), "free" => Some(sitting::Place::Free), _ => None };
-    let art = if place.is_some() && !id.is_empty() { Some(mascots::picture(&app.lib.dir, &id, &file)?) } else { None };
-    if let Ok(h) = w.hwnd() { sitting::set(n.min(1), HWND(h.0 as _), place, size, art, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }, &app.lib, &app.engine.sh) }
+    let art = if place.is_none() { None } else if id.is_empty() { Some(sitting::outfit(&file)) } else { Some(mascots::picture(&app.lib.dir, &id, &file)?) };
+    if let Ok(h) = w.hwnd() { sitting::set(n.min(1), HWND(h.0 as _), place, size, art, dry, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }, &app.lib, &app.engine.sh) }
     Ok(())
 }
 

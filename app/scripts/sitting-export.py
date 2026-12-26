@@ -9,27 +9,33 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-src, name, to = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]); PARTS, BEAT, LARGE = 14, 500, 4
-art = Image.open(src).convert('RGBA'); W, H = art.width, art.height // PARTS
+src, name, to = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]); H, BEAT, LARGE = 194, 500, 4
+art = Image.open(src).convert('RGBA'); W, PARTS = art.width, art.height // H; TOES = PARTS > 14; POSES = PARTS > 15; LEFT = W - 144
 part = [art.crop((0, i * H, W, i * H + H)) for i in range(PARTS)]
 AWAKE, ASLEEP, HAPPY, FLICK = range(4)
 
 def put(l):
     sway, legs, down, head, nod = l; im = Image.new('RGBA', (W, H))
-    for p in (sway, 5 + legs, 8 + down): im.alpha_composite(part[p])
-    im.alpha_composite(part[10 + head].crop((0, 0, W, H - nod)), (0, nod)); return im
-def look(ms, down, drop):
+    # In another pose everything's higher, so that it's on the row they sit on.
+    up = max(0, part[11 + legs].getbbox()[3] - 145) if legs > 3 else 0
+    for p in (sway, 11 + legs) if legs > 3 else (sway, 5 + legs if legs < 3 else 14, 8 + down): im.alpha_composite(part[p].crop((0, up, W, H)))
+    im.alpha_composite(part[10 + head].crop((0, max(0, up - nod), W, H - max(0, nod - up))), (0, max(0, nod - up))); return im
+def look(ms, down, drop, soft=False, shy=False, kneels=False):
     """The same as look() in src-tauri/src/sitting.rs, only that she blinks at set times, so it can go round."""
     k, ago = divmod(ms, BEAT); deep = 2 if drop else 1
     nod = deep if ago < 150 else deep - 1 if ago < 230 else 0
     legs = {2: 1, 6: 2}.get(k % 8, 0) if ago < 250 else 0
+    if legs and soft: legs = 3
+    if shy and 1000 <= ms < 2100: legs = 4
+    if kneels: legs = 5
+    drop = drop or shy and 1000 <= ms < 2600
     head = HAPPY if drop else ASLEEP if any(0 <= ms - t < 140 for t in (1300, 3650)) else FLICK if 0 <= ms - 2300 < 150 else AWAKE
     return round(2 + 2 * math.sin((k % 4 + ago / BEAT) / 4 * math.tau)), legs, down, head, nod
-def film(beats, down, drop):
+def film(beats, down, drop, soft=False, shy=False, kneels=False):
     """Only what's different gets a frame of its own: how it looks, and for how many milliseconds."""
     out = []
     for ms in range(0, beats * BEAT, 10):
-        l = look(ms, down, drop)
+        l = look(ms, down, drop, soft, shy, kneels)
         if out and out[-1][0] == l: out[-1][1] += 10
         else: out.append([l, 10])
     return [(put(l), t) for l, t in out]
@@ -50,18 +56,21 @@ def save(frames, base, scale):
     return f'{len(frames)} frames, {sum(times) / 1000:g} s, gif {Path(f"{base}.gif").stat().st_size // 1024} KB, webp {Path(f"{base}.webp").stat().st_size // 1024} KB'
 
 to.mkdir(parents=True, exist_ok=True)
-for say, down, drop, beats in (('listening', 0, False, 8), ('listening, umbrella down', 1, False, 8), ('drop', 0, True, 8)):
-    f = film(beats, down, drop); print(name, say, save(f, to / f'{name} {say}', LARGE))
+every = (('listening', 0, False), ('listening, umbrella down', 1, False), ('drop', 0, True))
+if TOES: every = (('listening', 1, False), ('quiet part', 1, False, True), ('drop', 1, True), ('listening, umbrella up', 0, False), ('drop, umbrella up', 0, True))
+if POSES: every += (('tickled', 1, False, True, True), ('kneeling', 1, False, False, False, True), ('drop, kneeling', 1, True, False, False, True))
+for say, *how in every:
+    f = film(8, *how); print(name, say, save(f, to / f'{name} {say}', LARGE))
     box = to / 'Frames' / f'{name} {say}'; box.mkdir(parents=True, exist_ok=True)
     for i, (p, t) in enumerate(f): p.resize((W * LARGE, H * LARGE), 0).save(box / f'{i + 1:02} ({t} ms).png')
     wide = 8; sheet = Image.new('RGBA', (wide * W, -(-len(f) // wide) * H))
     for i, (p, _) in enumerate(f): sheet.paste(p, (i % wide * W, i // wide * H))
     sheet.save(to / 'Frames' / f'{name} {say} sheet.png')
-put((2, 0, 1, ASLEEP, 0)).resize((W * LARGE, H * LARGE), 0).save(to / f'{name} asleep.png')
+put((2, 4 if POSES else 0, 1, ASLEEP, 0)).resize((W * LARGE, H * LARGE), 0).save(to / f'{name} asleep.png')
 # Only the head, small enough for a chat.
 face = []
 for p, t in film(8, 1, False):
-    c = p.crop((38, 34, 102, 98)); q = c.load()
+    c = p.crop((LEFT + 38, 34, LEFT + 102, 98)); q = c.load()
     for i, k in enumerate((9, 6, 4, 3, 2, 1, 1)):
         for x in [*range(k), *range(64 - k, 64)]: q[x, 63 - i] = (0, 0, 0, 0)
     for box in [tuple(map(int, a.split(','))) for a in sys.argv[4:]]: c.paste((0, 0, 0, 0), box)

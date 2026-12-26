@@ -7,7 +7,7 @@ import { moves, setPrefs, store } from '../store'
 import { learn } from '../theater/mood'
 import { onMenu } from '../menu'
 import { CALM, FOLD, HAND, HIGH, SEAT, sheet, sitting, WIDE, type Look, type Sheet } from './sitting'
-import { pal, who } from './who'
+import { dressed, pal, who } from './who'
 
 /** A pane, as far as somebody sitting on it cares. */
 export interface Ledge { k: Kind; x: number; y: number; w: number; h: number; e: HTMLElement }
@@ -27,8 +27,9 @@ export function perch(area: HTMLElement, second = false) {
   const box = document.createElement('div'), cv = document.createElement('canvas'), hold = document.createElement('i')
   box.className = 'perch'; box.hidden = true; box.setAttribute('aria-hidden', 'true')
   cv.width = WIDE; cv.height = HIGH; box.append(cv, hold); area.append(box)
-  const pen = cv.getContext('2d')!, pic = pen.createImageData(WIDE, HIGH)
-  let put: Sheet | null = null, asked = '', low = false, ledges: Ledge[] = [], on: Ledge | null = null, timer = 0, was = '', still = 0, glad = 0, held = false, hopping: Animation | null = null
+  const pen = cv.getContext('2d')!
+  let pic = pen.createImageData(WIDE, HIGH), dry = false
+  let put: Sheet | null = null, asked = '', low = false, ledges: Ledge[] = [], on: Ledge | null = null, timer = 0, was = '', still = 0, glad = 0, held = false, kneels = false, rests = 0, hopping: Animation | null = null
 
   const draw = (l: Look) => { const now = Object.values(l).join(); if (!put || now === was) return; was = now; pic.data.set(put(l)); pen.putImageData(pic, 0, 0) }
   /** Looks at the music about thirty times a second, and draws only what's changed. Nothing runs once they're asleep, or can't be seen. */
@@ -38,9 +39,11 @@ export function perch(area: HTMLElement, second = false) {
     const t = performance.now()
     if (player.on) { still = 0; learn() } else still ||= t
     const calm = !moves(), out = still && t - still > 8000, l = calm ? { ...CALM } : sitting(t / 1000, false, second)
-    if (low) l.down = true
-    if (out) Object.assign(l, { down: true, head: ASLEEP })
-    if (t < glad) l.head = HAPPY
+    if (low || dry) l.down = true
+    if (out) Object.assign(l, { down: true, head: ASLEEP, legs: 7 })
+    if (kneels) l.legs = 6
+    // Being clicked on tickles.
+    if (t < glad) { l.head = HAPPY; if (put.poses) { if (glad - t > 500) l.legs = 5 } else if (put.toes) l.legs = Math.floor((glad - t) / 180) % 2 ? 3 : 0 }
     draw(l)
     if (t < glad || (player.on && !calm)) timer = window.setTimeout(beat, 33)
     else if (!out && still) timer = window.setTimeout(beat, 8100 - (t - still))
@@ -50,8 +53,9 @@ export function perch(area: HTMLElement, second = false) {
   const spot = (p: Ledge, at = place().at) => { const d = dot(), w = WIDE * d; return { x: Math.round((p.x + clamp(at, 0, 1) * Math.max(0, p.w - w)) * devicePixelRatio) / devicePixelRatio, y: Math.round((p.y - SEAT * d) * devicePixelRatio) / devicePixelRatio } }
   const go = ({ x, y }: { x: number; y: number }) => { box.style.left = `${x}px`; box.style.top = `${y}px` }
   function settle() {
-    const src = store.prefs.perch && place().k ? (them()?.small ?? '') : '', want = !!src
-    if (want && src !== asked) { asked = src; put = null; sheet(src).then((s) => { if (asked !== src) return; put = s; was = ''; settle() }, () => {}) }
+    const one = store.prefs.perch && place().k ? them() : null, wears = one && dressed(one), src = wears?.small ?? '', want = !!src
+    if (want && src !== asked) { asked = src; sheet(src).then((s) => { if (asked !== src) return; put = s; was = ''; dry = !!wears?.dry; cv.width = s.wide; pic = pen.createImageData(s.wide, HIGH); settle(); beat() }, () => {}) }
+    if (put && dry !== !!wears?.dry) { dry = !!wears?.dry; was = ''; beat() }
     if (held) return
     // Theirs, or else the nearest thing to it that's there: Now playing, which is in every arrangement, or anything with room.
     const ok = want && put ? ledges.filter(fits) : []
@@ -61,7 +65,7 @@ export function perch(area: HTMLElement, second = false) {
       // Without room for the umbrella it goes down.
       const d = dot(), tight = !roomy(on)
       if (low !== tight) { low = tight; if (timer) { clearTimeout(timer); timer = 0 } }
-      Object.assign(cv.style, { width: `${WIDE * d}px`, height: `${HIGH * d}px` }); box.style.setProperty('--at-dot', `${d}px`)
+      Object.assign(cv.style, { width: `${cv.width * d}px`, marginLeft: `${(WIDE - cv.width) * d}px`, height: `${HIGH * d}px` }); box.style.setProperty('--at-dot', `${d}px`)
       go(spot(on))
     }
     if (box.hidden === show) { box.hidden = !show; was = ''; if (!show) box.classList.remove('tuck') }
@@ -98,7 +102,13 @@ export function perch(area: HTMLElement, second = false) {
     { say: 'Hide', run: () => seat(second, '') },
   ] }))
   // What they're in front of comes first once the mouse is near it: the title, or a button their boots reach.
-  const tuck = (yes: boolean) => box.classList.toggle('tuck', yes)
+  // Whoever can kneel does that instead, and stays that way for a moment, so the mouse can wander.
+  const tuck = (yes: boolean) => {
+    box.classList.toggle('tuck', yes && !put?.poses)
+    clearTimeout(rests)
+    const now = yes && !!put?.poses
+    if (now !== kneels) rests = window.setTimeout(() => { kneels = now; beat() }, now ? 0 : 500)
+  }
   area.addEventListener('pointermove', (e) => {
     if (box.hidden || held) return
     const r = box.getBoundingClientRect(), d = dot(), knee = r.top + SEAT * d

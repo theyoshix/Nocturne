@@ -4,7 +4,9 @@
 import desk from './lunaris-desk.webp'
 import peek from './lunaris-peek.webp'
 import room from './lunaris-room.webp'
+import bare from './lunaris-bare.webp'
 import small from './lunaris-sitting.webp'
+import socks from './lunaris-socks.webp'
 import armor from './lunaris.webp'
 import { pack } from '../away'
 import { backend, type Mascot } from '../backend'
@@ -21,6 +23,8 @@ export interface Own { say: string; src: string; face: Part; least: number; at: 
 export const ARMOR = 'armor'
 /** The pose that's sitting down, which isn't a picture but parts of one that moves: see sitting.ts. No file can be called that. */
 export const SIT = '~'
+/** The parts of them sitting down in other clothes: where they are, and what file. */
+type Outfits = { socks?: { small: string; smallFile: string }; bare?: { small: string; smallFile: string } }
 const LUNARIS = {
   id: '', name: 'Lunaris', room, slime: false,
   about: 'You’re warm, cheerful and well-spoken. You’re a Miqo’te catgirl, and now and then you show it with one light gesture in asterisks, like *ears perk up*. Most replies have none.',
@@ -32,10 +36,11 @@ const LUNARIS = {
   poses: [{ say: 'Peeking', file: '', src: peek }, { say: 'Sitting', file: SIT, src: '' }],
   /** The parts of them sitting down, if there are any. */
   small: small as string | null, smallFile: '',
+  outfits: { socks: { small: socks, smallFile: 'socks' }, bare: { small: bare, smallFile: 'bare' } } as Outfits,
 }
 export let who: typeof LUNARIS = LUNARIS
 /** Everyone there is. */
-export let cast: { id: string; name: string; src: string; face: Part; solid: boolean; small: string | null; smallFile: string }[] = []
+export let cast: { id: string; name: string; src: string; face: Part; solid: boolean; small: string | null; smallFile: string; outfits: Outfits }[] = []
 /** Who else is out: somebody who can sit, and isn't already here. */
 export const pals = () => cast.filter((m) => m.id !== who.id && m.small)
 export const pal = () => pals().find((m) => m.id === store.prefs.pal) ?? null
@@ -44,13 +49,20 @@ const say = (v: unknown, or: string, most = 60) => (typeof v === 'string' && v.t
 const list = <T>(v: T[] | undefined) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : [])
 const part = (p: Partial<Part> | undefined): Part => ({ x: num(p?.x, 0), y: num(p?.y, 0), w: num(p?.w, 1) || 1, h: num(p?.h, 1) || 1 })
 
-const seated = (m: Mascot) => (typeof m.sitting === 'string' ? { small: backend.mascot(m.id, m.sitting), smallFile: m.sitting } : { small: null, smallFile: '' })
+const seated = (m: Mascot) => {
+  const at = (f: unknown) => (typeof f === 'string' ? { small: backend.mascot(m.id, f), smallFile: f } : undefined)
+  return { ...(at(m.sitting) ?? { small: null, smallFile: '' }), outfits: { socks: at(m.outfits?.socks), bare: at(m.outfits?.bare) } }
+}
+/** What's worn right now. */
+export const worn = () => { const h = new Date().getHours(); return store.prefs.outfit === 'auto' ? (h >= 21 || h < 7 ? 'bare' : 'socks') : store.prefs.outfit }
+/** How somebody sits where it doesn't rain: which parts, and whether the umbrella's put away. Without other clothes it's only that. */
+export const dressed = (m: { small: string | null; smallFile: string; outfits: Outfits }) => { const w = worn(), dry = w !== 'boots', { small, smallFile } = (w !== 'boots' && m.outfits[w]) || m; return { small, smallFile, dry } }
 
 /** Before anything's drawn: puts the one that's chosen in place. */
 export function adopt(all: Mascot[]) {
   const pictures = (m: Mascot) => list(m.pictures).map((p, i): Own => ({ say: say(p.name, `Picture ${i + 1}`), src: backend.mascot(m.id, p.file), face: part(p.face), least: num(p.least, 0.82) || 0.82, at: num(p.at, 0.5), key: `${m.id}.${p.file}`, solid: p.solid === true }))
   all = all.filter((m) => pictures(m).length)
-  cast = [{ id: '', name: LUNARIS.name, src: desk, face: LUNARIS.own[''].face, solid: false, small, smallFile: '' }, ...all.map((m) => { const p = pictures(m)[0]; return { id: m.id, name: say(m.name, m.id), src: p.src, face: p.face, solid: !!p.solid, ...seated(m) } })]
+  cast = [{ id: '', name: LUNARIS.name, src: desk, face: LUNARIS.own[''].face, solid: false, small, smallFile: '', outfits: LUNARIS.outfits }, ...all.map((m) => { const p = pictures(m)[0]; return { id: m.id, name: say(m.name, m.id), src: p.src, face: p.face, solid: !!p.solid, ...seated(m) } })]
   const m = all.find((x) => x.id === store.prefs.mascot)
   if (!m) return
   who = {
@@ -70,8 +82,9 @@ export const hold = (slim: boolean, glide: boolean) => {
   const p = pose(), too = pal(), free = store.prefs.roams && !!who.small, on = slim && store.prefs.peek && !free, sits = p?.file === SIT
   backend.peek(on && !!p && !sits, glide, who.id, sits ? '' : (p?.file ?? ''))
   const where = free ? 'free' : on && sits ? 'slim' : ''
-  backend.sit(0, where, store.prefs.sitSize, who.id, who.smallFile)
-  backend.sit(1, too ? where : '', store.prefs.sitSize, too?.id ?? '', too?.smallFile ?? '')
+  const a = dressed(who), b = too && dressed(too)
+  backend.sit(0, where, store.prefs.sitSize, who.id, a.smallFile, a.dry)
+  backend.sit(1, b ? where : '', store.prefs.sitSize, too?.id ?? '', b?.smallFile ?? '', !!b?.dry)
 }
 
 /** Changes over to another one, with their looks and background. Lunaris brings back what you had before. */

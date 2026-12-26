@@ -12,6 +12,12 @@ parts are. Boxes are [left, top, right, bottom], and the last two aren't in it a
   legs   for each one, the boxes, the row it hangs from, and how far it swings at the bottom
   flick  the tip of an ear: a box, and how far it goes
   gone   what's only in the picture with the umbrella set down, and floats in the other
+  wiggle toes: boxes, and how far each goes to the right and down
+  poses  pictures of them sitting in other ways, with the head in the same place: hugging their knees, and kneeling. They may go down past the
+         row they sit on, as they're drawn that much higher
+  like   another .json that has everything this one leaves out, for the same drawing in other clothes
+With `wiggle` there's one more part at the end, and with `poses` two more after that. A picture may be wider than the usual 144 dots, for what's put down next to them: that's on
+the left.
 The rows of the picture that comes out are PARTS, in that order. See src/luna/sitting.ts and src-tauri/src/sitting.rs, which put her together.
 """
 import json, sys
@@ -21,6 +27,9 @@ from PIL import Image
 
 PARTS = ['sway'] * 5 + ['legs'] * 3 + ['umbrella up', 'umbrella down', 'awake', 'asleep', 'happy', 'flick']
 file = Path(sys.argv[1]); c = json.loads(file.read_text('utf8'))
+if 'like' in c: c = json.loads((file.parent / c['like']).read_text('utf8')) | c
+if 'wiggle' in c: PARTS += ['toes']
+if 'poses' in c: PARTS += ['hugging', 'kneeling']
 pic = lambda n: np.array(Image.open(file.parent / c['art'][n]).convert('RGBA'))
 up, shut, happy, down = (pic(n) for n in ('up', 'shut', 'happy', 'down'))
 H, W = up.shape[:2]
@@ -47,7 +56,8 @@ def over(a, b): o = a.copy(); m = b[..., 3] > 0; o[m] = b[m]; return o
 # With the umbrella set down there's nothing behind the head, so that one shows its shape.
 head = inside(c['head']['in'], c['head'].get('not', ())) & (down[..., 3] > 0)
 body_up, body_down = up.copy(), down.copy(); body_down[inside(c.get('gone', []))] = 0
-for body in (body_up, body_down):
+poses = [np.array(Image.open(file.parent / p).convert('RGBA')) for p in c.get('poses', [])]
+for body in (body_up, body_down, *poses):
     body[head] = 0; left = head.copy()
     # When the head drops, what's behind it shows. That can't be known, but it's only a dot or two, so it goes on the way it is above and beside.
     for _ in range(3):
@@ -60,7 +70,7 @@ for body in (body_up, body_down):
 sway = [none() for _ in range(5)]
 for s in c['sway']:
     m = inside(s['in'], s.get('not', ())) & (up[..., 3] > 0); a = only(up, m)
-    for b in (body_up, body_down): b[m & (np.abs(b.astype(int) - up).max(2) < 70)] = 0
+    for b in (body_up, body_down, *poses): b[m & (np.abs(b.astype(int) - up).max(2) < 70)] = 0
     for i in range(5):
         # First every row goes sideways as a whole, and then every column up or down, so nothing tears.
         k, tip = i / 2 - 1, s.get('curl'); b = moved(a, lambda x, y: (round(k * min(1, max(0, (y - s['from']) / s['reach'])) ** 1.5 * s['by']), 0))
@@ -72,7 +82,7 @@ for i, b in enumerate(c.get('bob', [])):
     for k in range(5): sway[k] = over(sway[k], moved(a, lambda x, y: (0, (k - 2) * (1 if i % 2 else -1))))
 
 # Whatever's left all by itself was part of something that's been taken out.
-for b in (body_up, body_down):
+for b in (body_up, body_down, *poses):
     p = np.pad(b[..., 3] > 0, 1).astype(int); near = sum(np.roll(p, (y, x), (0, 1)) for y in (-1, 0, 1) for x in (-1, 0, 1) if y or x)[1:-1, 1:-1]
     b[near < 2] = 0
 
@@ -80,6 +90,15 @@ legs = [inside(l['in'], l.get('not', ())) & (up[..., 3] > 0) for l in c['legs']]
 swung = [moved(only(up, m), lambda x, y: (round(min(1, max(0, (y - l['from']) / (H * .2))) * l['by']), 0)) for m, l in zip(legs, c['legs'])]
 still = [only(up, m) for m in legs]
 for m in legs: body_up[m] = 0; body_down[m] = 0
+more = []
+if 'wiggle' in c:
+    toes = over(still[0], still[1])
+    for x0, y0, x1, y1, dx, dy in c['wiggle']:
+        a = only(toes, inside([[x0, y0, x1, y1]])); m = a[..., 3] > 0
+        # What the toes leave behind only shows where there's more of the foot next to it.
+        if dy < 0: m &= ~np.roll(m, -1, 0) | (np.roll(toes[..., 3], -1, 0) == 0)
+        toes[m] = 0; toes = over(toes, moved(a, lambda x, y: (dx, dy)))
+    more = [toes]
 legs = [over(still[0], still[1]), over(swung[0], still[1]), over(still[0], swung[1])]
 
 face = lambda a: only(over(only(down, head), only(a, (a != up).any(2) & head)), head)
@@ -87,7 +106,7 @@ flick = only(down, head)
 for x0, y0, x1, y1, by in c.get('flick', []):
     ear = flick[y0:y1, x0:x1].copy(); flick[y0:y1, x0:x1] = 0
     part = none(); part[y0:y1, x0:x1] = ear; flick = over(flick, moved(part, lambda x, y: (by, 0)))
-parts = sway + legs + [body_up, body_down, only(down, head), face(shut), face(happy), flick]
+parts = sway + legs + [body_up, body_down, only(down, head), face(shut), face(happy), flick] + more + poses
 assert len(parts) == len(PARTS)
 
 # Only as large as it has to be. The row she sits on and her middle are kept in the same place for everybody.

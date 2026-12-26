@@ -28,7 +28,7 @@ import { radio } from './radio'
 import { settings } from './settings'
 import { changed, load, moves, setPrefs, store, type Prefs } from './store'
 import { changes, current, LOOKS, onColors, OURS, PARTS, shape, strip as bare, wear, type Changes, type LookId } from './theme'
-import { adopt, become, hold, who } from './luna/who'
+import { adopt, become, hold, who, worn as outfit } from './luna/who'
 import { PANES } from './panes'
 import { slim, type Act } from './slim'
 import { pour, slime } from './slime'
@@ -104,8 +104,11 @@ const front = () => { hall.close(); void resize('full') }
 /** The Theater's in the full window too. */
 const watch = async (f: () => void) => { if (size !== 'full') await resize('full'); f() }
 const other = () => resize(size === 'slim' ? 'mini' : 'slim'), small = () => resize(size === 'full' ? store.prefs.tiny : 'full')
-changed.add((kind, k) => { if (kind === 'prefs' && (k === 'peek' || k === 'pose' || k === 'roams' || k === 'sitSize' || k === 'pal')) hold(size === 'slim', moves()) })
+changed.add((kind, k) => { if (kind === 'prefs' && (k === 'peek' || k === 'pose' || k === 'roams' || k === 'sitSize' || k === 'outfit' || k === 'pal')) hold(size === 'slim', moves()) })
 if (store.prefs.roams) hold(false, false)
+// Boots off, socks off: by itself that goes by the time of day.
+let wears = outfit()
+setInterval(() => { if (wears !== outfit()) { wears = outfit(); for (const f of changed) f('prefs', 'outfit') } }, 300000)
 const lets = () => setPrefs({ through: !store.prefs.through })
 const outside = (): (Do | '-')[] => [
   { say: player.on ? 'Pause' : 'Play', run: () => player.toggle() }, { say: hops()[1], run: () => player.go(1) }, { say: hops()[0], run: () => player.go(-1) }, '-',
