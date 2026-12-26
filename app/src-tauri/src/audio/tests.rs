@@ -829,7 +829,7 @@ fn long_files_are_quick_to_jump_in() {
 
 #[test]
 fn looking_for_the_singing_leaves_the_song_as_it_is() {
-    let whole = |r: &Rig| { let q = r.sh.lock(); for b in &q.blocks { assert!(b.voice.is_empty() || b.voice.len() == b.data.len() / 2, "{} for {}", b.voice.len(), b.data.len() / 2) } assert_eq!(q.blocks.iter().map(|b| b.data.len() / 2).sum::<usize>(), q.queued); q.blocks.iter().filter(|b| !b.voice.is_empty()).map(|b| b.voice.len()).sum::<usize>() };
+    let whole = |r: &Rig| { let q = r.sh.lock(); for b in &q.blocks { assert!(b.voice.is_empty() || b.voice.len() == b.data.len(), "{} for {}", b.voice.len(), b.data.len()) } assert_eq!(q.blocks.iter().map(|b| b.data.len() / 2).sum::<usize>(), q.queued); q.blocks.iter().filter(|b| !b.voice.is_empty()).map(|b| b.voice.len() / 2).sum::<usize>() };
     // From the start, across two songs.
     let mut r = rig(None, AudioSettings::default());
     r.f.act(Cmd::Sing(true));
@@ -850,9 +850,145 @@ fn looking_for_the_singing_leaves_the_song_as_it_is() {
     assert_eq!(whole(&r), 0);
 }
 
+/// Songs whose singing is said to be the whole song, so taking it out has to leave nothing, if it's all in the right place.
+fn choir(name: &str, songs: &[&str]) -> std::sync::Arc<super::choir::Choir> {
+    let d = std::env::temp_dir().join(format!("nocturne-choir-{}-{name}", std::process::id()));
+    let c = super::choir::Choir::new(d, "nowhere.exe".into());
+    for s in songs { c.pretend(&at(s), &read(s)) }
+    c.into()
+}
+fn unsung(r: &Rig) -> f32 {
+    let q = r.sh.lock();
+    let (mut all, mut rest) = (vec![], vec![]);
+    for b in &q.blocks { assert_eq!(b.voice.len(), b.data.len()); for (d, v) in b.data.chunks(2).zip(b.voice.chunks(2)) { all.push(d[0]); rest.push(d[0] - v[0]) } }
+    // Up to 16 kHz: the model never finds singing above 17.6, and the two converters differ right at the top.
+    let cut = 16000.0 / q.blocks[0].fmt.rate as f64;
+    let k: Vec<f32> = (-100..=100).map(|i| { let x = i as f64; (if i == 0 { 2.0 * cut } else { (std::f64::consts::TAU * cut * x).sin() / (std::f64::consts::PI * x) } * (0.5 + 0.5 * (std::f64::consts::PI * x / 101.0).cos())) as f32 }).collect();
+    let power = |v: &[f32]| v.windows(k.len()).step_by(3).map(|w| w.iter().zip(&k).map(|(a, b)| a * b).sum::<f32>() as f64).map(|x| x * x).sum::<f64>();
+    (10.0 * (power(&rest) / power(&all)).log10()) as f32
+}
+
+#[test]
+fn known_singing_lines_up() {
+    let songs = ["one.flac", "two.flac", "whole.flac", "hi.flac"];
+    let c = choir("lines", &songs[..3]);
+    let go = |rate: Option<u32>, set: AudioSettings, l: &[&str], from: f64, slip: bool| {
+        let mut r = rig(rate, set);
+        let _ = r.sh.choir.set(c.clone());
+        r.f.act(Cmd::Sing(true));
+        r.queue(items(l), 0, Some(from));
+        if slip { for _ in 0..3 { r.f.step() } r.f.act(Cmd::Jump(1)); }
+        r.finish();
+        unsung(&r)
+    };
+    let (plain, mix) = (AudioSettings::default(), AudioSettings { between: Between::Cross, cross: 0.4, cross_album: true, cross_skip: true, ..Default::default() });
+    let loud = AudioSettings { level: Level::Track, unknown: -7.0, no_clip: false, ..Default::default() };
+    for (what, v) in [
+        ("from the start", go(None, plain.clone(), &["whole.flac"], 0.0, false)),
+        ("from between two samples", go(None, plain.clone(), &["whole.flac"], 1.2345678, false)),
+        ("at 48 kHz", go(Some(48000), plain.clone(), &["whole.flac"], 0.0, false)),
+        ("at 48 kHz, from the middle", go(Some(48000), plain.clone(), &["whole.flac"], 1.2345678, false)),
+        ("at 96 kHz", go(Some(96000), plain.clone(), &["whole.flac"], 0.7, false)),
+        ("one song into the next", go(None, plain.clone(), &["one.flac", "two.flac"], 0.0, false)),
+        ("one into the next at 48 kHz", go(Some(48000), plain.clone(), &["one.flac", "two.flac"], 0.0, false)),
+        ("evened out", go(Some(48000), loud, &["whole.flac"], 0.3, false)),
+        ("crossfaded", go(None, mix.clone(), &["one.flac", "two.flac"], 0.0, false)),
+        ("crossfaded at 48 kHz", go(Some(48000), mix.clone(), &["one.flac", "two.flac"], 0.0, false)),
+        ("skipped into", go(None, mix, &["one.flac", "two.flac"], 0.0, true)),
+    ] { println!("{what}: {v:.0} dB"); assert!(v < -55.0, "{what}: {v}") }
+    assert!(c.helping().is_none(), "finished songs don't need any help");
+}
+
+#[test]
+fn nothing_is_touched_while_karaoke_is_off() {
+    let c = choir("off", &["one.flac", "two.flac"]);
+    for rate in [None, Some(48000)] {
+        let play = |with: bool, before: bool| {
+            let mut r = rig(rate, AudioSettings::default());
+            if with { let _ = r.sh.choir.set(c.clone()); }
+            if before { r.f.act(Cmd::Sing(true)); r.f.act(Cmd::Sing(false)); }
+            r.queue(items(&["one.flac", "two.flac"]), 0, Some(0.0));
+            let v = r.finish();
+            assert!(r.sh.lock().blocks.iter().all(|b| b.voice.is_empty()));
+            assert!(c.helping().is_none());
+            v
+        };
+        let was = play(false, false);
+        assert!(play(true, false) == was && play(true, true) == was);
+        if rate.is_none() { assert!(bytes(Kind::I16, &was) == raw16()) }
+    }
+}
+
+/// Downloads the real model, and stops halfway another time.
+#[test]
+#[ignore]
+fn the_model_comes_down() {
+    let d = std::env::temp_dir().join(format!("nocturne-fetch-{}", std::process::id()));
+    let c = super::choir::Choir::new(d.clone(), "nowhere.exe".into());
+    assert_eq!(c.fetch(&super::choir::agent(), &|n| n < 1_000_000), Err(String::new()));
+    assert!(!c.able() && std::fs::read_dir(&d).unwrap().next().is_none());
+    c.fetch(&super::choir::agent(), &|_| true).unwrap();
+    assert!(c.able());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// With the real model and the real helper: how it sounds, how long it takes and what's left once it's off.
+#[test]
+#[ignore]
+fn a_real_song_with_the_model() {
+    let get = |k: &str| PathBuf::from(std::env::var(k).unwrap());
+    let (song, dir, out) = (get("NOCTURNE_SONG"), get("NOCTURNE_CHOIR"), get("NOCTURNE_OUT"));
+    let c = std::sync::Arc::new(super::choir::Choir::new(dir, get("NOCTURNE_EXE")));
+    assert!(c.able());
+    c.on(true);
+    let from = std::env::var("NOCTURNE_FROM").map_or(0.0, |s| s.parse().unwrap());
+    let b = std::time::Instant::now();
+    c.ask(&[(song.clone(), from)]);
+    let id = c.helping().unwrap();
+    println!("helper {id}");
+    let mut first = false;
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let r = c.ready(&song);
+        if !first && !r.is_empty() { first = true; println!("first piece after {:.1} s: {r:?}", b.elapsed().as_secs_f32()) }
+        if r == [(0, i64::MAX)] { break }
+        assert!(b.elapsed().as_secs() < 90 && c.helping().is_some());
+    }
+    println!("all of it after {:.1} s", b.elapsed().as_secs_f32());
+    let v = { let mut s = Source::open(&song).unwrap(); remix(all(&mut s), s.ch, 2) };
+    let sung = c.sung(&c.file(&song).unwrap(), 0.0, v.len() / 2, 44100).unwrap();
+    std::fs::write(out, v.iter().zip(&sung).flat_map(|(a, b)| (a - b).to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+    c.on(false);
+    assert!(c.helping().is_none());
+}
+
+/// The player and the real helper together: on, a jump, and off.
+#[test]
+#[ignore]
+fn the_player_and_the_helper() {
+    let get = |k: &str| PathBuf::from(std::env::var(k).unwrap());
+    let (song, c) = (get("NOCTURNE_SONG"), std::sync::Arc::new(super::choir::Choir::new(get("NOCTURNE_CHOIR"), get("NOCTURNE_EXE"))));
+    let mut r = rig(Some(48000), AudioSettings::default());
+    let _ = r.sh.choir.set(c.clone());
+    r.queue(vec![Item { id: 1, path: song.clone(), ..Default::default() }], 0, Some(0.0));
+    assert!(c.helping().is_none(), "nothing runs while it's off");
+    r.f.act(Cmd::Sing(true));
+    r.f.act(Cmd::Seek(12.3));
+    assert!(c.helping().is_some());
+    let b = std::time::Instant::now();
+    while !c.ready(&song).iter().any(|x| x.1 > 44100 * 16) { assert!(b.elapsed().as_secs() < 40); std::thread::sleep(std::time::Duration::from_millis(50)) }
+    r.f.act(Cmd::Seek(12.3));
+    for _ in 0..12 { r.f.step() }
+    let f = c.file(&song).unwrap();
+    { let q = r.sh.lock(); assert!(!q.blocks.is_empty()); for b in &q.blocks { let v = c.sung(&f, b.at, b.data.len() / 2, 48000).unwrap(); assert!(v.iter().any(|x| *x != 0.0) && v.iter().zip(&b.voice).all(|(a, b)| (a - b).abs() < 0.01)) } }
+    println!("the player uses it {:.1} s after a jump", b.elapsed().as_secs_f32());
+    r.f.act(Cmd::Sing(false));
+    assert!(c.helping().is_none() && c.size() == 0, "gone, and nothing half done left behind");
+}
+
 #[test]
 fn turning_the_singing_down_slides() {
-    let (mut less, mut sung) = (0f32, vec![0.5f32; 4000]);
+    let (mut less, mut sung) = (0f32, vec![0.5f32; 8000]);
     let mut v: Vec<f32> = (0..4000).flat_map(|_| [0.5, 0.75]).collect();
     super::output::hush(&mut v, 2, &mut sung, &mut less, 1.0, 1.0 / 1000.0);
     assert!(sung.is_empty() && less == 1.0);

@@ -85,6 +85,8 @@ impl Rate {
 
     /// Frames that went in and haven't come out yet.
     pub fn owed(&self) -> i64 { self.owed.round() as i64 }
+    /// The part of a frame that leaves out.
+    pub fn odd(&self) -> f64 { self.owed - self.owed.round() }
 
     pub fn push(&mut self, more: &[f32]) -> Result<Vec<f32>, String> {
         self.owed += (more.len() / self.ch) as f64 * self.to as f64 / self.from as f64;

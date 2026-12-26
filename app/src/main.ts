@@ -97,14 +97,15 @@ const resize = async (to: Shape) => {
   // Solid again before it grows, and only see-through once it's small.
   if (to === 'full') float(false)
   if (before === 'slim') hold(false, false)
-  await backend.small(to).then(() => { if (size === to && to !== 'full') float(true); if (size === 'slim' && store.prefs.peek) hold(true, moves()) }, (e) => tell(String(e)))
+  await backend.small(to).then(() => { if (size === to && to !== 'full') float(true); if (size === 'slim') hold(true, moves()) }, (e) => tell(String(e)))
 }
 /** For things that are on a pane: they can't be seen in a small window, nor behind the Theater. */
 const front = () => { hall.close(); void resize('full') }
 /** The Theater's in the full window too. */
 const watch = async (f: () => void) => { if (size !== 'full') await resize('full'); f() }
 const other = () => resize(size === 'slim' ? 'mini' : 'slim'), small = () => resize(size === 'full' ? store.prefs.tiny : 'full')
-changed.add((kind, k) => { if (kind === 'prefs' && (k === 'peek' || k === 'pose') && size === 'slim') hold(store.prefs.peek, moves()) })
+changed.add((kind, k) => { if (kind === 'prefs' && (k === 'peek' || k === 'pose' || k === 'roams' || k === 'sitSize')) hold(size === 'slim', moves()) })
+if (store.prefs.roams) hold(false, false)
 const lets = () => setPrefs({ through: !store.prefs.through })
 const outside = (): (Do | '-')[] => [
   { say: player.on ? 'Pause' : 'Play', run: () => player.toggle() }, { say: hops()[1], run: () => player.go(1) }, { say: hops()[0], run: () => player.go(-1) }, '-',

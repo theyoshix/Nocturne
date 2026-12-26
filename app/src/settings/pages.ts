@@ -11,13 +11,14 @@ import { framePictures, FRAMES } from '../experiments/frames'
 import { ACTS, alone, assign, combo, keyOf, sayKeys } from '../keys'
 import { lib } from '../library'
 import { lunarisPage } from '../luna/page'
-import { pose, who } from '../luna/who'
+import { pose, SIT, who } from '../luna/who'
 import { luna } from '../lunaris'
 import { forgot } from '../panes/history'
 import { openMenu } from '../menu'
 import { player } from '../player'
 import { pods, times } from '../podcasts'
 import { shaping, untouched } from '../route'
+import { singer } from '../singer'
 import { qr } from '../qr'
 import { AUDIO, OPTIONS, PREFS, setAudio, setOptions, setPrefs, store, type Prefs } from '../store'
 import { changes, current, ink, KEYS, LOOKS, PARTS, recolor, reset, shape, toHex, wear, type LookId, type Token } from '../theme'
@@ -289,6 +290,10 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('Word highlighting', 'Estimated when only lines are timed.', pref('lyricWords'), toggle, { also: 'karaoke sing along highlight' }),
       ] },
       { title: 'Sync', rows: [row('Delay', 'Bluetooth often needs about 0.2 s. For one song only, right-click its lyrics.', pref('late'), (b) => slider(b, { min: 0, max: 0.6, step: 0.02, say: (v) => (v ? `${v.toFixed(2)} s` : 'Off') }), { under: true, also: 'bluetooth delay sync latency offset' })] },
+      { title: 'Karaoke', rows: [
+        doing('Vocal model', () => (singer.at !== null ? `${Math.round(singer.at * 100)}% of ${singer.size} downloaded.` : singer.have ? `Kim Vocal 2 by Kimberley Jensen, from the UVR project. Runs only while karaoke is on.` : `Removes vocals much more cleanly. ${singer.size}, from GitHub.`), () => { singer.subs.add(win.refresh); void singer.look(); return button(() => (singer.at !== null ? 'Stop' : singer.have ? 'Remove' : 'Download'), () => void (singer.at !== null || singer.have ? singer.drop(true) : singer.fetch()).catch(oops)) }, { also: 'karaoke vocals singing instrumental remove uvr' }),
+        doing('Processed songs', () => `${singer.kept}, up to 1 GB. The oldest go first.`, () => button('Clear', () => void singer.drop(false).catch(oops), () => !singer.songs || singer.at !== null), { when: () => singer.have, also: 'karaoke cache storage' }),
+      ] },
     ],
   }
 
@@ -365,8 +370,10 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       { title: 'Window', rows: [
         row('Style', () => (store.prefs.tiny === 'slim' ? 'Cover, song and progress.' : 'Full controls, with Up next or lyrics.'), pref('tiny'), (b) => choice(b, [['slim', 'Slim'], ['mini', 'Mini']]), { under: true, also: 'over a game compact overlay miniature' }),
         row('Lyrics', 'Slim shows the line being sung.', pref('slimWords'), toggle, { also: 'lyric words karaoke slim line' }),
-        row(who.name, 'Peeks over the top of Slim.', pref('peek'), toggle, { also: 'peek catgirl mascot character cat girl lunaris' }),
+        row(who.name, () => (store.prefs.roams ? 'Out on your windows.' : 'On the top edge of Slim.'), pref('peek'), toggle, { also: 'peek catgirl mascot character cat girl lunaris' }),
         row('Pose', '', pref('pose'), (b) => choice({ ...b, get: () => pose()?.file ?? '' }, who.poses.map((p) => [p.file, p.say])), { under: true, when: () => store.prefs.peek && who.poses.length > 1, also: 'peek mascot picture' }),
+        row('Sits on windows', `Drag ${who.name} onto any window. Double-click opens Nocturne.`, pref('roams'), toggle, { when: () => !!who.small, also: 'desktop pet buddy mascot sit window taskbar lunaris' }),
+        row('Size', '', pref('sitSize'), (b) => choice(b, [[0, 'Small'], [1, 'Medium'], [2, 'Large']]), { under: true, when: () => !!who.small && (store.prefs.roams || (store.prefs.peek && pose()?.file === SIT)), also: 'mascot scale big' }),
         row('Pixel shift', 'For OLED screens. Always on with Blackout.', pref('creep'), toggle, { also: 'oled burn-in burn in move pixel shift orbit' }),
         doing('Shortcut', () => (keyOf('slim') ? `${sayKeys(keyOf('slim')).join(' ')} opens and closes it.` : 'None set.'), () => button('Change…', () => win.go('keys', ACTS.slim.name)), { also: 'always on top game overlay' }),
       ] },
@@ -493,7 +500,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       ] },
       { title: 'Privacy', rows: [
         doing('Your files', 'Only change when you save in the tag editor. Ratings, play counts and lyrics are stored separately.', () => ({ e: el`<span></span>`, read() {} }), { also: 'privacy tags write' }),
-        doing('Online access', 'Only for radio, podcasts, lyrics, finding tags and cloud language models, and only when you use them or turn them on. Streaming to a phone stays on your own network.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
+        doing('Online access', 'Only for radio, podcasts, lyrics, finding tags, karaoke’s vocal model and cloud language models, and only when you use them or turn them on. Streaming to a phone stays on your own network.', () => buttons(button('Lyrics', () => win.go('lyrics')), button('Podcasts', () => win.go('podcasts'))), { under: true, also: 'privacy internet network radio podcast' }),
       ] },
       { title: 'Formats', rows: [doing('Supported', 'FLAC, ALAC, WavPack, APE, WAV, AIFF, DSD, MP3, AAC, WMA, Opus and Ogg Vorbis. Radio in MP3, AAC, Opus, Vorbis and FLAC.', () => ({ e: el`<span></span>`, read() {} }), { also: 'format codec' })] },
       { title: 'Reset', rows: [doing('Reset settings', 'Music, ratings, playlists, layouts and colors are kept.', () => button('Reset…', () => void sure('Reset all settings?', 'Music, ratings, playlists, layouts and colors are kept.', 'Reset').then((yes) => { if (yes) { setAudio(AUDIO); const { presets, walls, wallCrops, arts, artCrops, mascot, before } = store.prefs; setPrefs({ ...PREFS, mascot, before, presets, walls, wallCrops, arts, artCrops }); void luna.allow(false).catch(oops); void setOptions(OPTIONS) } })), { also: 'reset default' })] },

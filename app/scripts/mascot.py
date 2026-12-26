@@ -10,6 +10,8 @@ The folder has a mascot.json. It's what Nocturne reads (see Mascot in src/backen
       "poses": [{ "file": "sit", "name": "Sitting" }],
       "looks": [{ "name": "Pip", "dark": true, "corners": "soft", "picture": true, "drip": false, "colors": { "accent": "#6fb4ff" } }] }
 
+`sitting` names the file with the parts of them sitting down, which scripts/sitting.py makes. That one also says `"dots": true`.
+
 A look that says `drip` has slime running down it. Empty edges are cut off, and a face is measured after that. `foot` cuts a bit more off the bottom, so a pose stands flat on the slim window."""
 import base64, io, json, sys
 from pathlib import Path
@@ -19,6 +21,8 @@ home = Path(sys.argv[1])
 m = json.loads((home / 'mascot.json').read_text('utf8'))
 files = {}
 for name, f in m['files'].items():
+    if f.get('dots'):  # pixel art, which has to stay exactly as it is
+        files[name] = (home / f['from']).read_bytes(); print(f'{name}: {len(files[name]) // 1024} KB, as it is'); continue
     im = Image.open(home / f['from'])
     im = im.convert('RGBA' if im.mode in ('RGBA', 'LA', 'P') else 'RGB')
     if im.mode == 'RGBA':

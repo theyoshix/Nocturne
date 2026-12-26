@@ -25,6 +25,7 @@ export function pretend(): Backend {
   const study = () => { const x = later.shift(); if (!x) return; Object.assign(x.t, { bpm: x.bpm }); Object.assign(x.t, sound(x.t)); const { id, bpm, level, key, energy, range, flaw, edge } = x.t; tell('studied', later.length ? [tracks.length - later.length, tracks.length] : [0, 0]); tell('learned', { id, bpm, level, key, energy, range, flaw, edge }); setTimeout(study, 60) }
   if (later.length) setTimeout(study, 2500)
   const shelf: Shelf = query.has('empty') ? { tracks: [], albums: [] } : { tracks, albums }, byId = new Map(tracks.map((t) => [t.id, t])), ears = new Map<string, ((v: never) => void)[]>()
+  let model = false
   const tell = <K extends keyof Heard>(k: K, v: Heard[K]) => setTimeout(() => { for (const f of ears.get(k) ?? []) f(v as never) })
   let q: number[] = [], i = 0, t = 0, on = false, repeat = 'off', audio: Audio = { device: null, mode: 'shared', timing: 'event', buffer_ms: 100, rate: null, level: 'off', preamp: 0, no_clip: true, unknown: -6, between: 'straight', cross: 5, gap: 2, cross_skip: false, cross_album: false, trim: false, fade_ms: 150, eq_on: false, bands: [], feed: 0, eq_pre: 0, eq_room: true, balance: 0, mono: false, radio: 2 }, last = false, measuring = 0
   let phones: Phone[] = [], pairing = 0
@@ -127,6 +128,7 @@ export function pretend(): Backend {
     ...brain,
     // Every seventh song is mono.
     sing(on) { tell('flat', on && !air && !pod && q[i] % 7 === 0) }, full() {}, awake() {},
+    singer: async () => [model, 66759214, model ? 214e6 : 0], async getSinger() { for (let i = 0; i <= 20; i++) { tell('singer', [i / 20 * 66759214, 66759214]); await new Promise((r) => setTimeout(r, 150)) } model = true }, async dropSinger(m) { if (m) model = false },
     // Sixteen beats of quiet, then it kicks in, twice in a song.
     pulse: async () => null, score: async (id) => {
       await wait()
@@ -225,6 +227,6 @@ export function pretend(): Backend {
     queue(ids, at, from, play) { if ((air || pod) && from === null) return; pod = null; if (air) { quit(); air = null; on = false } q = ids; i = at; if (from !== null) { t = from; if (play) on = true; song() } },
     jump(k) { i = k; t = 0; on = true; song() }, seek(at) { if (!air) t = at }, play(v) { on = v; if (pod) return; if (air) { if (v) calling(); else quit() } else if (v) song() }, repeat(v) { repeat = v }, last(v) { last = v }, volume() {},
     devices: async () => [{ id: 'a', name: 'Speakers (Pretend)', default: true }, { id: 'b', name: 'Headphones (Pretend)', default: false }],
-    audio(v, keep) { audio = v; if (keep) localStorage.setItem('nocturne.audio', JSON.stringify(v)); song() }, small: async () => {}, clipboard: async () => 'pasted words', peek() {}, mascots: () => cast(), addMascot: async () => (await cast())[0]?.id ?? null, dropMascot: async () => {}, mascot: (id, file) => `/pretend-mascots/${id}/${file}.webp`, async swap() {}, veil: async (solid, through, glide) => { Object.assign(document.documentElement.style, { opacity: solid === 1 ? '' : String(solid), transition: glide ? 'opacity .5s' : '' }); document.documentElement.dataset.through = String(through); return document.hasFocus() }, window() {},
+    audio(v, keep) { audio = v; if (keep) localStorage.setItem('nocturne.audio', JSON.stringify(v)); song() }, small: async () => {}, clipboard: async () => 'pasted words', peek() {}, sit() {}, behind() {}, mascots: () => cast(), addMascot: async () => (await cast())[0]?.id ?? null, dropMascot: async () => {}, mascot: (id, file) => `/pretend-mascots/${id}/${file}.webp`, async swap() {}, veil: async (solid, through, glide) => { Object.assign(document.documentElement.style, { opacity: solid === 1 ? '' : String(solid), transition: glide ? 'opacity .5s' : '' }); document.documentElement.dataset.through = String(through); return document.hasFocus() }, window() {},
   }
 }

@@ -4,6 +4,7 @@
 import desk from './lunaris-desk.webp'
 import peek from './lunaris-peek.webp'
 import room from './lunaris-room.webp'
+import small from './lunaris-sitting.webp'
 import armor from './lunaris.webp'
 import { pack } from '../away'
 import { backend, type Mascot } from '../backend'
@@ -18,6 +19,8 @@ import { addLook, current, dress, LOOKS, type LookId } from '../theme'
 export interface Own { say: string; src: string; face: Part; least: number; at: number; key: string; /** Nothing in it is see-through. */ solid?: boolean }
 /** The armored one, which moves. The first picture has no name. */
 export const ARMOR = 'armor'
+/** The pose that's sitting down, which isn't a picture but parts of one that moves: see sitting.ts. No file can be called that. */
+export const SIT = '~'
 const LUNARIS = {
   id: '', name: 'Lunaris', room, slime: false,
   about: 'You’re warm, cheerful and well-spoken. You’re a Miqo’te catgirl, and now and then you show it with one light gesture in asterisks, like *ears perk up*. Most replies have none.',
@@ -26,7 +29,9 @@ const LUNARIS = {
     [ARMOR]: { say: 'In armor', src: armor, face: { x: 0.229, y: 0.077, w: 0.359, h: 0.153 }, least: 0.82, at: 0.42, key: 'her' },
   } as Record<string, Own>,
   /** How they hold on to the slim window: what it's called, what file it is, and the picture. */
-  poses: [{ say: 'Peeking', file: '', src: peek }],
+  poses: [{ say: 'Peeking', file: '', src: peek }, { say: 'Sitting', file: SIT, src: '' }],
+  /** The parts of them sitting down, if there are any. */
+  small: small as string | null, smallFile: '',
 }
 export let who: typeof LUNARIS = LUNARIS
 /** Everyone there is. */
@@ -46,15 +51,20 @@ export function adopt(all: Mascot[]) {
   who = {
     id: m.id, name: say(m.name, m.id), about: say(m.about, '', 2000), room: m.room ? backend.mascot(m.id, m.room) : room, slime: list(m.looks).some((l) => l.drip),
     own: Object.fromEntries(pictures(m).map((p, i) => [i ? `${m.id}.${i}` : '', p])),
-    poses: list(m.poses).map((p, i) => ({ say: say(p.name, `Pose ${i + 1}`), file: p.file, src: backend.mascot(m.id, p.file) })),
+    poses: [...list(m.poses).map((p, i) => ({ say: say(p.name, `Pose ${i + 1}`), file: p.file, src: backend.mascot(m.id, p.file) })), ...(typeof m.sitting === 'string' ? [{ say: 'Sitting', file: SIT, src: '' }] : [])],
+    small: typeof m.sitting === 'string' ? backend.mascot(m.id, m.sitting) : null, smallFile: typeof m.sitting === 'string' ? m.sitting : '',
   }
   if (typeof m.icon === 'string' && /^[MLHVCSQTAZ\s\d.,-]+$/i.test(m.icon)) icon.lunaris = svg(m.icon)
   list(m.looks).forEach((l, i) => addLook(`${m.id}.${i}`, l, say(l.name, who.name), typeof l.picture === 'string' ? backend.mascot(m.id, l.picture) : undefined))
 }
 /** How the one that's here holds on, or null if they don't. */
 export const pose = () => who.poses.find((p) => p.file === store.prefs.pose) ?? who.poses[0] ?? null
-/** What the window behind the slim one is to show. */
-export const hold = (on: boolean, glide: boolean) => { const p = pose(); backend.peek(on && !!p, glide, who.id, p?.file ?? '') }
+/** Has them hold on to the slim window or sit on it, or on whatever window they've been put on. They can only be in one place. */
+export const hold = (slim: boolean, glide: boolean) => {
+  const p = pose(), free = store.prefs.roams && !!who.small, on = slim && store.prefs.peek && !free, sits = p?.file === SIT
+  backend.peek(on && !!p && !sits, glide, who.id, sits ? '' : (p?.file ?? ''))
+  backend.sit(free ? 'free' : on && sits ? 'slim' : '', store.prefs.sitSize, who.id, who.smallFile)
+}
 
 /** Changes over to another one, with their looks and background. Lunaris brings back what you had before. */
 export async function become(id: string) {
@@ -65,7 +75,7 @@ export async function become(id: string) {
   const first = list(m?.looks)[0]
   // Slime comes in over everything, and runs off again once they're here: see main.ts.
   if (m && first?.drip) { addLook(look, first, m.name); await pour(true, (e) => dress(e, look as LookId)); sessionStorage.setItem('poured', '1') }
-  setPrefs({ hall: first?.drip ? 'slime' : (was.hall ?? 'cover'), mascot: m?.id ?? '', art: '', pose: '', wallCrops, before: was, scene: m?.room ? 'look' : was.scene })
+  setPrefs({ hall: first?.drip ? 'slime' : (was.hall ?? 'cover'), mascot: m?.id ?? '', art: '', pose: store.prefs.pose === SIT ? SIT : '', wallCrops, before: was, scene: m?.room ? 'look' : was.scene })
   backend.save('look', look in LOOKS || m ? look : ('hologram' satisfies LookId))
   await backend.swap(pack('full', []))
   location.reload()

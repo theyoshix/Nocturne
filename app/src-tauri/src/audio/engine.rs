@@ -1,8 +1,8 @@
 //! Decides what plays next and decodes it a couple of seconds ahead. One song runs into the next with no gap, because the next one is
 //! already in the queue before the last one ends. Both threads here sleep whenever there's nothing to do.
-use super::{decode::Source, dsp::{Band, MOST, Scope, TEN}, format::{OutFormat, Rate, remix}, live::{About, Air, Piece}, output, pulse::{Beat, Pulse}, stretch::Stretch, voice::Voice};
+use super::{choir::Choir, decode::Source, dsp::{Band, MOST, Scope, TEN}, format::{OutFormat, Rate, remix}, live::{About, Air, Piece}, output, pulse::{Beat, Pulse}, stretch::Stretch, voice::Voice};
 use serde::{Deserialize, Serialize};
-use std::{collections::{HashMap, VecDeque}, path::PathBuf, sync::{Arc, Condvar, Mutex, MutexGuard, atomic::{AtomicBool, AtomicU32}, mpsc::Sender}};
+use std::{collections::{HashMap, VecDeque}, path::{Path, PathBuf}, sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, atomic::{AtomicBool, AtomicU32}, mpsc::Sender}};
 
 macro_rules! choice { ($($name:ident { $($v:ident),* })*) => { $(#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)] #[serde(rename_all = "lowercase")] pub enum $name { $($v),* })* } }
 choice! {
@@ -110,7 +110,7 @@ pub enum Signal { Off, Tuning, On, Waiting }
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Route { pub rate_in: u32, pub bits_in: Option<u32>, pub ch_in: usize, pub out: OutFormat, pub gain: f32 }
 
-pub struct Block { pub age: u64, pub song: u64, pub at: f64, /** Seconds of the recording that go by in a second. */ pub speed: f64, pub fmt: OutFormat, pub data: Vec<f32>, /** The singing in it, one sample a frame, if that's being looked for. */ pub voice: Vec<f32> }
+pub struct Block { pub age: u64, pub song: u64, pub at: f64, /** Seconds of the recording that go by in a second. */ pub speed: f64, pub fmt: OutFormat, pub data: Vec<f32>, /** The singing in it, left and right, if that's being looked for. */ pub voice: Vec<f32> }
 
 #[derive(Default)]
 pub struct Inner {
@@ -151,7 +151,7 @@ impl Inner {
             let keep = left.min((b.data.len() - used) / b.fmt.ch);
             left -= keep;
             rest.extend(b.data.drain(used + keep * b.fmt.ch..));
-            b.voice.truncate(used / b.fmt.ch + keep);
+            b.voice.truncate((used / b.fmt.ch + keep) * 2);
             if keep > 0 { n += 1; kept += keep }
             used = 0;
         }
@@ -162,10 +162,10 @@ impl Inner {
     }
 }
 
-pub struct Shared { m: Mutex<Inner>, pub feed: Condvar, pub out: Condvar, pub volume: AtomicU32, /** How far it's turned down while someone's talking, on top of the volume, and whether that's done here instead of by Windows. */ pub dip: AtomicU32, pub room: AtomicBool, /** Someone's giving an order, so the music makes way. */ pub hark: AtomicBool, /** How much of the singing is left in, for karaoke. */ pub sing: AtomicU32, pub scope: Scope }
+pub struct Shared { m: Mutex<Inner>, pub feed: Condvar, pub out: Condvar, pub volume: AtomicU32, /** How far it's turned down while someone's talking, on top of the volume, and whether that's done here instead of by Windows. */ pub dip: AtomicU32, pub room: AtomicBool, /** Someone's giving an order, so the music makes way. */ pub hark: AtomicBool, /** How much of the singing is left in, for karaoke. */ pub sing: AtomicU32, /** What finds it properly. */ pub choir: OnceLock<Arc<Choir>>, pub scope: Scope }
 impl Shared {
     pub fn new(settings: AudioSettings) -> Arc<Shared> {
-        Arc::new(Shared { m: Mutex::new(Inner { settings, ..Default::default() }), feed: Condvar::new(), out: Condvar::new(), volume: AtomicU32::new(1f32.to_bits()), dip: AtomicU32::new(1f32.to_bits()), room: AtomicBool::new(false), hark: AtomicBool::new(false), sing: AtomicU32::new(1f32.to_bits()), scope: Scope::default() })
+        Arc::new(Shared { m: Mutex::new(Inner { settings, ..Default::default() }), feed: Condvar::new(), out: Condvar::new(), volume: AtomicU32::new(1f32.to_bits()), dip: AtomicU32::new(1f32.to_bits()), room: AtomicBool::new(false), hark: AtomicBool::new(false), sing: AtomicU32::new(1f32.to_bits()), choir: OnceLock::new(), scope: Scope::default() })
     }
     pub fn lock(&self) -> MutexGuard<'_, Inner> { self.m.lock().unwrap_or_else(|e| e.into_inner()) }
     pub fn send(&self, c: Cmd) { { let mut q = self.lock(); let n = q.pressed; q.cmds.push_back((n, c)); } self.feed.notify_one(); }
@@ -211,8 +211,15 @@ const LOST: usize = 25;
 
 /// Which song some sound belongs to, and how much of it has been sent on.
 #[derive(Clone, Copy)]
-struct Place { song: u64, album: i64, from: f64, sent: i64, fmt: OutFormat, speed: f64 }
-impl Place { fn at(&self) -> f64 { (self.from + self.sent as f64 / self.fmt.rate as f64 * self.speed).max(0.0) } }
+struct Place { song: u64, album: i64, from: f64, sent: i64, fmt: OutFormat, speed: f64, /** Less than a frame that `from` is off by, and the song that's still heard at the start of this one. Only the singing has to know. */ odd: f64, over: Option<Over> }
+/// The end of the last song in the start of this one, from its frame `first` on: `at` seconds into that song. `cross` is whether they're mixed.
+#[derive(Clone, Copy)]
+struct Over { song: u64, at: f64, first: i64, len: i64, cross: bool }
+impl Place {
+    fn at(&self) -> f64 { (self.from + self.sent as f64 / self.fmt.rate as f64 * self.speed).max(0.0) }
+    /// Where frame `n` of it was in the song, to a fraction of a sample.
+    fn exact(&self, n: i64) -> f64 { self.from + self.odd + n as f64 / self.fmt.rate as f64 * self.speed }
+}
 
 /// `hush` while waiting for the first sound. `skip` is how many frames to throw away first, which warm up the decoder. A station has no `src`.
 /// `slow` is what makes an episode go faster or slower.
@@ -233,6 +240,9 @@ pub struct Feeder {
     past: Option<Place>, hold: VecDeque<f32>, under: Option<Under>, live: Option<Live>,
     /// For karaoke: whether to look for the singing, what's looking, and what the window was last told about it.
     sing: bool, singer: Option<Singer>, flat: bool,
+    /// Where the singing in the last few songs is, for the ones it's known for, and how much they've been turned up.
+    /// Then the last of the singing that went out and what found it, so changing over can't click.
+    sheets: HashMap<u64, (Arc<Path>, f32)>, edge: Option<(bool, [f32; 2])>,
     /// How often play or pause had been pressed when what's being done now was asked for.
     asked: Option<u64>,
 }
@@ -240,7 +250,7 @@ pub struct Feeder {
 impl Feeder {
     pub fn new(sh: Arc<Shared>, tell: Sender<Event>, pick: Pick) -> Feeder {
         let set = sh.lock().settings.clone();
-        Feeder { sh, tell, pick, items: vec![], i: 0, now: None, count: 0, age: 0, repeat: Repeat::Off, last: false, rate: None, known: None, set, failed: 0, past: None, hold: VecDeque::new(), under: None, live: None, sing: false, singer: None, flat: false, asked: None }
+        Feeder { sh, tell, pick, items: vec![], i: 0, now: None, count: 0, age: 0, repeat: Repeat::Off, last: false, rate: None, known: None, set, failed: 0, past: None, hold: VecDeque::new(), under: None, live: None, sing: false, singer: None, flat: false, sheets: HashMap::new(), edge: None, asked: None }
     }
 
     pub fn run(mut self) {
@@ -293,7 +303,11 @@ impl Feeder {
             Cmd::Repeat(r) => { self.repeat = r; self.remake(false) }
             Cmd::Last(on) => { self.last = on; self.remake(false) }
             // The two seconds that are ready haven't been looked at. Leaving off needs nothing: it's all still there.
-            Cmd::Sing(on) => if std::mem::replace(&mut self.sing, on) != on && on { self.flat = false; self.remake(true) },
+            Cmd::Sing(on) => if std::mem::replace(&mut self.sing, on) != on {
+                if let Some(c) = self.sh.choir.get() { c.on(on) }
+                self.sheets.clear();
+                if on { self.flat = false; self.remake(true) }
+            },
             Cmd::Speed(v) => if let Some(was) = self.talk() && was != v {
                 for t in self.items.iter_mut().filter_map(|x| x.talk.as_mut()) { *t = v }
                 // Two seconds are ready at the old speed, so it's made again from here. Not if it's already played to the end.
@@ -335,7 +349,7 @@ impl Feeder {
         (!self.items.is_empty()).then(|| (self.i, self.now.as_ref().map_or(0.0, |n| n.p.at())))
     }
 
-    fn forget(&mut self) { (self.rate, self.now, self.past, self.under, self.singer, self.failed) = (None, None, None, None, None, 0); self.hold.clear() }
+    fn forget(&mut self) { (self.rate, self.now, self.past, self.under, self.singer, self.edge, self.failed) = (None, None, None, None, None, None, 0); self.hold.clear() }
 
     fn jump(&mut self, i: usize, at: f64) {
         { let mut q = self.sh.lock(); q.age += 1; self.age = q.age; q.clear(); q.over = false; }
@@ -358,13 +372,14 @@ impl Feeder {
     }
     fn slip(&mut self, i: usize) -> bool {
         let Some(it) = self.items.get(i).cloned() else { return false };
-        let Ok(n) = self.make(i, &it, 0.0) else { return false };
+        let Ok(mut n) = self.make(i, &it, 0.0) else { return false };
         let f = n.p.fmt;
-        let mut old = {
+        let (mut old, was) = {
             let mut q = self.sh.lock();
             if q.blocks.is_empty() || q.blocks.iter().any(|b| b.fmt != f || b.age != self.age) { return false }
             q.over = false;
-            q.cut((KEPT * f.rate as f64) as usize, None)
+            let old = q.cut((KEPT * f.rate as f64) as usize, None);
+            (old, q.blocks.back().map(|b| (b.song, b.at + (b.data.len() / f.ch) as f64 / f.rate as f64 * b.speed)))
         };
         if let Some(s) = &self.singer { old.extend(s.wait.iter().flat_map(|b| &b.data)) }
         old.extend(self.hold.iter());
@@ -373,6 +388,7 @@ impl Feeder {
         { let mut q = self.sh.lock(); q.live = false; q.pulse = None; }
         // Shorter than between songs: you've asked for the next one now.
         old.truncate((self.set.cross.min(3.0) as f64 * f.rate as f64) as usize * f.ch);
+        n.p.over = was.map(|(song, at)| Over { song, at, first: 0, len: (old.len() / f.ch) as i64, cross: true });
         self.under = Some(Under { data: old, done: 0 });
         self.i = i;
         self.begin(n, it.id);
@@ -399,7 +415,12 @@ impl Feeder {
         self.forget();
         let from = (at - 0.1).max(0.0);
         if !self.open(from) { return self.follow() }
-        if let Some(n) = &mut self.now { n.hush = false; n.skip = ((at - from) * n.p.fmt.rate as f64).round() as usize; n.p.from = at }
+        if let Some(n) = &mut self.now {
+            n.hush = false;
+            n.skip = ((at - from) * n.p.fmt.rate as f64).round() as usize;
+            n.p.odd += n.p.from + n.skip as f64 / n.p.fmt.rate as f64 - at;
+            n.p.from = at;
+        }
     }
 
     fn end(&mut self) { self.now = None; self.sung(); self.sh.lock().over = true; self.sh.out.notify_one(); }
@@ -450,6 +471,8 @@ impl Feeder {
         let beside = |k: Option<usize>| k.and_then(|k| self.items.get(k)).is_some_and(|x| x.album == it.album && x.id != it.id);
         let album = s.level == Level::Album || s.level == Level::Smart && (beside(i.checked_sub(1)) || beside(Some(i + 1)));
         let (g, peak) = if album { (it.album_gain.or(it.gain), it.album_peak.or(it.peak)) } else { (it.gain.or(it.album_gain), it.peak) };
+        // It starts at the nearest sample there is.
+        let odd = (at * src.rate as f64).round() / src.rate as f64 - at;
         let mut gain = self.loud(g);
         if s.no_clip && s.level != Level::Off { gain = gain.min(1.0 / peak.unwrap_or(1.0).max(1e-3)) }
         self.count += 1;
@@ -457,7 +480,7 @@ impl Feeder {
         let speed = it.talk.map_or(1.0, |v| v.clamp(0.25, 4.0));
         let slow = ((speed - 1.0).abs() > 0.001).then(|| Stretch::new(src.rate, fmt.ch, speed));
         let speed = slow.as_ref().map_or(1.0, |s| s.speed);
-        Ok(Now { rate: src.rate, ch: src.ch, bits: src.bits, src: Some(src), slow, p: Place { song: self.count, album: it.album, from: at, sent: 0, fmt, speed }, gain, secs: it.secs, hush: s.trim && at == 0.0 && it.talk.is_none(), skip: 0 })
+        Ok(Now { rate: src.rate, ch: src.ch, bits: src.bits, src: Some(src), slow, p: Place { song: self.count, album: it.album, from: at, sent: 0, fmt, speed, odd, over: None }, gain, secs: it.secs, hush: s.trim && at == 0.0 && it.talk.is_none(), skip: 0 })
     }
 
     /// What the device wants sound like this to be turned into.
@@ -472,6 +495,7 @@ impl Feeder {
 
     fn begin(&mut self, mut n: Now, id: i64) {
         self.join(&mut n);
+        self.sheet(&n);
         { let mut q = self.sh.lock(); q.songs.retain(|k, _| k + 8 > n.p.song); q.songs.insert(n.p.song, (self.i, id)); }
         self.route(&n);
         self.now = Some(n);
@@ -499,13 +523,17 @@ impl Feeder {
             // A short song isn't all fade.
             let secs = if n.secs > 0.0 { (n.secs / 2.0).min(s.cross as f64) } else { s.cross as f64 };
             let end = self.hold.split_off(self.hold.len().saturating_sub((secs * f.rate as f64) as usize * f.ch));
+            n.p.over = Some(Over { song: p.song, at: p.exact(p.sent + (self.hold.len() / f.ch) as i64), first: 0, len: (end.len() / f.ch) as i64, cross: true });
             self.under = (!end.is_empty()).then(|| Under { data: end.into(), done: 0 });
         }
         let d = std::mem::take(&mut self.hold).into();
         self.put(&mut p, d);
         if gap { self.put(&mut p, vec![0.0; (s.gap.clamp(0.0, 10.0) as f64 * f.rate as f64) as usize * f.ch]) }
         // What's still inside the converter belongs to the last song, and comes out first.
-        if let Some(r) = &self.rate { n.p.sent = -r.owed() }
+        if let Some(r) = &self.rate {
+            (n.p.sent, n.p.odd) = (-r.owed(), -r.odd() / f.rate as f64);
+            n.p.over = Some(Over { song: p.song, at: p.exact(p.sent), first: n.p.sent, len: r.owed(), cross: false });
+        }
     }
 
     /// Decodes one more piece.
@@ -639,7 +667,7 @@ impl Feeder {
                 let fmt = match self.shape(rate, ch) { Ok(f) => f, Err(e) => { self.sh.pause(); let _ = self.tell.send(Event::Trouble(e)); return false } };
                 self.rate = None;
                 self.count += 1;
-                let n = Now { src: None, slow: None, rate, ch, bits: None, p: Place { song: self.count, album: 0, from: was.map_or(0.0, |n| n.p.at()), sent: 0, fmt, speed: 1.0 }, gain: self.loud(None), secs: 0.0, hush: false, skip: 0 };
+                let n = Now { src: None, slow: None, rate, ch, bits: None, p: Place { song: self.count, album: 0, from: was.map_or(0.0, |n| n.p.at()), sent: 0, fmt, speed: 1.0, odd: 0.0, over: None }, gain: self.loud(None), secs: 0.0, hush: false, skip: 0 };
                 self.name(l, n.p.from);
                 self.route(&n);
                 n
@@ -653,18 +681,68 @@ impl Feeder {
     fn put(&mut self, p: &mut Place, data: Vec<f32>) {
         let n = data.len() / p.fmt.ch;
         if n == 0 { return }
-        let b = Block { age: self.age, song: p.song, at: p.at(), speed: p.speed, fmt: p.fmt, data, voice: vec![] };
-        p.sent += n as i64;
         let look = self.sing && p.fmt.ch >= 2 && self.talk().is_none();
+        let known = if look { self.known(p, n) } else { None };
+        let mut b = Block { age: self.age, song: p.song, at: p.at(), speed: p.speed, fmt: p.fmt, data, voice: vec![] };
+        p.sent += n as i64;
+        if let Some(v) = known {
+            self.sung();
+            if std::mem::take(&mut self.flat) { let _ = self.tell.send(Event::Flat(false)); }
+            b.voice = v;
+            return self.out(vec![b], true);
+        }
         if self.singer.as_ref().is_some_and(|s| !look || s.fmt != p.fmt) { self.sung() }
         if !look { return self.queue([b]) }
         let s = self.singer.get_or_insert_with(|| Singer { voice: Voice::new(p.fmt.rate), fmt: p.fmt, wait: VecDeque::new(), found: VecDeque::new() });
         let ready = s.push(b);
         if s.voice.flat() != self.flat { self.flat = s.voice.flat(); let _ = self.tell.send(Event::Flat(self.flat)); }
-        self.queue(ready)
+        self.out(ready, false)
+    }
+    /// Has the singing found in the song that's starting, and in the one after it.
+    fn sheet(&mut self, n: &Now) {
+        if !self.sing || n.src.is_none() || self.talk().is_some() { return }
+        let Some(c) = self.sh.choir.get().filter(|c| c.able()) else { return };
+        // Left and right are all it knows. More than that only fits once it's been mixed down.
+        let fits = n.ch <= 2 || n.p.fmt.ch == 2;
+        let Some(it) = self.items.get(self.i) else { return };
+        let next = match self.repeat { Repeat::One => None, _ if self.last => None, Repeat::All if self.i + 1 >= self.items.len() => self.items.first(), _ => self.items.get(self.i + 1) };
+        let l: Vec<_> = [fits.then(|| (it.path.clone(), n.p.from)), next.filter(|x| x.live.is_none() && x.talk.is_none()).map(|x| (x.path.clone(), 0.0))].into_iter().flatten().collect();
+        c.ask(&l);
+        self.sheets.retain(|k, _| k + 4 > n.p.song);
+        if fits && let Some(f) = c.file(&it.path) { self.sheets.insert(n.p.song, (f.into(), n.gain)); }
+    }
+    /// The singing in the next `n` frames, if it's been found: in this song, and in whatever's left of the last one.
+    fn known(&self, p: &Place, n: usize) -> Option<Vec<f32>> {
+        let (c, r) = (self.sh.choir.get()?, p.fmt.rate);
+        let (f, gain) = self.sheets.get(&p.song)?;
+        let mut v = c.sung(f, p.exact(p.sent), n, r)?;
+        for s in &mut v { *s *= gain }
+        let Some(o) = p.over.filter(|o| p.sent < o.first + o.len) else { return Some(v) };
+        let done = p.sent - o.first;
+        let old = self.sheets.get(&o.song).and_then(|(f, g)| Some((c.sung(f, o.at + done as f64 / r as f64, n, r)?, *g)));
+        for (i, s) in v.chunks_exact_mut(2).enumerate().take((o.len - done) as usize) {
+            // The same curves the songs themselves are mixed with.
+            let (up, down) = if o.cross { (((done + i as i64) as f32 + 0.5) / o.len as f32 * std::f32::consts::FRAC_PI_2).sin_cos() } else { (0.0, 1.0) };
+            for (c, s) in s.iter_mut().enumerate() { *s = *s * up + old.as_ref().map_or(0.0, |(v, g)| v[i * 2 + c] * g * down) }
+        }
+        Some(v)
+    }
+    /// Queues sound whose singing has been found. Where something else starts finding it, the two are eased together.
+    fn out(&mut self, mut l: Vec<Block>, sure: bool) {
+        const EASE: usize = 400;
+        for b in &mut l {
+            let n = b.voice.len();
+            if n < 2 { continue }
+            if let Some((was, e)) = self.edge && was != sure {
+                let d = [e[0] - b.voice[0], e[1] - b.voice[1]];
+                for (i, f) in b.voice.chunks_exact_mut(2).take(EASE).enumerate() { let k = 1.0 - i as f32 / EASE as f32; f[0] += d[0] * k; f[1] += d[1] * k }
+            }
+            self.edge = Some((sure, [b.voice[n - 2], b.voice[n - 1]]));
+        }
+        self.queue(l)
     }
     /// Lets go of what's still waiting to have its singing found.
-    fn sung(&mut self) { if let Some(s) = self.singer.take() { self.queue(s.finish()) } }
+    fn sung(&mut self) { if let Some(s) = self.singer.take() { let l = s.finish(); self.out(l, false) } }
     fn queue(&self, l: impl IntoIterator<Item = Block>) {
         let mut q = self.sh.lock();
         for b in l { q.queued += b.data.len() / b.fmt.ch; q.blocks.push_back(b) }
@@ -684,7 +762,7 @@ impl Singer {
     }
     fn ready(&mut self) -> Vec<Block> {
         let mut out = vec![];
-        while let Some(n) = self.wait.front().map(|b| b.data.len() / b.fmt.ch) && self.found.len() >= n && let Some(mut b) = self.wait.pop_front() { b.voice = self.found.drain(..n).collect(); out.push(b) }
+        while let Some(n) = self.wait.front().map(|b| b.data.len() / b.fmt.ch) && self.found.len() >= n && let Some(mut b) = self.wait.pop_front() { b.voice = self.found.drain(..n).flat_map(|s| [s, s]).collect(); out.push(b) }
         out
     }
     fn finish(mut self) -> Vec<Block> {

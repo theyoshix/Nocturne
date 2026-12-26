@@ -37,7 +37,7 @@ pub struct List { id: i64, name: String, rules: Option<String>, ids: Vec<i64> }
 #[derive(Serialize)]
 pub struct Word { pub at: f64, pub from: usize }
 
-pub struct Library { db: Mutex<Connection>, pub covers: PathBuf, pub dir: PathBuf, busy: AtomicBool, again: AtomicBool }
+pub struct Library { db: Mutex<Connection>, pub covers: PathBuf, pub dir: PathBuf, busy: AtomicBool, again: AtomicBool, /** How the last song that was asked about goes. */ scored: Mutex<Option<(i64, Score)>> }
 
 /// What a file says about itself.
 pub(crate) struct Found { path: String, mtime: i64, size: i64, pub title: String, pub artist: String, pub album: String, pub album_artist: String, pub no: u32, pub disc: u32, pub duration: f64, genre: String, pub year: u32, bpm: u32, pub format: String, pub rate: u32, pub bits: u32, pub kbps: u32, gain: [Option<f32>; 4], pub cover: Option<String>, pub key: String, rating: u8 }
@@ -91,7 +91,7 @@ impl Library {
         std::fs::create_dir_all(&covers).map_err(say)?;
         let db = Connection::open(dir.join("library.db")).map_err(say)?;
         prepare(&db)?;
-        Ok(Library { db: Mutex::new(db), covers, dir: dir.into(), busy: false.into(), again: false.into() })
+        Ok(Library { db: Mutex::new(db), covers, dir: dir.into(), busy: false.into(), again: false.into(), scored: Mutex::default() })
     }
     pub(crate) fn db(&self) -> MutexGuard<'_, Connection> { self.db.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -450,10 +450,15 @@ impl Library {
         if self.attend(id, hush).is_err() { self.db().execute("INSERT OR REPLACE INTO ears VALUES(?1,?2,0,0,-1,0,0,0,0)", params![id, ears::VERSION]).map_err(say)?; }
         self.db().query_row(&format!("SELECT id,{BPM},gain IS NOT NULL OR loud IS NOT NULL,{SOUND} FROM tracks LEFT JOIN ears ON ears.track=id WHERE id=?"), [id], |r| Ok(Learned { id: r.get(0)?, bpm: r.get(1)?, level: r.get(2)?, sound: sound(r, 3)? })).map_err(say)
     }
-    /// How a song goes from moment to moment. That's too much to keep, so it's worked out again whenever it's wanted.
+    /// How a song goes from moment to moment. That's too much to keep, so it's worked out again whenever it's wanted. Only the last one stays,
+    /// as the Theater and whoever sits on a window ask at the same time.
     pub fn score(&self, id: i64) -> Res<Score> {
+        let mut last = self.scored.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, s)) = last.as_ref().filter(|l| l.0 == id) { return Ok(s.clone()) }
         let kind = self.db().query_row("SELECT genre FROM tracks WHERE id=?", [id], |r| r.get::<_, String>(0)).map_err(say)?;
-        Ok(hear(&self.path(id)?, Some(&(kind, 0)))?.3.map(|r| r.score).unwrap_or_default())
+        let s = hear(&self.path(id)?, Some(&(kind, 0)))?.3.map(|r| r.score).unwrap_or_default();
+        *last = Some((id, s.clone()));
+        Ok(s)
     }
 }
 /// The file's own tempo, or else the one that was worked out.

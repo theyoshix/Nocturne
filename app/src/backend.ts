@@ -89,6 +89,8 @@ export interface Mascot {
   pictures: { file: string; name?: string; face?: { x: number; y: number; w: number; h: number }; least?: number; at?: number; solid?: boolean }[]
   /** Ways to hold on to the slim window. */
   poses?: { file: string; name?: string }[]
+  /** The file with the parts of them sitting down, made by scripts/sitting.py. */
+  sitting?: string
   looks?: { name?: string; dark?: boolean; corners?: string; /** The mascot's background, or the name of another file. */ picture?: boolean | string; /** Moves a hair now and then, so nothing burns in. */ oled?: boolean; /** Slime runs down it, and there's a scene of it in the Theater. */ drip?: boolean; colors: Record<string, string> }[]
 }
 export interface Start { shelf: Shelf; folders: string[]; saved: Record<string, string>; covers: string; audio: Audio; options: Options; lists: RawList[]; stations: Station[]; shows: Show[]; waiting: Episode[]; given: Given | null; version: string; data: string; mascots: Mascot[]; /** Only when the window's been away. */ back: Back | null }
@@ -109,6 +111,8 @@ export interface Heard {
   ducked: string | null
   /** This song's mono, so karaoke can't tell the singing from the rest. */
   flat: boolean
+  /** How much of the model for karaoke has been downloaded, and how big it is. */
+  singer: [number, number]
   /** Songs from the want list that turned up, and how many bytes of a parcel have been read or written. */
   got: Want[]; unpacking: [number, number]
   /** A song was listened to, and how far along that is. */
@@ -264,6 +268,10 @@ export interface Backend {
   veil(solid: number, through: boolean, glide: boolean): Promise<boolean>
   /** Lunaris, holding on to the top of the slim window. */
   peek(on: boolean, glide: boolean, id: string, file: string): void
+  /** Them again, sitting: on the slim window, or wherever they've been put. */
+  sit(place: 'slim' | 'free' | '', size: number, id: string, file: string): void
+  /** What's in front of them on the slim window: left, top, right and bottom, in the screen's own pixels. */
+  behind(front: number[][]): void
   mascots(): Promise<Mascot[]>; addMascot(): Promise<string | null>; dropMascot(id: string): Promise<void>; mascot(id: string, file: string): string
   /** The page is about to start over. Until it's back, the music's looked after without it. */
   swap(plan: Record<string, unknown>): Promise<void>
@@ -284,6 +292,8 @@ export interface Backend {
   findPic(): Promise<(Pic & { path: string }) | null>
   /** Karaoke: whether to look for the singing, and how much of it to leave in, 0 to 1. Says `flat` when a song's mono, so there's no finding it. */
   sing(on: boolean, left: number): void
+  /** Whether the model that finds the singing properly is here, its size, and how much room finished songs take up. */
+  singer(): Promise<[boolean, number, number]>; getSinger(): Promise<void>; /** Stops the download, if there's one. Otherwise forgets the songs, and the model too if that's asked. */ dropSinger(model: boolean): Promise<void>
   /** Over the whole screen, taskbar and all. */
   full(on: boolean): void
   /** Keeps the screen from going to sleep. */
@@ -350,7 +360,7 @@ async function tauri(): Promise<Backend> {
     findTags: (ask) => invoke('find_tags', { ask }), openAlbum: (id, recording, songs) => invoke('open_album', { id, recording, songs }), findCover: (id, group) => invoke('find_cover', { id, group }),
     readTags: (ids) => invoke('read_tags', { ids }), writeTags: (edits) => invoke('write_tags', { edits }), undoTags: () => invoke('undo_tags'), lastEdit: () => invoke('last_edit'),
     async findPic() { const path = await open({ title: 'Choose a cover', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? { ...(await invoke<Pic>('peek_cover', { path })), path } : null },
-    spectrum: (n) => invoke('spectrum', { n }), sound: async (n) => new Float32Array(await invoke<ArrayBuffer>('sound', { n })), sing: (on, left) => send('sing', { on, left }), full: (on) => send('full', { on }), awake: (on) => send('awake', { on }),
+    spectrum: (n) => invoke('spectrum', { n }), sound: async (n) => new Float32Array(await invoke<ArrayBuffer>('sound', { n })), sing: (on, left) => send('sing', { on, left }), singer: () => invoke('singer'), getSinger: () => invoke('get_singer'), dropSinger: (model) => invoke('drop_singer', { model }), full: (on) => send('full', { on }), awake: (on) => send('awake', { on }),
     async readText() { const path = await open({ title: 'Choose an equalizer setting', filters: [{ name: 'Equalizer settings', extensions: ['txt', 'peace', 'csv', 'cfg'] }] }); return path ? invoke('read_text', { path }) : null },
     async writeText(name, text) { const path = await save({ title: 'Save equalizer setting as', defaultPath: name.replace(/[\\/:*?"<>|]/g, '-'), filters: [{ name: 'Equalizer settings', extensions: ['txt'] }] }); if (path) await invoke('write_text', { path, text }); return !!path },
     async addWall() { const path = await open({ title: 'Choose a background', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] }); return path ? invoke('add_wall', { path }) : null },
@@ -382,7 +392,7 @@ async function tauri(): Promise<Backend> {
     jump: (i) => send('jump', { i }), last: (on) => send('last', { on }), seek: (at) => send('seek', { at }), play: (on) => send('play', { on }), repeat: (how) => send('repeat', { how }), volume: (v) => send('volume', { v }),
     devices: () => invoke('devices'),
     audio: (set, keep) => send('audio', { set, keep }), showData: () => send('show_data'),
-    small: (to) => invoke('small', { to }), clipboard: () => invoke('clipboard'), veil: (solid, through, glide) => invoke('veil', { solid, through, glide }), peek: (on, glide, id, file) => send('peek', { on, glide, id, file }), swap: (plan) => invoke('swap', { plan }),
+    small: (to) => invoke('small', { to }), clipboard: () => invoke('clipboard'), veil: (solid, through, glide) => invoke('veil', { solid, through, glide }), peek: (on, glide, id, file) => send('peek', { on, glide, id, file }), sit: (place, size, id, file) => send('sit', { place, size, id, file }), behind: (front) => send('behind', { front }), swap: (plan) => invoke('swap', { plan }),
     mascots: () => invoke('mascots'), dropMascot: (id) => invoke('drop_mascot', { id }), mascot: (id, file) => convertFileSrc(`${data}\\mascots\\${id}\\${file}.webp`),
     async addMascot() { const path = await open({ title: 'Choose a mascot', filters: [{ name: 'Mascots', extensions: ['mascot'] }] }); return path ? invoke('add_mascot', { path }) : null },
     window(what) { const w = getCurrentWindow(); void (what === 'min' ? w.minimize() : what === 'max' ? w.toggleMaximize() : what === 'drag' ? w.startDragging() : w.close()) },

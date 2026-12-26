@@ -101,7 +101,12 @@ export function slim(root: HTMLElement, full: () => void, swap: () => void, acts
   box.onwheel = (e) => { player.volume(player.level - Math.sign(e.deltaY) * store.prefs.step); clearTimeout(loud); loud = window.setTimeout(() => { loud = 0; tick() }, 1200); tick() }
   // The window's too small to hold a menu, so the strip itself becomes one: a row of buttons, and what the one you're on does.
   let row: HTMLElement | null = null
-  const shut = () => { row?.remove(); row = null }
+  // Whoever sits on the edge is in front of this window, so they have to be told what's in front of them: the buttons and the bar.
+  let near = false
+  const front = () => backend.behind([...(near || box.querySelector(':focus-visible') ? [$('.tri', box), line] : []), ...(row ? [row] : [])].map((e) => { const r = e === line ? { left: 0, top: box.clientHeight - 5, right: box.clientWidth, bottom: box.clientHeight } : e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * devicePixelRatio)) }))
+  box.onpointerenter = () => { near = true; front() }
+  box.addEventListener('focusin', front); box.addEventListener('focusout', () => setTimeout(front))
+  const shut = () => { if (row) { row.remove(); row = null; front() } }
   const offer = (at = 0, hint = '') => {
     const l = acts()
     shut()
@@ -113,12 +118,12 @@ export function slim(root: HTMLElement, full: () => void, swap: () => void, acts
       x.onclick = () => { l[i].run(); if (l[i].stay) offer(i, acts()[i].say); else shut() }
     })
     row.onkeydown = (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) b.at((b.indexOf(document.activeElement as HTMLElement) + d) % b.length)?.focus(); else if (e.key === 'Escape') shut(); else return; e.preventDefault(); e.stopPropagation() }
-    box.append(row)
+    box.append(row); front()
     if (hint) b[at].focus({ preventScroll: true })
   }
   box.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); if (row) shut(); else offer() }
-  box.onpointerleave = shut
+  box.onpointerleave = () => { near = false; shut(); front() }
   addEventListener('blur', shut)
 
-  return { show(on: boolean) { box.hidden = !on; shut(); track() } }
+  return { show(on: boolean) { box.hidden = !on; near = false; shut(); front(); track() } }
 }

@@ -1,0 +1,15 @@
+{
+ "art": { "up": "../../../art/Lunaris Pixel/Lunaris 200px.png", "shut": "../../../art/Lunaris Pixel/Eyes closed 200px.png", "happy": "../../../art/Lunaris Pixel/Eyes closed smile 200px.png", "down": "../../../art/Lunaris Pixel/Umbrella closed 200px.png" },
+ "to": "../../src/luna/lunaris-sitting.webp",
+ "crop": [32, 4, 176, 198], "seat": 147,
+ "head": { "in": [[74, 38, 138, 81], [85, 81, 112, 88]] },
+ "sway": [
+  { "in": [[133, 86, 168, 139]], "not": [[133, 86, 138, 118]], "from": 134, "reach": -42, "by": 4, "curl": [150, 2] },
+  { "in": [[124, 84, 138, 116]], "not": [[124, 84, 128, 116]], "from": 86, "reach": 28, "by": -1 }
+ ],
+ "legs": [
+  { "in": [[36, 150, 69, 196]], "from": 152, "by": -3 },
+  { "in": [[74, 154, 102, 198]], "from": 156, "by": 2 }
+ ],
+ "flick": [[108, 38, 124, 46, 1], [116, 38, 126, 42, 1]]
+}

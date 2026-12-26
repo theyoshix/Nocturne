@@ -31,6 +31,12 @@ npm run app:build   # make the installer
 [app/README.md](app/README.md) explains the code. `mockups/`, `archive/` and `src/` are the ideas it grew out of, with
 [their own page](mockups/README.md).
 
+## Karaoke
+
+Vocals are found by [Kim Vocal 2](https://github.com/KimberleyJensen/Mel-Band-Roformer-Vocal-Model/issues/18) by Kimberley Jensen, from the
+[Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) project. It isn't part of the installer: Nocturne asks before it
+downloads it. It runs on your processor, in a program of its own that's closed whenever karaoke is off.
+
 ## License
 
 [MIT](LICENSE) for the code. Lunaris and her pictures aren't included in that.

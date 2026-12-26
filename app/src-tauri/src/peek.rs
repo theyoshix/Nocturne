@@ -89,7 +89,7 @@ unsafe extern "system" fn hears(bar: HWND, m: u32, wp: WPARAM, lp: LPARAM, _: us
 }
 
 /// Something to draw on that Windows can put on the screen.
-fn sheet(w: usize, h: usize) -> Option<(HDC, HBITMAP, HGDIOBJ, *mut u8)> {
+pub(crate) fn sheet(w: usize, h: usize) -> Option<(HDC, HBITMAP, HGDIOBJ, *mut u8)> {
     unsafe {
         let dc = CreateCompatibleDC(None);
         let head = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w as i32, biHeight: -(h as i32), biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() };

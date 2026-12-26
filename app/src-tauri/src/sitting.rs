@@ -1,0 +1,433 @@
+//! Somebody small, sitting on the edge of a window: on the slim one, or on top of any other you put her on. She's pixel art in a window of
+//! her own, cut into parts by scripts/sitting.py, and nods along with what's playing. That's worked out here and not by the page, so she
+//! goes on while Nocturne's in the tray. All she ever knows about another window is where it is: she never touches it.
+//! `Mind` decides on a thread of its own how she sits, and only says so when that changes. The rest happens on the main thread.
+use crate::{audio::engine::Shared, library::Library, peek::sheet, podcasts::EPISODE};
+use std::{cell::RefCell, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::Relaxed}}, time::{Duration, Instant}};
+use windows::{Win32::{Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
+    Graphics::{Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute}, Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, DeleteDC, DeleteObject, GetMonitorInfoW, HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint, MonitorFromWindow, SelectObject}},
+    UI::{Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent}, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, WindowsAndMessaging::*}}, core::w};
+
+/// Made by scripts/sitting.py.
+const ART: &[u8] = include_bytes!("../../src/luna/lunaris-sitting.webp");
+/// How many parts a picture has, the row she sits on, and where her hand and her legs end. Everybody's are the same.
+const PARTS: usize = 14;
+const SEAT: i32 = 143;
+const HAND: i32 = 112;
+/// How long she takes from one window to another.
+const HOP: f32 = 0.3;
+const LOOK: u32 = WM_APP + 1;
+const SOLID: u32 = WM_APP + 2;
+#[cfg(debug_assertions)]
+const DROP: u32 = WM_APP + 9;
+const TIMER: usize = 1;
+
+// ---- how she sits
+/// Which of the parts are showing, and how many dots her head's down.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Look { sway: u8, legs: u8, down: bool, head: u8, nod: u8 }
+const AWAKE: u8 = 0;
+const ASLEEP: u8 = 1;
+const HAPPY: u8 = 2;
+const FLICK: u8 = 3;
+impl Look {
+    fn pack(self) -> usize { self.sway as usize | (self.legs as usize) << 4 | (self.down as usize) << 8 | (self.head as usize) << 12 | (self.nod as usize) << 16 }
+    fn unpack(v: usize) -> Look { let f = |k: usize| (v >> k & 15) as u8; Look { sway: f(0).min(4), legs: f(4).min(2), down: f(8) > 0, head: f(12).min(3), nod: f(16).min(2) } }
+}
+/// A beat: which one it is, how long ago, and how long until the next.
+#[derive(Clone, Copy, Debug)]
+struct Tick { k: i64, ago: f64, gap: f64 }
+fn dice(n: i64) -> f64 { let v = (n as u64 ^ 0x9E37).wrapping_mul(0x9E37_79B9_7F4A_7C15); ((v ^ (v >> 31)).wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 40) as f64 / (1u64 << 24) as f64 }
+
+/// `t` is a clock in seconds, `drop` how long ago the last one was, and `still` for how long nothing's been playing. src/luna/sitting.ts does the same.
+fn look(t: f64, tick: Option<Tick>, drop: f64, still: Option<f64>) -> Look {
+    if let Some(s) = still { return Look { sway: 2, legs: 0, down: s > 8.0, head: if s > 8.0 { ASLEEP } else { AWAKE }, nod: 0 } }
+    // Every few seconds something small, at no set time.
+    let now = |every: f64, long: f64, salt: i64| { let n = (t / every).floor(); (t - n * every - dice(n as i64 * 7 + salt) * (every - long)).abs() * 2.0 < long };
+    let head = if drop < 3.0 { HAPPY } else if now(3.7, 0.28, 1) { ASLEEP } else if now(6.1, 0.3, 2) { FLICK } else { AWAKE };
+    let swing = |turn: f64| (2.0 + 2.0 * (turn * std::f64::consts::TAU).sin()).round() as u8;
+    let Some(Tick { mut k, mut ago, mut gap }) = tick else { return Look { sway: swing(t / 3.4), legs: 0, down: false, head, nod: 0 } };
+    // Nobody nods three times a second.
+    if gap < 0.36 { if k.rem_euclid(2) == 1 { ago += gap } k = k.div_euclid(2); gap *= 2.0 }
+    let deep = if drop < gap * 4.0 { 2 } else { 1 };
+    let nod = if ago < (gap * 0.3).min(0.15) { deep } else if ago < (gap * 0.45).min(0.24) { deep - 1 } else { 0 };
+    let kick = if ago < gap * 0.5 { match k.rem_euclid(8) { 2 => 1, 6 => 2, _ => 0 } } else { 0 };
+    Look { sway: swing((k.rem_euclid(4) as f64 + (ago / gap).min(1.0)) / 4.0), legs: kick, down: false, head, nod }
+}
+
+/// What she's listening to.
+#[derive(Default)]
+struct Mind { song: u64, id: i64, beats: Vec<f64>, drops: Vec<f64>, gap: f64, asked: Option<Instant>, still: Option<Instant> }
+/// What's found out about a song, which takes a moment, and what song that is.
+type Found = Arc<Mutex<Option<(i64, Vec<f64>, Vec<f64>, f64)>>>;
+impl Mind {
+    fn think(&mut self, t: f64, sh: &Shared, lib: &Arc<Library>, found: &Found) -> Look {
+        let (on, live, song, at, id, base) = { let q = sh.lock(); let (n, at) = q.heard; (q.playing, q.live, n, at, q.songs.get(&n).map_or(0, |s| s.1), q.bases.get(&n).copied()) };
+        if !on { let s = self.still.get_or_insert_with(Instant::now).elapsed().as_secs_f64(); return look(t, None, 99.0, Some(s)) }
+        self.still = None;
+        let mut at = at;
+        if live {
+            // A station's beats are found a few seconds ahead, over and over. What's just been or is about to be stays put, so none lands twice.
+            at += base.unwrap_or(0.0);
+            if self.id != id { *self = Mind { id, ..Mind::default() } }
+            if self.asked.is_none_or(|a| a.elapsed().as_secs_f32() > 0.8) {
+                self.asked = Some(Instant::now());
+                if let Some(b) = sh.beat() {
+                    self.gap = if b.score.tempo > 0.0 { 60.0 / b.score.tempo as f64 } else { 0.5 };
+                    self.beats.retain(|x| *x < at + 0.12);
+                    let last = self.beats.last().copied().unwrap_or(-1.0);
+                    self.beats.extend(b.score.beats.iter().map(|x| *x as f64 + b.from).filter(|x| *x > last + self.gap * 0.5 && *x > at - 1.0));
+                    // Eight at a time, so what she does over several beats doesn't trip.
+                    if self.beats.len() > 64 { let n = self.beats.partition_point(|x| *x < at - 8.0) / 8 * 8; self.beats.drain(..n); }
+                    self.drops = b.score.drops.iter().map(|d| d.0 as f64 + b.from).collect();
+                }
+            }
+        } else if self.id != id || (self.song != song && self.beats.is_empty()) {
+            *self = Mind { song, id, ..Mind::default() };
+            if (1..EPISODE).contains(&id) {
+                let (lib, found) = (lib.clone(), found.clone());
+                std::thread::spawn(move || if let Ok(s) = lib.score(id) {
+                    let l = |v: Vec<f32>| v.into_iter().map(f64::from).collect();
+                    *found.lock().unwrap_or_else(|e| e.into_inner()) = Some((id, l(s.beats), l(s.drops.iter().map(|d| d.0).collect()), if s.tempo > 0.0 { 60.0 / s.tempo as f64 } else { 0.5 }));
+                });
+            }
+        }
+        if !live && self.beats.is_empty() && let Some(f) = found.lock().unwrap_or_else(|e| e.into_inner()).take_if(|f| f.0 == id) { (self.beats, self.drops, self.gap) = (f.1, f.2, f.3) }
+        let n = self.beats.partition_point(|b| *b <= at);
+        let tick = n.checked_sub(1).map(|k| Tick { k: k as i64, ago: at - self.beats[k], gap: self.beats.get(n).map_or(self.gap, |b| b - self.beats[k]).clamp(0.2, 2.0) }).filter(|b| b.ago < b.gap * 4.0);
+        let drop = self.drops.iter().filter(|d| **d <= at + 0.03).map(|d| at - d).fold(99.0, f64::min);
+        look(t, tick, drop, None)
+    }
+}
+
+/// Goes up whenever another thread is to think for her, or none.
+static TURN: AtomicU64 = AtomicU64::new(0);
+/// Her window, whether there's anything of her to see, and whether she fades along with the slim window.
+static ME: AtomicIsize = AtomicIsize::new(0);
+static SEEN: AtomicBool = AtomicBool::new(false);
+static FADES: AtomicBool = AtomicBool::new(false);
+fn think(me: isize, lib: Arc<Library>, sh: Arc<Shared>) {
+    let turn = TURN.fetch_add(1, Relaxed) + 1;
+    let _ = std::thread::Builder::new().name("sitting".into()).spawn(move || {
+        let (mut mind, found, start, mut was) = (Mind::default(), Found::default(), Instant::now(), None);
+        while TURN.load(Relaxed) == turn {
+            if !SEEN.load(Relaxed) { was = None; std::thread::sleep(Duration::from_millis(250)); continue }
+            let l = mind.think(start.elapsed().as_secs_f64(), &sh, &lib, &found);
+            if was != Some(l) { was = Some(l); let _ = unsafe { PostMessageW(Some(HWND(me as _)), LOOK, WPARAM(l.pack()), LPARAM(0)) }; }
+            std::thread::sleep(Duration::from_millis(if mind.still.is_some() { 150 } else { 16 }));
+        }
+    });
+}
+
+// ---- the picture
+/// Blue, green, red and how solid, for every dot of every part.
+struct Art { px: Vec<[u8; 4]>, w: usize, h: usize }
+impl Art {
+    fn new(art: &[u8]) -> Option<Art> {
+        let i = image::load_from_memory(art).ok()?.into_rgba8();
+        let (w, h) = (i.width() as usize, i.height() as usize / PARTS);
+        // A mascot's is somebody else's, so it can be anything.
+        if !(HAND as usize..=400).contains(&w) || !(SEAT as usize..=400).contains(&h) || i.height() as usize != h * PARTS { return None }
+        Some(Art { px: i.pixels().map(|p| if p[3] > 127 { [p[2], p[1], p[0], 255] } else { [0; 4] }).collect(), w, h })
+    }
+    /// Puts her together, every dot `dot` pixels wide and high.
+    fn draw(&self, l: Look, dot: usize, to: &mut [u8]) {
+        let (size, mut all) = (self.w * self.h, vec![[0u8; 4]; self.w * self.h]);
+        for (part, low) in [(l.sway, 0), (5 + l.legs, 0), (8 + l.down as u8, 0), (10 + l.head, l.nod as usize)] {
+            let from = &self.px[part as usize * size..][..size];
+            for (a, b) in all[low * self.w..].iter_mut().zip(from) { if b[3] > 0 { *a = *b } }
+        }
+        let row = self.w * dot * 4;
+        for (line, block) in all.chunks_exact(self.w).zip(to.chunks_exact_mut(row * dot)) {
+            let (first, rest) = block.split_at_mut(row);
+            for (p, d) in line.iter().zip(first.chunks_exact_mut(dot * 4)) { for q in d.chunks_exact_mut(4) { q.copy_from_slice(p) } }
+            for r in rest.chunks_exact_mut(row) { r.copy_from_slice(first) }
+        }
+    }
+}
+/// Leaves boxes out of a picture that's `w` by `h`. They're counted from `at`.
+fn cut(bits: &mut [u8], w: usize, h: usize, boxes: &[[i32; 4]], at: (i32, i32)) {
+    for b in boxes {
+        let on = |v: i32, by: i32, most: usize| v.saturating_add(by).clamp(0, most as i32) as usize;
+        let (x0, y0, x1, y1) = (on(b[0], at.0, w), on(b[1], at.1, h), on(b[2], at.0, w), on(b[3], at.1, h));
+        if x0 < x1 { for y in y0..y1 { bits[(y * w + x0) * 4..(y * w + x1) * 4].fill(0) } }
+    }
+}
+/// How large a dot is, for each of the three sizes. Always whole pixels, or she'd be a mess.
+fn dots(dpi: u32, size: u8) -> usize { let k = dpi as f64 / 96.0; (match size { 0 => k.floor(), 1 => (k * 1.34).round(), _ => (k * 2.0).round() } as usize).clamp(1, 12) }
+
+// ---- where she sits
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Place { /** On the slim window, and clicks go through her. */ Slim, /** Wherever she's put. */ Free }
+/// Where along the top edge of her window she is: how far her middle is from one of its ends, at 100%.
+#[derive(Clone, Copy)]
+struct Along { right: bool, by: f64 }
+struct Sit {
+    me: HWND, art_is: Option<Vec<u8>>, art: Art, dot: usize, size: u8, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8,
+    place: Place, /** Nocturne's own window, the one she's been put on, and the one she's on for now. */ home: HWND, seat: HWND, on: HWND, along: Along,
+    look: Look, solid: u8, shown: bool, at: (i32, i32), hop: Option<((i32, i32), Instant)>, held: Option<(POINT, (i32, i32), bool)>, glad: Option<Instant>,
+    hooks: Vec<HWINEVENTHOOK>, hooked: HWND, /** What's in front of her on the slim window, from its top left corner: left, top, right and bottom. */ front: Vec<[i32; 4]>,
+}
+thread_local! { static HER: RefCell<Option<Sit>> = const { RefCell::new(None) }; }
+/// What a double click does.
+pub static OPEN: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Has her sit down somewhere, or leave. Only on the main thread.
+#[allow(clippy::too_many_arguments)]
+pub fn set(home: HWND, place: Option<Place>, size: u8, art: Option<Vec<u8>>, solid: u8, lib: &Arc<Library>, sh: &Arc<Shared>) {
+    let Some(place) = place else { TURN.fetch_add(1, Relaxed); drop(HER.with_borrow_mut(|h| h.take())); return };
+    if HER.with_borrow(|h| h.as_ref().is_some_and(|h| h.art_is != art || h.place != place)) { drop(HER.with_borrow_mut(|h| h.take())) }
+    if HER.with_borrow(|h| h.is_none()) {
+        let Some(s) = Sit::new(home, place, size, art, solid) else { eprintln!("she couldn't sit down"); return };
+        think(s.me.0 as isize, lib.clone(), sh.clone());
+        HER.with_borrow_mut(|h| *h = Some(s));
+    }
+    with(|s| {
+        s.home = home; s.size = size;
+        if place == Place::Slim || !real(s.seat) { s.seat = home }
+        s.settle();
+    });
+}
+/// The slim window fades: so does she, if she's on it. This one may come from any thread.
+pub fn fade(solid: u8) { let me = ME.load(Relaxed); if me != 0 && FADES.load(Relaxed) { let _ = unsafe { PostMessageW(Some(HWND(me as _)), SOLID, WPARAM(solid as usize), LPARAM(0)) }; } }
+/// The slim window's buttons are out, or away again. She's a window on top of it, so what they'd cover of her is left out.
+pub fn behind(front: Vec<[i32; 4]>) { with(|s| if s.place == Place::Slim && s.front != front { s.front = front; s.paint() }) }
+fn with(f: impl FnOnce(&mut Sit)) { HER.with(|h| if let Ok(mut h) = h.try_borrow_mut() && let Some(s) = h.as_mut() { f(s) }) }
+
+fn real(h: HWND) -> bool { !h.is_invalid() && unsafe { IsWindow(Some(h)) }.as_bool() }
+/// Can it be seen? Windows keeps some around that only look as if they could, such as those on another desktop.
+fn open(h: HWND) -> bool {
+    let mut cloaked = 0u32;
+    unsafe { let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as _, 4); IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && cloaked == 0 }
+}
+/// Where it is, without the invisible border around it.
+fn frame(h: HWND) -> RECT { let mut r = RECT::default(); unsafe { if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as _, size_of::<RECT>() as u32).is_err() { let _ = GetWindowRect(h, &mut r); } } r }
+fn screen(h: HWND) -> RECT { let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() }; unsafe { let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut i); } i.rcMonitor }
+fn class(h: HWND) -> String { let mut b = [0u16; 64]; let n = unsafe { GetClassNameW(h, &mut b) }; String::from_utf16_lossy(&b[..n.max(0) as usize]) }
+fn taskbar() -> HWND { unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.unwrap_or_default() }
+fn above_all(h: HWND) -> bool { (unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) }) as u32 & WS_EX_TOPMOST.0 != 0 }
+/// A game or a film has the whole screen, and nobody sits on that.
+fn filled() -> bool { let f = unsafe { GetForegroundWindow() }; real(f) && !matches!(class(f).as_str(), "Progman" | "WorkerW") && frame(f) == screen(f) }
+
+impl Sit {
+    fn new(home: HWND, place: Place, size: u8, art_is: Option<Vec<u8>>, solid: u8) -> Option<Sit> {
+        let art = Art::new(art_is.as_deref().unwrap_or(ART))?;
+        let dot = dots(unsafe { GetDpiForWindow(home) }.max(96), size);
+        let (dc, bmp, old, bits) = sheet(art.w * dot, art.h * dot)?;
+        static CLASS: OnceLock<u16> = OnceLock::new();
+        CLASS.get_or_init(|| unsafe { RegisterClassW(&WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(hears), hCursor: LoadCursorW(None, IDC_HAND).unwrap_or_default(), lpszClassName: w!("NocturneSitting"), ..Default::default() }) });
+        let through = if place == Place::Slim { WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
+        let me = unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | through, w!("NocturneSitting"), w!("Nocturne"), WS_POPUP, 0, 0, 1, 1, None, None, None, None) }.unwrap_or_default();
+        let s = Sit { me, art_is, art, dot, size, dc, bmp, old, bits, place, home, seat: home, on: HWND::default(), along: Along { right: false, by: 0.0 }, look: Look { sway: 2, legs: 0, down: false, head: AWAKE, nod: 0 },
+            solid: if place == Place::Slim { solid } else { 255 }, shown: false, at: (0, 0), hop: None, held: None, glad: None, hooks: vec![], hooked: HWND::default(), front: vec![] };
+        if me.is_invalid() { return None }
+        ME.store(me.0 as isize, Relaxed); FADES.store(place == Place::Slim, Relaxed);
+        Some(s)
+    }
+    /// Listens for where the window she's on goes, and for what comes to the front.
+    fn hook(&mut self) {
+        if self.hooked == self.on && !self.hooks.is_empty() { return }
+        self.unhook();
+        self.hooked = self.on;
+        unsafe {
+            let thread = GetWindowThreadProcessId(self.on, None);
+            let mut listen = |from, to, thread| { let h = SetWinEventHook(from, to, None, Some(news), 0, thread, WINEVENT_OUTOFCONTEXT); if !h.is_invalid() { self.hooks.push(h) } };
+            listen(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, thread);
+            listen(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, thread);
+            // The one she was put on, while there's no room on it.
+            if self.seat != self.on { let t = GetWindowThreadProcessId(self.seat, None); if t != 0 && t != thread { listen(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, t) } }
+            listen(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0);
+        }
+    }
+    fn unhook(&mut self) { for h in self.hooks.drain(..) { let _ = unsafe { UnhookWinEvent(h) }; } }
+
+    /// Finds out where she's to be, and puts her there.
+    fn settle(&mut self) {
+        if self.held.is_some() { return }
+        if !real(self.seat) { self.seat = self.home }
+        let (mut on, mut to) = (self.seat, None);
+        if real(on) {
+            // She goes out of sight with somebody else's window. Without Nocturne's she has the taskbar.
+            if open(on) { to = self.fits(on) } else if self.place == Place::Slim || on != self.home { self.on = on; self.hook(); return self.show(false) }
+        }
+        // There's no room above a window that fills the screen, so meanwhile it's the taskbar.
+        if to.is_none() && self.place == Place::Free { on = taskbar(); if real(on) && !filled() && open(on) { to = self.fits(on) } }
+        let hopped = self.on != on && self.shown;
+        self.on = on;
+        self.hook();
+        let Some(to) = to else { return self.show(false) };
+        self.scale(unsafe { GetDpiForWindow(on) });
+        self.stack();
+        if hopped { self.hop = Some((self.at, Instant::now())); self.at = to; unsafe { SetTimer(Some(self.me), TIMER, 10, None) }; } else if self.hop.is_none() || self.at != to { self.hop = None; self.at = to; self.go(to) }
+        self.show(true);
+    }
+    /// Where she'd be on that window, if there's room above it.
+    fn fits(&self, on: HWND) -> Option<(i32, i32)> {
+        let (r, dpi) = (frame(on), unsafe { GetDpiForWindow(on) }.max(96));
+        let (dot, k) = (dots(dpi, self.size) as i32, dpi as f64 / 96.0);
+        let (wide, half) = (r.right - r.left, HAND * dot / 2);
+        let x = if self.place == Place::Slim { r.right - HAND * dot - (4.0 * k) as i32 }
+            // On a taskbar she stays above where she was.
+            else if on != self.seat { (self.at.0 + half).clamp(r.left + half, (r.right - half).max(r.left + half)) - half }
+            else if self.along.by == 0.0 { r.left + wide / 2 - half }
+            else { let by = (self.along.by * k) as i32; (if self.along.right { r.right - by } else { r.left + by }).clamp(r.left + half.min(wide / 2), r.right - half.min(wide / 2)) - half };
+        let y = r.top - SEAT * dot;
+        (!unsafe { MonitorFromPoint(POINT { x: x + half, y }, MONITOR_DEFAULTTONULL) }.is_invalid()).then_some((x, y))
+    }
+    /// Right above the window she's on, so whatever covers that covers her.
+    fn stack(&self) {
+        const STAY: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOMOVE.0 | SWP_NOSIZE.0 | SWP_NOACTIVATE.0 | SWP_NOOWNERZORDER.0);
+        unsafe {
+            let top = above_all(self.on);
+            if top != above_all(self.me) { let _ = SetWindowPos(self.me, Some(if top { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, STAY); }
+            let over = GetWindow(self.on, GW_HWNDPREV).unwrap_or_default();
+            if over == self.me { return }
+            let _ = SetWindowPos(self.me, Some(if over.is_invalid() || (above_all(over) && !top) { HWND_TOP } else { over }), 0, 0, 0, 0, STAY);
+        }
+    }
+    fn go(&self, (x, y): (i32, i32)) { let _ = unsafe { SetWindowPos(self.me, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE) }; }
+    fn show(&mut self, on: bool) {
+        if on == self.shown { return }
+        self.shown = on;
+        SEEN.store(on, Relaxed);
+        if on { self.paint() } else { self.hop = None; let _ = unsafe { KillTimer(Some(self.me), TIMER) }; }
+        let _ = unsafe { ShowWindow(self.me, if on { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
+    }
+    fn scale(&mut self, dpi: u32) {
+        let dot = dots(dpi.max(96), self.size);
+        if dot == self.dot { return }
+        let Some(new) = sheet(self.art.w * dot, self.art.h * dot) else { return };
+        self.clear();
+        ((self.dc, self.bmp, self.old, self.bits), self.dot) = (new, dot);
+        self.paint();
+    }
+    fn paint(&mut self) {
+        if !self.shown { return }
+        let mut l = self.look;
+        // She likes being clicked on.
+        if self.glad.is_some_and(|g| g.elapsed().as_secs_f32() < 1.6) { l.head = HAPPY }
+        let (w, h) = (self.art.w * self.dot, self.art.h * self.dot);
+        let bits = unsafe { std::slice::from_raw_parts_mut(self.bits, w * h * 4) };
+        self.art.draw(l, self.dot, bits);
+        if !self.front.is_empty() { let r = frame(self.on); cut(bits, w, h, &self.front, (r.left - self.at.0, r.top - self.at.1)) }
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: self.solid, AlphaFormat: AC_SRC_ALPHA as u8 };
+        let _ = unsafe { UpdateLayeredWindow(self.me, None, None, Some(&SIZE { cx: w as i32, cy: h as i32 }), Some(self.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA) };
+    }
+    /// On her way to another window: along in a straight line, and up a bit and down.
+    fn step(&mut self) {
+        let Some((from, since)) = self.hop else { let _ = unsafe { KillTimer(Some(self.me), TIMER) }; return };
+        let k = (since.elapsed().as_secs_f32() / HOP).min(1.0);
+        let (e, up) = (k * k * (3.0 - 2.0 * k), (k * std::f32::consts::PI).sin() * 24.0 * self.dot as f32);
+        let mix = |a: i32, b: i32| a as f32 + (b - a) as f32 * e;
+        if k >= 1.0 { self.hop = None; let _ = unsafe { KillTimer(Some(self.me), TIMER) }; self.go(self.at); return }
+        self.go((mix(from.0, self.at.0).round() as i32, (mix(from.1, self.at.1) - up).round() as i32));
+    }
+
+    // ---- being picked up
+    fn grab(&mut self) { let mut p = POINT::default(); let _ = unsafe { GetCursorPos(&mut p) }; self.hop = None; let r = { let mut r = RECT::default(); let _ = unsafe { GetWindowRect(self.me, &mut r) }; r }; self.held = Some((p, (r.left, r.top), false)); unsafe { SetCapture(self.me) }; }
+    fn drag(&mut self) {
+        let mut p = POINT::default();
+        if unsafe { GetCursorPos(&mut p) }.is_err() { return }
+        let Some((from, at, moved)) = &mut self.held else { return };
+        let to = (at.0 + p.x - from.x, at.1 + p.y - from.y);
+        if !*moved { if (p.x - from.x).abs().max((p.y - from.y).abs()) < 6 { return } *moved = true; let _ = unsafe { SetWindowPos(self.me, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }; }
+        self.at = to; self.go(to);
+    }
+    /// Lets go of her: she goes to the window she's over, or the one just below her. With nothing there it's the taskbar.
+    fn drop_at(&mut self) {
+        let Some((_, _, moved)) = self.held.take() else { return };
+        let _ = unsafe { ReleaseCapture() };
+        if !moved { self.glad = Some(Instant::now()); self.paint(); return }
+        let (x, y) = (self.at.0 + HAND * self.dot as i32 / 2, self.at.1 + SEAT * self.dot as i32);
+        let near = 60 * self.dot as i32;
+        let mut h = unsafe { GetTopWindow(None) }.unwrap_or_default();
+        let mut to = taskbar();
+        for _ in 0..3000 {
+            if h.is_invalid() { break }
+            if h != self.me && open(h) && !matches!(class(h).as_str(), "Progman" | "WorkerW") {
+                let (r, ex) = (frame(h), unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32);
+                // Not on something a click goes through, such as what another program draws over the whole screen.
+                if r.right - r.left > 150 && r.bottom - r.top > 30 && ex & WS_EX_TRANSPARENT.0 == 0 && (r.left..r.right).contains(&x) && (r.top - near..r.bottom).contains(&y) { to = h; break }
+            }
+            h = unsafe { GetWindow(h, GW_HWNDNEXT) }.unwrap_or_default();
+        }
+        self.seat = to;
+        let (r, k) = (frame(to), unsafe { GetDpiForWindow(to) }.max(96) as f64 / 96.0);
+        let right = x - r.left > r.right - x;
+        self.along = Along { right, by: (if right { r.right - x } else { x - r.left } as f64 / k).max(1.0) };
+        self.on = HWND::default(); // so that she hops
+        self.settle();
+    }
+    fn clear(&mut self) { unsafe { SelectObject(self.dc, self.old); let _ = DeleteObject(self.bmp.into()); let _ = DeleteDC(self.dc); } }
+}
+impl Drop for Sit { fn drop(&mut self) { ME.store(0, Relaxed); SEEN.store(false, Relaxed); self.unhook(); self.clear(); let _ = unsafe { DestroyWindow(self.me) }; } }
+
+/// What Windows tells her window.
+unsafe extern "system" fn hears(me: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match m {
+        LOOK => with(|s| { let l = Look::unpack(wp.0); if s.me == me && s.look != l { s.look = l; s.paint() } }),
+        SOLID => with(|s| if s.solid != wp.0 as u8 { s.solid = wp.0 as u8; s.paint() }),
+        // For tests, which have no mouse: lets go of her there.
+        #[cfg(debug_assertions)]
+        DROP => with(|s| { s.at = (wp.0 as i32, lp.0 as i32); s.go(s.at); s.held = Some((POINT::default(), s.at, true)); s.drop_at() }),
+        WM_TIMER => with(Sit::step),
+        WM_LBUTTONDOWN => with(Sit::grab),
+        WM_MOUSEMOVE => with(Sit::drag),
+        WM_LBUTTONUP => with(Sit::drop_at),
+        WM_LBUTTONDBLCLK => if let Some(f) = OPEN.get() { f() },
+        // Something took the mouse away while she was held.
+        WM_CAPTURECHANGED => with(|s| if s.held.is_some_and(|h| h.2) { s.drop_at() } else { s.held = None }),
+        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        _ => return unsafe { DefWindowProcW(me, m, wp, lp) },
+    }
+    LRESULT(0)
+}
+/// Something happened to a window.
+unsafe extern "system" fn news(_: HWINEVENTHOOK, event: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
+    if object != OBJID_WINDOW.0 { return }
+    with(|s| {
+        // It's said a moment before the window's really gone.
+        if event == EVENT_OBJECT_DESTROY { if h == s.home { s.home = HWND::default() } if h == s.seat { s.seat = s.home } }
+        if event == EVENT_SYSTEM_FOREGROUND || h == s.on || h == s.seat { s.settle() }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn she_nods_on_the_beat() {
+        let at = |k: i64, ago: f64, gap: f64, drop: f64| look(100.0, Some(Tick { k, ago, gap }), drop, None);
+        assert_eq!((at(0, 0.0, 0.5, 99.0).nod, at(0, 0.2, 0.5, 99.0).nod, at(0, 0.4, 0.5, 99.0).nod), (1, 0, 0));
+        assert_eq!((at(0, 0.0, 0.5, 0.0).nod, at(0, 0.2, 0.5, 0.2).nod, at(0, 0.2, 0.5, 0.2).head), (2, 1, HAPPY));
+        // In fast music it's every other beat.
+        assert_eq!((at(4, 0.0, 0.3, 99.0).nod, at(5, 0.0, 0.3, 99.0).nod), (1, 0));
+        // Her tail goes all the way over and back every four.
+        let l: Vec<u8> = (0..40).map(|i| at(i / 10, (i % 10) as f64 * 0.05, 0.5, 99.0).sway).collect();
+        assert!(l.contains(&0) && l.contains(&4) && l.windows(2).all(|w| w[0].abs_diff(w[1]) <= 1), "{l:?}");
+        // Nothing moves once it's quiet, and after a while she's asleep.
+        assert_eq!(look(1.0, None, 99.0, Some(1.0)), look(55.0, None, 99.0, Some(5.0)));
+        assert!(look(1.0, None, 99.0, Some(9.0)).down && look(1.0, None, 99.0, Some(9.0)).head == ASLEEP);
+        // She blinks, but not for long.
+        let shut = (0..60000).filter(|i| look(*i as f64 / 100.0, None, 99.0, None).head == ASLEEP).count();
+        assert!((1500..6000).contains(&shut), "{shut} of 60000");
+        for i in 0..9000 { let l = look(i as f64 * 0.037, Some(Tick { k: i / 9, ago: (i % 9) as f64 * 0.05, gap: 0.45 }), 99.0, None); assert_eq!(Look::unpack(l.pack()), l) }
+    }
+    #[test]
+    fn she_is_put_together_in_whole_dots() {
+        let a = Art::new(ART).unwrap();
+        assert_eq!((dots(96, 0), dots(96, 1), dots(96, 2), dots(144, 0), dots(144, 1), dots(144, 2), dots(192, 1)), (1, 1, 2, 1, 2, 3, 3));
+        let draw = |l: Look, dot: usize| { let mut v = vec![7; a.w * a.h * dot * dot * 4]; a.draw(l, dot, &mut v); v };
+        let calm = Look { sway: 2, legs: 0, down: false, head: AWAKE, nod: 0 };
+        let (one, two) = (draw(calm, 1), draw(calm, 2));
+        for y in 0..a.h { for x in 0..a.w { for (dy, dx) in [(0, 0), (1, 1)] { let (i, j) = ((y * a.w + x) * 4, ((y * 2 + dy) * a.w * 2 + x * 2 + dx) * 4); assert_eq!(one[i..i + 4], two[j..j + 4]) } } }
+        // Buttons go in front of her, and only as far as she goes.
+        let (mut v, r) = (vec![9u8; 10 * 6 * 4], [[2, 1, 50, 3], [-9, -9, -8, 90]]);
+        cut(&mut v, 10, 6, &r, (3, 1));
+        for y in 0..6 { for x in 0..10 { assert_eq!(v[(y * 10 + x) * 4] == 0, x >= 5 && (2..4).contains(&y), "{x} {y}") } }
+        // Nothing's left open when her head drops.
+        let solid = |v: &[u8]| v.chunks_exact(4).filter(|p| p[3] > 0).count();
+        for nod in 1..3 { let n = solid(&draw(Look { nod, ..calm }, 1)); assert!(n.abs_diff(solid(&one)) < 60, "{n} and {}", solid(&one)) }
+        assert!(Art::new(include_bytes!("../../src/luna/lunaris-peek.webp")).is_none());
+    }
+}

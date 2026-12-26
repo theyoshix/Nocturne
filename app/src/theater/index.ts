@@ -7,6 +7,7 @@ import { $, clamp, el, icon, tell, time } from '../dom'
 import { onMenu, openMenu, type Item } from '../menu'
 import { hops, player } from '../player'
 import { signal } from '../panes/radio'
+import { singer } from '../singer'
 import { store, setPrefs } from '../store'
 import { onColors } from '../theme'
 import { SCENES, sceneIds, sceneOr, type SceneId } from '../visual'
@@ -79,7 +80,14 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   /** Other programs' sound never comes through here, and an episode is all voice. */
   const able = () => !player.guest && !player.pod
   const send = (keep = true) => { const v = store.prefs.vocals; slide.value = String(v); slide.style.setProperty('--at-vol', `${v}%`); $('output', voc).textContent = flat ? 'Mono' : `${v}%`; player.voice = open && singing ? v / 100 : 1; backend.sing(open && singing, v / 100); if (keep) setPrefs({ vocals: v }) }
-  const mike = (on: boolean) => { singing = on; mic.ariaPressed = String(on); voc.hidden = !on; box.classList.toggle('singing', on); sing.show(on); send(false); wake() }
+  const mike = (on: boolean) => { singing = on; mic.ariaPressed = String(on); voc.hidden = !on; box.classList.toggle('singing', on); sing.show(on); send(false); wake(); if (on) void singer.offer().catch(console.error) }
+  let had = false
+  singer.subs.add(() => {
+    $('span', mic).textContent = singer.at === null ? 'Karaoke' : `Karaoke ${Math.round(singer.at * 100)}%`
+    // It's just arrived, so this song is looked at again with it.
+    if (singer.have && !had && open && singing) { backend.sing(false, 1); send(false) }
+    had = singer.have
+  })
   slide.oninput = () => { store.prefs.vocals = Number(slide.value); send(false) }
   slide.onchange = () => send()
   backend.on('flat', (on) => { flat = on; voc.title = on ? 'This song is mono, so its vocals can’t be told apart' : ''; if (open) send(false) })

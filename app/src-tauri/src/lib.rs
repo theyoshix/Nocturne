@@ -16,6 +16,7 @@ mod mascots;
 mod mixer;
 mod parcels;
 mod peek;
+mod sitting;
 mod pocket;
 mod podcasts;
 mod stations;
@@ -23,7 +24,7 @@ mod tags;
 mod wants;
 mod words;
 
-use audio::{engine::{AudioSettings, Cmd, Engine, Event, Item, Repeat}, output::{self, DeviceInfo}};
+use audio::{choir, engine::{AudioSettings, Cmd, Engine, Event, Item, Repeat}, output::{self, DeviceInfo}};
 use desk::{Desk, Leave, Options};
 use guests::{Guest, Guests};
 use history::{Day, Ear, Listen, Past};
@@ -40,7 +41,7 @@ use tauri::{AppHandle, DragDropEvent, Emitter, LogicalSize, Manager, PhysicalPos
 
 type Res<T> = Result<T, String>;
 
-struct App { lib: Arc<Library>, pocket: pocket::Pocket, duck: mixer::Duck, hark: hark::Hark, away: away::Away, /** Where a small window was put, and where it's been moved to since by a few pixels. */ crept: Mutex<Option<[(i32, i32); 2]>>, talk: Arc<companion::Talk>, web: Web, brainz: brainz::Brainz, dir: Arc<Directory>, pods: Arc<Pods>, engine: Engine, shapes: Arc<(Mutex<Vec<i64>>, Condvar)>, big: Mutex<Option<Big>>, slim: Mutex<Shape>, veil: Arc<Veil>, opts: Mutex<Options>, measuring: Arc<AtomicBool>, /** Says there may be songs to listen to. */ study: Arc<(Mutex<bool>, Condvar)>, given: Mutex<Option<Given>>, ear: Arc<Mutex<Ear>>, air: Arc<Mutex<Air>>, guests: Guests, parcel: Mutex<Option<parcels::Open>>, stop: AtomicBool }
+struct App { lib: Arc<Library>, pocket: pocket::Pocket, duck: mixer::Duck, hark: hark::Hark, away: away::Away, /** Where a small window was put, and where it's been moved to since by a few pixels. */ crept: Mutex<Option<[(i32, i32); 2]>>, talk: Arc<companion::Talk>, web: Web, brainz: brainz::Brainz, dir: Arc<Directory>, pods: Arc<Pods>, engine: Engine, /** The model for karaoke is on its way. */ fetching: AtomicBool, shapes: Arc<(Mutex<Vec<i64>>, Condvar)>, big: Mutex<Option<Big>>, slim: Mutex<Shape>, veil: Arc<Veil>, opts: Mutex<Options>, measuring: Arc<AtomicBool>, /** Says there may be songs to listen to. */ study: Arc<(Mutex<bool>, Condvar)>, given: Mutex<Option<Given>>, ear: Arc<Mutex<Ear>>, air: Arc<Mutex<Air>>, guests: Guests, parcel: Mutex<Option<parcels::Open>>, stop: AtomicBool }
 /// The station that's on, for the history: what it's called, and its picture.
 #[derive(Default, Clone)]
 struct Air { name: String, cover: String }
@@ -81,7 +82,7 @@ impl Veil {
             let (glass, pass) = (WS_EX_LAYERED.0 as isize, WS_EX_TRANSPARENT.0 as isize);
             let want = (was & !(glass | pass)) | if on { glass } else { 0 } | if through { pass } else { 0 };
             if want != was { SetWindowLongPtrW(h, GWL_EXSTYLE, want); }
-            if on { let _ = SetLayeredWindowAttributes(h, COLORREF(0), self.now.load(Relaxed), LWA_ALPHA); peek::fade(h, self.now.load(Relaxed)); }
+            if on { let _ = SetLayeredWindowAttributes(h, COLORREF(0), self.now.load(Relaxed), LWA_ALPHA); peek::fade(h, self.now.load(Relaxed)); sitting::fade(self.now.load(Relaxed)); }
             front
         }
     }
@@ -535,6 +536,23 @@ fn sing(app: State<App>, on: bool, left: f32) {
     app.engine.sh.sing.store(if on { left.clamp(0.0, 1.0) } else { 1.0 }.to_bits(), Relaxed);
     app.engine.sh.send(Cmd::Sing(on));
 }
+/// Whether the model that finds the singing properly is here, how big it is, and how many bytes finished songs take up.
+#[tauri::command(async)]
+fn singer(app: State<App>) -> (bool, u64, u64) { app.engine.sh.choir.get().map_or((false, 0, 0), |c| (c.able(), choir::SIZE, c.size())) }
+/// Downloads it. Only one at a time, and `drop_singer` stops it.
+#[tauri::command(async)]
+fn get_singer(h: AppHandle, app: State<App>) -> Res<()> {
+    let c = app.engine.sh.choir.get().ok_or("Karaoke isn’t ready.")?;
+    if app.fetching.swap(true, Relaxed) { return Err(String::new()) }
+    let last = std::cell::Cell::new(Instant::now());
+    let r = c.fetch(&choir::agent(), &|n| { if last.get().elapsed().as_millis() > 100 { last.set(Instant::now()); let _ = h.emit("singer", (n, choir::SIZE)); } app.fetching.load(Relaxed) });
+    app.fetching.store(false, Relaxed);
+    let _ = h.emit("singer", (0, 0));
+    r
+}
+/// Forgets the finished songs, or the model as well.
+#[tauri::command(async)]
+fn drop_singer(app: State<App>, model: bool) { if app.fetching.swap(false, Relaxed) { return } if let Some(c) = app.engine.sh.choir.get() { c.clear(model) } }
 #[tauri::command(async)]
 fn devices() -> Res<Vec<DeviceInfo>> { output::devices() }
 /// While something's being dragged there's no need to write down every step of the way.
@@ -644,6 +662,19 @@ fn peek(app: State<App>, w: WebviewWindow, on: bool, glide: bool, id: String, fi
     if let Ok(h) = w.hwnd() { peek::set(HWND(h.0 as _), on, glide, art, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }) }
     Ok(())
 }
+
+/// The small one who sits on windows: `slim` on the slim one, `free` wherever she's put, and anything else is nowhere.
+#[tauri::command]
+fn sit(app: State<App>, w: WebviewWindow, place: String, size: u8, id: String, file: String) -> Res<()> {
+    let place = match &*place { "slim" => Some(sitting::Place::Slim), "free" => Some(sitting::Place::Free), _ => None };
+    let art = if place.is_some() && !id.is_empty() { Some(mascots::picture(&app.lib.dir, &id, &file)?) } else { None };
+    if let Ok(h) = w.hwnd() { sitting::set(HWND(h.0 as _), place, size, art, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }, &app.lib, &app.engine.sh) }
+    Ok(())
+}
+
+/// The slim window's buttons, which go in front of whoever's sitting on it.
+#[tauri::command]
+fn behind(front: Vec<[i32; 4]>) { sitting::behind(front) }
 
 /// Over the whole screen, taskbar and all, for the Theater. While the window's hidden that has to wait: going back would bring it up.
 #[tauri::command]
@@ -807,6 +838,9 @@ fn follow_default(sh: Arc<audio::engine::Shared>) {
     });
 }
 
+/// Whether this was a second copy, started to help the first with karaoke, and now done.
+pub fn helped() -> bool { audio::choir::helper() }
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|h, args, _| {
@@ -837,6 +871,7 @@ pub fn run() {
             let set = AudioSettings::read(lib.saved()?.get("audio"));
             let (tx, rx) = channel();
             let engine = Engine::start(set, tx);
+            if let Ok(exe) = std::env::current_exe() { let _ = engine.sh.choir.set(Arc::new(choir::Choir::new(lib.dir.join("karaoke"), exe))); }
             let (ear, air) = (Arc::new(Mutex::new(Ear::new(lib.clone()))), Arc::new(Mutex::new(Air::default())));
             let (h, l, sh, e2, a2) = (a.handle().clone(), lib.clone(), engine.sh.clone(), ear.clone(), air.clone());
             let shapes = Arc::new((Mutex::new(vec![]), Condvar::new()));
@@ -860,8 +895,10 @@ pub fn run() {
             let site = move |n: &str| h.asset_resolver().get(n.into()).filter(|x| n == "phone.html" || !x.bytes.starts_with(b"<!doctype")).map(|x| (x.bytes, x.mime_type));
             let pocket = pocket::Pocket::new(lib.clone(), opts.pocket(), Box::new(site), Box::new(move |n| { let _ = match n { pocket::News::Paired => h2.emit("paired", ()), pocket::News::Played(id) => h2.emit("played", id), pocket::News::Loved(id, on) => h2.emit("loved", (id, on)) }; }));
             if let Err(e) = pocket.set(opts.phone, opts.phone_port) { eprintln!("phone: {e}") }
-            a.manage(App { lib: lib.clone(), pocket, duck, hark, away: away::Away::default(), crept: Mutex::new(None), talk: Arc::new(companion::Talk::new()), web: Web::new(), brainz: brainz::Brainz::new(), dir: Arc::new(Directory::new()), pods: Arc::new(Pods::new()), engine, shapes, big: Mutex::new(None), slim: Mutex::new(Shape::Full), veil: Arc::default(), opts: Mutex::new(opts.clone()), measuring: Arc::default(), study: study.clone(), given: Mutex::new(None), ear, air, guests, parcel: Mutex::new(None), stop: AtomicBool::new(false) });
+            a.manage(App { lib: lib.clone(), pocket, duck, hark, away: away::Away::default(), crept: Mutex::new(None), talk: Arc::new(companion::Talk::new()), web: Web::new(), brainz: brainz::Brainz::new(), dir: Arc::new(Directory::new()), pods: Arc::new(Pods::new()), engine, fetching: AtomicBool::new(false), shapes, big: Mutex::new(None), slim: Mutex::new(Shape::Full), veil: Arc::default(), opts: Mutex::new(opts.clone()), measuring: Arc::default(), study: study.clone(), given: Mutex::new(None), ear, air, guests, parcel: Mutex::new(None), stop: AtomicBool::new(false) });
             let h = a.handle();
+            let h2 = h.clone();
+            let _ = sitting::OPEN.set(Box::new(move || { let h = h2.clone(); std::thread::spawn(move || { let h2 = h.clone(); let _ = h.run_on_main_thread(move || away::back(&h2, true)); }); }));
             desk::apply(h, &opts);
             h.state::<App>().guests.rules(opts.guests());
             h.state::<App>().engine.sh.room.store(opts.duck, Relaxed);
@@ -889,7 +926,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![sound, pulse, phones, drop_phone, invite, uninvite, from_bee, find_tags, open_album, find_cover, listen, away::leave, away::here, sing, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .invoke_handler(tauri::generate_handler![sit, behind, sound, pulse, phones, drop_phone, invite, uninvite, from_bee, find_tags, open_album, find_cover, listen, away::leave, away::here, sing, singer, get_singer, drop_singer, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
         .build(tauri::generate_context!())
         .expect("Nocturne couldn't start")
         .run(|h, e| match e {

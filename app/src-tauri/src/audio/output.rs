@@ -123,9 +123,9 @@ struct Mark { frame: u64, song: u64, at: f64, /** How much of the song goes by i
 /// Takes some of the singing out, sliding there so it can't click. Where nobody's looked for any, the sound's left alone.
 pub fn hush(mixed: &mut [f32], ch: usize, sung: &mut Vec<f32>, less: &mut f32, want: f32, step: f32) {
     if sung.is_empty() { if !mixed.is_empty() { *less = 0.0 } return }
-    for (f, s) in mixed.chunks_exact_mut(ch).zip(sung.iter()) {
+    for (f, s) in mixed.chunks_exact_mut(ch).zip(sung.chunks_exact(2)) {
         *less += (want - *less).clamp(-step, step);
-        for x in &mut f[..2] { *x -= *less * s }
+        for (x, s) in f.iter_mut().zip(s) { *x -= *less * s }
     }
     sung.clear();
 }
@@ -209,7 +209,7 @@ pub fn run(sh: Arc<Shared>, tell: Sender<Event>) {
                     let n = (most * ch - mixed.len()).min(b.data.len() - used);
                     let (song, speed, at) = (b.song, b.speed, b.at + (used / ch) as f64 / b.fmt.rate as f64 * b.speed);
                     marks.push_back(Mark { frame: d.written + (mixed.len() / ch) as u64, song, at, speed });
-                    if !b.voice.is_empty() { sung.resize(mixed.len() / ch, 0.0); sung.extend_from_slice(&b.voice[used / ch..(used + n) / ch]) }
+                    if !b.voice.is_empty() { sung.resize(mixed.len() / ch * 2, 0.0); sung.extend_from_slice(&b.voice[used / ch * 2..(used + n) / ch * 2]) }
                     mixed.extend_from_slice(&b.data[used..used + n]);
                     let done = used + n == b.data.len();
                     q.taken = (song, at + (n / ch) as f64 / d.fmt.rate as f64 * speed);

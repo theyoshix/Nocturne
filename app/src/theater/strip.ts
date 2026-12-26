@@ -7,12 +7,14 @@
 // Nothing large may flash more than three times in a second, because that can bring on a seizure. So lights fade or go out once: they never flicker.
 import { $, clamp, el } from '../dom'
 import { player } from '../player'
-import { moves } from '../store'
+import { moves, setPrefs, store } from '../store'
 import { ALL, covers, free, light, mix, program, sharp, step, surface, token, type Rgb } from './gl'
 import { lineup, type Entry } from './lineup'
 import { known } from './mood'
 import { lineNow, words, wordTime } from '../words'
 import type { Score } from '../backend'
+import { CALM, HAND, HIGH, SEAT, sheet as parts, sitting, WIDE, type Look, type Sheet } from '../luna/sitting'
+import { who } from '../luna/who'
 import type { Scene, Stage } from '.'
 
 const MAX = 9, WAVES = 10, LIFE = 2.8, VIEW = 0.72, EYE = 0.98, SIZE = 512
@@ -105,7 +107,7 @@ void main() {
 }`
 
 const STREET = `${BOTH}
-uniform vec2 res; uniform float mx, hz, unit, bass, neon, punch, power, shine, fall, rush, lean, rain, mist, bolt, bands[8], fat; uniform vec3 waves[${WAVES}]; uniform vec4 pos[${MAX}], par[${MAX}], tpos; uniform float hot[${MAX}]; uniform sampler2D words, city;
+uniform vec2 res; uniform float mx, hz, unit, bass, neon, punch, power, shine, fall, rush, lean, rain, mist, bolt, bands[8], fat; uniform vec3 waves[${WAVES}]; uniform vec4 pos[${MAX}], par[${MAX}], tpos; uniform float hot[${MAX}]; uniform sampler2D words, city, small; uniform vec3 seat;
 // How loud it is in this part of the street: the lowest sounds on the left, the highest on the right.
 float loud(float x) { float k = clamp(x, 0., 1.) * 7., i = floor(k); return mix(bands[int(i)], bands[int(min(7., i + 1.))], smoothstep(0., 1., k - i)); }
 // Drops landing: which way the water leans where they do, and how bright the splash is. \`when\` is how long ago, for every square of ground its own.
@@ -171,7 +173,7 @@ void main() {
     // Every beat goes out over the water from the sign that's playing. It's largest at once, already out from under the sign, because one that
     // had to grow first would look late. The ones before it are still on their way, wider and weaker.
     vec2 f = g - vec2(pos[0].x, pos[0].z - .1); float r = length(f), ring = 0.;
-    for (int k = 0; k < ${WAVES}; k++) { float old = waves[k].x, out_ = r - .3 - old * 3., wide = 1. / (1. + old); ring += sin(out_ * 9.5) * exp(-out_ * out_ * 2.6 * wide) * waves[k].y * (.3 + 1.5 * exp(-old * 3.5)) * exp(-r * .2); }
+    for (int k = 0; k < ${WAVES}; k++) { float old = waves[k].x, out_ = r - .38 - old * 3., wide = 1. / (1. + old); ring += sin(out_ * 9.5) * exp(-out_ * out_ * 2.6 * wide) * waves[k].y * (.3 + 2.7 * exp(-old * 4.6)) * exp(-r * .2); }
     w += f / max(r, .1) * ring * .05;
     // The rain lands: some of it whenever, as much as there's high sound, and a whole lot of it on the beat.
     float here = clamp(p.x / res.x, 0., 1.), keen = max(bands[5], max(bands[6], bands[7])), near = exp(-t * .16); vec3 drops = vec3(0);
@@ -190,6 +192,15 @@ void main() {
   }
   if (rd.y < -.0006) c += lit_;
   c = signs(c, ro, rd, 0., end);
+  // Somebody small on the sign that's playing. The sign lights them from below, and only what glows is left when the power's gone.
+  if (seat.z > 0.) {
+    vec2 q = (p - seat.xy) / seat.z;
+    if (all(greaterThanEqual(q, vec2(0))) && q.x < ${WIDE}. && q.y < ${HIGH}.) {
+      vec4 g = seat.z < 1. ? textureLod(small, q / vec2(${WIDE}, ${HIGH}), log2(1. / seat.z)) : texelFetch(small, ivec2(q), 0); vec3 s = g.rgb / max(g.a, .01), own = pow(s, vec3(2.2));
+      float glows = max(smoothstep(.4, .52, min(s.g, s.b) - s.r), smoothstep(.42, .55, s.r - max(s.g, s.b))), low = smoothstep(${SEAT - 90}., ${HIGH}., q.y);
+      vec3 lit = own * (1.05 + .5 * mix(ca, cb, .5) + col[0] * low * (1.2 + 1.6 * punch)) + col[0] * low * .012; c = mix(c, mix(lit * mix(.12, 1., power) + bolt * own * 2., own * (1.7 + 1.5 * punch), glows), g.a);
+    }
+  }
   // Rain, near and far. It comes down harder where its part of the sound is loud, and before a drop it hangs in the air as beads.
   float side = clamp(p.x / res.x, 0., 1.), much = loud(side); vec3 lamp = mix(ca, cb, smoothstep(.1, .9, side));
   for (int k = 0; k < 4; k++) {
@@ -227,7 +238,7 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
   if (!gl.getExtension('EXT_color_buffer_float')) throw Error('the graphics card can’t draw into this kind of picture')
   box.append(tag)
   const far = program(gl, ALL, CITY), near = program(gl, ALL, STREET), art = covers(gl, SIZE, wake), fine = sharp(gl, 3840 * 2160), bare = gl.createVertexArray()
-  far.use().int('art', 0).int('shot', 3); near.use().int('art', 0).int('words', 1).int('city', 2)
+  far.use().int('art', 0).int('shot', 3); near.use().int('art', 0).int('words', 1).int('city', 2).int('small', 4)
   gl.bindVertexArray(bare)
 
   // The title, once as letters, once as small print, and once blurred, below each other.
@@ -258,6 +269,14 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
   for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST)
   img.onload = () => { if (gone) return; gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, shot); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, img); ready = 1; wake() }
   img.src = new URL('./skyline.webp', import.meta.url).href
+  // Whoever sits on the sign. The picture's only put together again when something about them changes.
+  const small = gl.createTexture()
+  let put: Sheet | null = null, sat: Look = CALM, dry = false
+  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, small)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+  for (const e of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, e, gl.CLAMP_TO_EDGE)
+  const pose = (l: Look) => { if (!put) return; sat = l; gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, small); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, WIDE, HIGH, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(put(l).buffer)); gl.generateMipmap(gl.TEXTURE_2D) }
+  if (who.small) parts(who.small).then((s) => { if (gone) return; put = s; pose(CALM); wake() }, () => {})
   const lens = () => { const w = box.clientWidth, h = box.clientHeight, narrow = w < 760, unit = Math.min(h, w * (narrow ? 0.9 : 0.5)); return { w, h, mx: w * (narrow ? 0.4 : w < 1150 ? 0.62 : 0.55), hz: h / 2 + unit * 0.02, unit, narrow } }
   let L = lens(), span: Rgb = [-1, 1, 0.5], p = lineup()[1], peek = 0, away = 0, over = -1, shown: (ReturnType<typeof stand> & { t: Entry; i: number })[] = [], hue: number[] | null = null, wrote = '', since = 0, still = 0, age = 9, dark = 0, fall = 0, rush = 1, lean = 1, beats = 0, usual = 0, was = 0, storm = 0.5, clear = 0, crash = 0, bolt = 9, force = 0, strike = 0, punch = 0, waves: { age: number; much: number; id: number }[] = []
   /** How loud it's been: up at once, and down slowly, so what the rain does outlasts the sound. */
@@ -341,10 +360,18 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
       both(far.use()).int('first', city.first).num('size', city.w, city.h).list('layer', 1, layer).list('bands', 1, m.bands).num('punch', punch).num('ready', ready).num('dark', dark).num('storm', storm).num('clear_', clear).num('mist', mist).num('bolt', glare).num('streak', bolt < 0.7 ? force * Math.exp(-bolt * 6) : 0).num('strike', strike); gl.drawArrays(gl.TRIANGLES, 0, 3)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, city.tex); gl.generateMipmap(gl.TEXTURE_2D)
 
+      // They sit toward the left of the front sign, on whole pixels. When the next one comes along, they hop onto it.
+      const sign0 = stand(0), px = cv.width / L.w, turn = p - Math.floor(p), [sx, sy] = spot(sign0.x - 0.3 * sign0.s * Math.cos(sign0.yaw), sign0.y + sign0.s * 1.036, sign0.z + 0.3 * sign0.s * Math.sin(sign0.yaw))
+      // Whole pixels of the screen, that is. When the picture's drawn less sharply than that, they stay as large as they were.
+      const fit = Math.min((sy * 0.97) / SEAT, L.unit / 900) * devicePixelRatio, dot = ((fit >= 1 ? Math.floor(fit) : fit) / devicePixelRatio) * px, here = !!put && store.prefs.stripSits && fit > 0.25
+      if (here) { if (clear > 0.6) dry = true; else if (clear < 0.25) dry = false; const l = sitting(m.time, dry); if ((Object.keys(l) as (keyof Look)[]).some((q) => l[q] !== sat[q])) pose(l) }
+      const lift = Math.sin(Math.PI * turn) * 34 * dot, seat = here ? [Math.round(sx * px - (HAND / 2) * dot), Math.round(sy * px - SEAT * dot - lift), dot] : [0, 0, 0]
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, small)
+
       const k = cv.width / L.w, z = 3, left = ((Math.max(4, L.w * 0.03) - L.mx) / L.unit) * VIEW * z, half = Math.min(1.5, (-0.8 - left) / 2)
       gl.viewport(0, 0, cv.width, cv.height)
       both(near.use()).list('pos', 4, pos).list('par', 4, par).list('hot', 1, shown.map((g) => (g.i === over ? 1 : 0)))
-        .num('tpos', left + half, 0.93, z, half).num('neon', L.narrow ? 0 : tube * (1 - m.words) * (1 - m.dim * 0.55))
+        .num('seat', ...seat).num('tpos', left + half, 0.93, z, half).num('neon', L.narrow ? 0 : tube * (1 - m.words) * (1 - m.dim * 0.55))
         .num('res', cv.width, cv.height).num('mx', L.mx * k).num('hz', L.hz * k).num('unit', L.unit * k)
         .num('bass', m.bass * 0.9).num('fall', fall).num('rush', Math.min(1, rush)).num('lean', lean).num('rain', mix(0.3, 1.3, storm) * (1 - 0.93 * clear)).num('mist', mist).num('bolt', glare).list('bands', 1, lately).num('punch', punch)
         .list('waves', 3, Array.from({ length: WAVES }, (_, k) => { const w = waves[k]; return w ? [w.age, w.much * step(w.age + 0.02, 45) * (1 - w.age / LIFE) ** 1.6, w.id] : [9, 0, 0] }).flat()).num('fat', (L.unit * k * DOT) / VIEW)
@@ -354,6 +381,7 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
     },
     fresh(what) { if (what === 'size') size(); else if (what === 'skin') paint(); else { peek = 0; point() } },
     wheel(by) { const [n, i] = lineup(); peek = clamp(peek + by, -i, n - 1 - i); away = 0; over = -1; point() },
+    menu: () => (who.small ? [{ say: who.name, on: store.prefs.stripSits, run: () => { setPrefs({ stripSits: !store.prefs.stripSits }); wake() } }] : []),
     off() { gone = true; art.off(); tag.remove(); free(cv, gl) },
   }
   const point = (g?: (typeof shown)[0]) => {

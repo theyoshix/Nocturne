@@ -10,7 +10,8 @@ import { steps, untouched, type Step } from '../route'
 import { moves, store } from '../store'
 import { current, dress, ink, LOOKS, type LookId } from '../theme'
 import { lineNow, words } from '../words'
-import { pose } from '../luna/who'
+import { portrait } from '../luna/sitting'
+import { pose, SIT, who } from '../luna/who'
 import type { Control } from './controls'
 
 /** Covers, most played first, behind the numbers. */
@@ -134,7 +135,7 @@ export function floating(): Control {
     box.classList.toggle('mini-one', p.tiny === 'mini'); box.style.opacity = String(p.fade ? p.fadeTo : 1)
     const her = pose(), pk = $<HTMLImageElement>('.pk', e)
     pk.hidden = !p.peek || p.tiny === 'mini' || !her
-    if (her && pk.getAttribute('src') !== her.src) { pk.src = her.src; pk.classList.toggle('up', !!her.file) }
+    if (her && pk.dataset.of !== her.file) { pk.dataset.of = her.file; pk.className = `pk${her.file === SIT ? ' sits' : her.file ? ' up' : ''}`; if (her.file === SIT) void portrait(who.small!).then((s) => { if (pk.dataset.of === SIT) pk.src = s }, () => {}); else pk.src = her.src }
     $('ul', e).replaceChildren(...(player.queue.length ? player.queue.slice(player.i + 1, player.i + 4) : lib.items.slice(1, 4)).map((x) => el`<li>${x.title}</li>`))
     $('p', e).textContent = `${p.fade ? `Fades after ${p.fadeAfter} s` : 'Always solid'}${p.through ? ', clickthrough' : ''}`
   } }
