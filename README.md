@@ -6,6 +6,8 @@ A music player for Windows. Holographic, loud about it, and quiet when you're no
 - **Formats:** FLAC, ALAC, WavPack, APE, WAV, AIFF, DSD, MP3, AAC, WMA, Opus and Ogg Vorbis
 - **Panes you arrange yourself:** songs, albums, lyrics, history, a map of your music, radio, podcasts, and more
 - **Every color is yours to change**
+- **Visualizers** in a pane or over the whole screen, in HDR if yours has it
+- **Your library on your phone**, over home Wi-Fi
 - **Two small windows** and a see-through mode for playing over a game
 - **Lunaris**, who finds songs and makes playlists, if you give her a language model
 - **Offline by default.** Radio, podcasts, online lyrics and cloud models go online only when you use them or turn them on
