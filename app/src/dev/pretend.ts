@@ -128,7 +128,7 @@ export function pretend(): Backend {
     // Every seventh song is mono.
     sing(on) { tell('flat', on && !air && !pod && q[i] % 7 === 0) }, full() {}, awake() {},
     // Sixteen beats of quiet, then it kicks in, twice in a song.
-    score: async (id) => {
+    pulse: async () => null, score: async (id) => {
       await wait()
       const t = byId.get(id)!, fps = 21.5, beat = 60 / (t.bpm || 90), n = Math.floor(t.duration * fps), drops = [0.24, 0.62].map((k) => Math.round((k * t.duration) / (beat * 16)) * beat * 16), rows: number[] = []
       for (let i = 0; i < n; i++) {

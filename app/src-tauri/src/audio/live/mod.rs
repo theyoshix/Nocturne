@@ -7,7 +7,7 @@ mod hls;
 pub mod net;
 #[cfg(test)]
 mod tests;
-use super::decode::{careful, codecs};
+use super::{decode::{careful, codecs}, pulse::Pulse};
 use frames::{Found, Frames, Head, Kind};
 use net::{Fail, Icy, Line, Names, Reply, Solo};
 use serde::Serialize;
@@ -31,11 +31,12 @@ pub enum Piece {
 
 #[derive(Default)]
 struct Store { l: VecDeque<Piece>, secs: f64 }
-struct Box_ { m: Mutex<Store>, room: Condvar, line: Arc<Line>, ring: Box<dyn Fn() + Send + Sync> }
+struct Box_ { m: Mutex<Store>, room: Condvar, line: Arc<Line>, ring: Box<dyn Fn() + Send + Sync>, pulse: Arc<Pulse> }
 impl Box_ {
     fn lock(&self) -> MutexGuard<'_, Store> { self.m.lock().unwrap_or_else(|e| e.into_inner()) }
     /// Adds to the queue, waiting first if it's full. That holds the station back, so nothing piles up. False once nobody's listening.
     fn put(&self, p: Piece) -> bool {
+        match &p { Piece::Sound { rate, ch, data } => self.pulse.hear(data, *ch, *rate), Piece::About(a) => self.pulse.kind(&a.genre), _ => {} }
         let mut q = self.lock();
         while q.secs > MOST && !self.line.is_cut() { q = self.room.wait_timeout(q, Duration::from_secs(1)).unwrap_or_else(|e| e.into_inner()).0 }
         if self.line.is_cut() { return false }
@@ -54,11 +55,13 @@ pub struct Air(Arc<Box_>);
 impl Air {
     /// Calls a station. `ring` is called whenever there's something new, from another thread.
     pub fn tune(url: &str, ring: impl Fn() + Send + Sync + 'static) -> Air {
-        let b = Arc::new(Box_ { m: Mutex::default(), room: Condvar::new(), line: Arc::default(), ring: Box::new(ring) });
+        let b = Arc::new(Box_ { m: Mutex::default(), room: Condvar::new(), line: Arc::default(), ring: Box::new(ring), pulse: Arc::default() });
         let (c, url) = (b.clone(), url.to_string());
         let _ = std::thread::Builder::new().name("radio".into()).spawn(move || run(&c, &url));
         Air(b)
     }
+    /// What finds its beats, with everything that's come so far.
+    pub fn pulse(&self) -> Arc<Pulse> { self.0.pulse.clone() }
     pub fn take(&self) -> Option<Piece> {
         let mut q = self.0.lock();
         let p = q.l.pop_front()?;

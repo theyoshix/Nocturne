@@ -89,7 +89,7 @@ export async function bring(box: HTMLElement, still: HTMLImageElement, name: str
   const dance = (dt: number) => {
     const on = always() && player.on && !player.guest
     if (!on && groove < 0.004) { if (groove) { groove = 0; for (const id of ['ParamBodyAngleZ', 'ParamBodyAngleY', 'ParamShoulderY', 'ParamTailWag']) a.setParameter(id, 0, 200) } return }
-    const m = mood(dt, false), beats = known.score?.beats, at = player.t - store.prefs.late
+    const m = mood(dt, false), beats = known.score?.beats, at = known.at - store.prefs.late
     groove += ((on ? 0.3 + 0.7 * m.loud : 0) - groove) * (1 - Math.exp(-dt * 1.6))
     if (beats && beats.length > 1) { let lo = 0, hi = beats.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (beats[mid] <= at) lo = mid + 1; else hi = mid } const i = clamp(lo - 1, 0, beats.length - 2); side = i + clamp((at - beats[i]) / Math.max(0.1, beats[i + 1] - beats[i]), 0, 1) } else side += dt * (m.pace || 1.5)
     // Fast songs are danced at half speed, as people do.

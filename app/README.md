@@ -161,7 +161,9 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 - F, or the button in Now playing: one picture that moves with the music, over the whole screen, which stays awake while music plays. Right-click
   or the bar picks the scene, and Esc goes back. `src/theater/index.ts` is all of that. `SCENES` in `src/visual/index.ts` is the list, and a scene is one file
 - `mood.ts` says what the music's doing. Your own songs have been heard to the end before they start, so the beats and drops are known ahead: the
-  lights go down over the eight beats before a drop, and come back on it. Radio and episodes only have what can be heard right now, and other
+  lights go down over the eight beats before a drop, and come back on it. A station's sound gets
+  here a few seconds before it's heard, and `src-tauri/src/audio/pulse.rs` finds its beats and many of its drops in that. Episodes only have
+  what can be heard right now, and other
   programs' sound can't be heard at all, so there the picture just breathes
 - Cover: the art as light. The Strip: the queue as signs in a street in the rain; the mouse wheel walks down it, and a click plays a sign.
   Its rain comes down harder where the sound is loud, low notes left and high ones right, lands on the beat, and hangs in the air before a drop.

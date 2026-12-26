@@ -1,6 +1,6 @@
 //! Decides what plays next and decodes it a couple of seconds ahead. One song runs into the next with no gap, because the next one is
 //! already in the queue before the last one ends. Both threads here sleep whenever there's nothing to do.
-use super::{decode::Source, dsp::{Band, MOST, Scope, TEN}, format::{OutFormat, Rate, remix}, live::{About, Air, Piece}, output, stretch::Stretch, voice::Voice};
+use super::{decode::Source, dsp::{Band, MOST, Scope, TEN}, format::{OutFormat, Rate, remix}, live::{About, Air, Piece}, output, pulse::{Beat, Pulse}, stretch::Stretch, voice::Voice};
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, VecDeque}, path::PathBuf, sync::{Arc, Condvar, Mutex, MutexGuard, atomic::{AtomicBool, AtomicU32}, mpsc::Sender}};
 
@@ -130,6 +130,8 @@ pub struct Inner {
     pub songs: HashMap<u64, (usize, i64)>,
     /// What stations called theirs.
     pub names: HashMap<u64, String>,
+    /// When each of those began, in seconds since the station was called, and what finds its beats.
+    pub bases: HashMap<u64, f64>, pub pulse: Option<Arc<Pulse>>,
     /// A station's on. What was waiting when it was paused is old news by the time it carries on.
     pub live: bool,
     pub settings: AudioSettings,
@@ -171,6 +173,11 @@ impl Shared {
     pub fn default_changed(&self) {
         let mut q = self.lock();
         if q.settings.device.is_none() { q.rev += 1; let n = q.pressed; q.cmds.push_back((n, Cmd::Again)); self.feed.notify_one(); }
+    }
+    /// How the station that's on goes around now, if that's known.
+    pub fn beat(&self) -> Option<Beat> {
+        let (p, base, at) = { let q = self.lock(); if !q.live || !q.playing { return None } (q.pulse.clone()?, *q.bases.get(&q.heard.0)?, q.heard.1) };
+        p.at(base + at, base)
     }
     pub fn pause(&self) { self.lock().playing = false; self.out.notify_one(); self.feed.notify_one(); }
     pub fn play(&self, on: bool) {
@@ -215,7 +222,7 @@ struct Under { data: Vec<f32>, done: usize }
 enum Fail { File(String), Device(String) }
 /// A station, in place of a song. There's no `air` while it's paused. `gather` is how many seconds of it to wait for before it's heard, and
 /// None once it's running. `done` means it came to an end by itself.
-struct Live { i: usize, id: i64, url: Arc<str>, air: Option<Air>, gather: Option<f64>, name: String, done: bool }
+struct Live { i: usize, id: i64, url: Arc<str>, air: Option<Air>, gather: Option<f64>, name: String, done: bool, /** Seconds of it that have been taken since it was called. */ clock: f64 }
 /// Seconds to gather after a station has run dry, at least. Its connection isn't a good one.
 const CAREFUL: f64 = 4.0;
 
@@ -335,7 +342,7 @@ impl Feeder {
         self.forget();
         let url = self.items.get(i).and_then(|x| x.live.clone());
         self.sh.lock().live = url.is_some();
-        self.live = url.map(|url| Live { i, id: self.items[i].id, url, air: None, gather: None, name: String::new(), done: false });
+        self.live = url.map(|url| Live { i, id: self.items[i].id, url, air: None, gather: None, name: String::new(), done: false, clock: 0.0 });
         if self.live.is_some() { return }
         if i >= self.items.len() { return self.end() }
         self.i = i;
@@ -363,7 +370,7 @@ impl Feeder {
         old.extend(self.hold.iter());
         self.forget();
         self.live = None;
-        self.sh.lock().live = false;
+        { let mut q = self.sh.lock(); q.live = false; q.pulse = None; }
         // Shorter than between songs: you've asked for the next one now.
         old.truncate((self.set.cross.min(3.0) as f64 * f.rate as f64) as usize * f.ch);
         self.under = Some(Under { data: old, done: 0 });
@@ -588,11 +595,13 @@ impl Feeder {
                 let ends = self.last && self.now.is_some() && !l.name.is_empty();
                 l.name = s;
                 if ends { l.air = None; l.done = true; self.signal(&l, Signal::Off); self.end() }
-                else if let Some(n) = &mut self.now { self.count += 1; n.p = Place { song: self.count, from: 0.0, sent: 0, ..n.p }; self.name(&l) }
+                else if let Some(n) = &mut self.now { self.count += 1; n.p = Place { song: self.count, from: 0.0, sent: 0, ..n.p }; self.name(&l, 0.0) }
             }
             Some(Piece::Sound { rate, ch, data }) => {
                 if l.gather.take().is_some() { self.signal(&l, Signal::On) }
+                let secs = (data.len() / ch) as f64 / rate as f64;
                 if !self.hear(&l, rate, ch, data) { l.air = None }
+                l.clock += secs;
             }
             Some(Piece::Over(r)) => {
                 l.air = None;
@@ -606,17 +615,22 @@ impl Feeder {
         { let mut q = self.sh.lock(); q.age += 1; self.age = q.age; q.clear(); q.over = false; }
         self.forget();
         l.name.clear();
+        l.clock = 0.0;
         l.gather = Some(self.set.radio.clamp(0.2, 10.0) as f64);
         let sh = self.sh.clone();
         // Taking the lock first means this can't slip in between the feeder looking and falling asleep.
         l.air = Some(Air::tune(&l.url, move || { drop(sh.lock()); sh.feed.notify_one(); }));
+        { let mut q = self.sh.lock(); q.bases.clear(); q.pulse = l.air.as_ref().map(|a| a.pulse()); }
         self.signal(l, Signal::Tuning);
     }
     /// Every song a station names gets a number of its own, so its name shows up when it's heard and not when it arrives.
-    fn name(&self, l: &Live) {
+    fn name(&self, l: &Live, from: f64) {
+        // What's still inside the converter is heard under the new name.
+        let base = l.clock - from - self.rate.as_ref().map_or(0.0, |r| r.owed() as f64 / r.to as f64);
         let (mut q, song) = (self.sh.lock(), self.count);
         q.songs.retain(|k, _| k + 8 > song); q.names.retain(|k, _| k + 8 > song);
         q.songs.insert(song, (l.i, l.id)); q.names.insert(song, l.name.clone());
+        q.bases.retain(|k, _| k + 8 > song); q.bases.insert(song, base);
     }
     fn hear(&mut self, l: &Live, rate: u32, ch: usize, data: Vec<f32>) -> bool {
         let mut n = match self.now.take() {
@@ -626,7 +640,7 @@ impl Feeder {
                 self.rate = None;
                 self.count += 1;
                 let n = Now { src: None, slow: None, rate, ch, bits: None, p: Place { song: self.count, album: 0, from: was.map_or(0.0, |n| n.p.at()), sent: 0, fmt, speed: 1.0 }, gain: self.loud(None), secs: 0.0, hush: false, skip: 0 };
-                self.name(l);
+                self.name(l, n.p.from);
                 self.route(&n);
                 n
             }

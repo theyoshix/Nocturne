@@ -1,5 +1,6 @@
 // What the music's doing right now, for pictures that move with it. Your own songs are gone through before they get there, so the lights can
-// go down before a drop and not after it. Stations and episodes can only be listened to as they come, and other programs not at all.
+// go down before a drop and not after it. A station's sound gets here a few seconds early, which does for its beats and for many drops.
+// Episodes can only be listened to as they come, and other programs not at all.
 import { backend, type Score } from '../backend'
 import { clamp } from '../dom'
 import { player } from '../player'
@@ -26,12 +27,52 @@ export interface Mood {
 }
 const ease = (v: number) => { const k = clamp(v, 0, 1); return k * k * (3 - 2 * k) }
 
-/** What there is to know about the song that's on, once it's been gone through. */
-export const known = { of: 0, score: null as Score | null }
+/** What there is to know about the song that's on, once it's been gone through, or about the station. `from` is when the rows start, and
+ *  `power` how loud a station is right now for what it is. Songs don't have one. */
+export const known = { of: 0, score: null as Score | null, from: 0, power: null as number | null,
+  /** Where it is, in the score's own time. For a station that's since it was called, whatever song it's on. */
+  get at() { return this.power === null ? player.t : air.t } }
+
+/** A station's clock, and when it was last asked about. */
+const air = { key: 0, t: 0, base: 0, told: false, tick: 0, asked: 0, busy: false, off: 0 }
+function follow() {
+  const l = player.guest || !player.on || player.live?.signal !== 'on' ? null : player.live, now = performance.now()
+  if (!l || l.key !== air.key) { if (known.power !== null) { known.score = null; known.power = null; known.from = 0 } air.key = l?.key ?? 0; air.told = false; air.asked = 0; air.off = 0 }
+  if (!l) return
+  const gone = (now - air.tick) / 1000, right = player.t + air.base
+  air.tick = now
+  // When the next song starts, its time starts over a moment before or after its place is known. Until both are, the clock just runs on.
+  if (air.told) { air.t += gone; if (Math.abs(right - air.t) < 0.7 || air.off > 3) { air.t = right; air.off = 0 } else air.off += gone }
+  if (air.busy || now - air.asked < (air.off ? 120 : 400)) return
+  air.asked = now; air.busy = true
+  void backend.pulse().then((b) => {
+    air.busy = false
+    if (!b || air.key !== l.key) return
+    air.base = b.base
+    if (!air.told) { air.told = true; air.t = player.t + b.base; air.tick = performance.now() }
+    const was = known.power === null ? null : known.score, t = air.t, news = b.score.beats.map((x) => x + b.from), gap = b.score.tempo ? 60 / b.score.tempo : 0.5
+    // What's just been or is about to be stays put, so no beat lands twice.
+    let beats = (was?.beats ?? []).filter((x) => x < t + 0.12)
+    const last = beats[beats.length - 1] ?? -1
+    beats.push(...news.filter((x) => x > last + gap * 0.5 && (x > t - 1)))
+    // They go four at a time, so whoever counts them to dance doesn't trip.
+    if (beats.length > 64) { const k = beats.findIndex((x) => x > t - 8); if (k >= 4) beats = beats.slice(k - (k % 4)) }
+    const old = was?.drops ?? [], drops = old.filter((d) => d[0] < t + 0.4 && d[0] > t - 12)
+    for (const [x, by] of b.score.drops) {
+      const at = x + b.from
+      // One that's only noticed once it's over isn't one.
+      if (at > t + 0.4 && !drops.some((d) => Math.abs(d[0] - at) < 8)) drops.push([at, by, old.find((d) => Math.abs(d[0] - at) < 1)?.[2] ?? t])
+    }
+    known.score = { ...b.score, beats, drops }; known.from = b.from; known.power = b.power
+  }, () => { air.busy = false })
+}
 function study() {
+  follow()
   const id = player.mine?.id ?? 0
   if (id === known.of) return
-  known.of = id; known.score = null
+  known.of = id
+  if (known.power !== null) return
+  known.score = null; known.from = 0
   if (id) void backend.score(id).then((s) => { if (known.of === id && s.rows.length) known.score = s }, () => {})
 }
 
@@ -51,20 +92,21 @@ export function moods(): (dt: number, words: boolean) => Mood {
   return (dt, words) => {
     study()
     m.words += ((words ? 1 : 0) - m.words) * (1 - Math.exp(-dt * 5))
-    const s = known.score, at = player.t - store.prefs.late, on = player.on
+    const s = known.score, at = known.at - store.prefs.late, on = player.on
     flow += ((on ? 1 : 0) - flow) * (1 - Math.exp(-dt * (on ? 6 : 2.2)))
     m.time += dt * flow
     let want: ArrayLike<number> | null = null, dim = 0, hit = 0, beat = 0
     m.pace = s?.tempo ? s.tempo / 60 : 0
     if (on && s) {
-      const f = clamp(at * s.fps, 0, s.rows.length / 8 - 1.001), i = Math.floor(f), k = f - i
+      const f = clamp((at - known.from) * s.fps, 0, s.rows.length / 8 - 1.001), i = Math.floor(f), k = f - i
       want = Array.from({ length: 8 }, (_, b) => (s.rows[i * 8 + b] * (1 - k) + s.rows[i * 8 + 8 + b] * k) / 255)
       let lo = 0, hi = s.beats.length
       while (lo < hi) { const mid = (lo + hi) >> 1; if (s.beats[mid] <= at) lo = mid + 1; else hi = mid }
       if (lo) beat = Math.exp(-(at - s.beats[lo - 1]) * 6)
-      // The lights go down over the last eight beats before it, and all come back at once.
+      // The lights go down over the last eight beats before it, and all come back at once. With a station it can be known later than that,
+      // and then they don't go down as far.
       const lead = s.tempo ? clamp(480 / s.tempo, 2.4, 5) : 3.5
-      for (const [t, by] of s.drops) { if (at < t && at > t - lead) dim = Math.max(dim, ease((at - t + lead) / lead) * by); else if (at >= t) hit = Math.max(hit, by * Math.exp(-(at - t) * 0.9)) }
+      for (const [t, by, seen] of s.drops) { const l = seen === undefined ? lead : clamp(t - seen, 0.4, lead), deep = seen === undefined ? 1 : Math.min(1, l / 2.4); if (at < t && at > t - l) dim = Math.max(dim, ease((at - t + l) / l) * by * deep); else if (at >= t) hit = Math.max(hit, by * Math.exp(-(at - t) * 0.9)) }
     } else if (on) {
       want = hear()
       // Nothing to go by: it breathes.

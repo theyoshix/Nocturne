@@ -9,7 +9,9 @@ export interface Sound { key: number; energy: number; range: number; flaw: numbe
 export interface Learned extends Sound { id: number; bpm: number; level: boolean }
 /** How a song goes from moment to moment. Each row is eight loudnesses, from the lowest sounds to the highest, and there are `fps` rows in a second.
  *  `beats` are in seconds, `first` is which of the first four starts a bar, and `drops` are where it kicks in, and how hard, up to 1. */
-export interface Score { fps: number; rows: number[]; beats: number[]; first: number; drops: [number, number][]; tempo: number }
+export interface Score { fps: number; rows: number[]; beats: number[]; first: number; drops: [number, number, number?][]; tempo: number }
+/** How a station goes around now. Times in the score are from `from`, and `base` is when its song began, both in seconds since it was called. `power` is how loud it is for this station, 0 to 1. */
+export interface Beat { base: number; from: number; score: Score; power: number }
 export interface RawAlbum { id: number; title: string; artist: string; year: number; genre: string; cover: string; palette: [string, string, string]; own: boolean }
 export interface Shelf { tracks: RawTrack[]; albums: RawAlbum[] }
 /** One band of the equalizer. `q` is how narrow it is, `steep` how steep a high or low pass is, in steps of 12 dB an octave. */
@@ -176,6 +178,7 @@ export interface Backend {
   /** Asks the directory. Says whether there are more, `from` being how many you've had. */
   findStations(ask: { q: string; tag: string; country: string; from: number }): Promise<[Station[], boolean]>
   score(id: number): Promise<Score>
+  pulse(): Promise<Beat | null>
   keepStation(s: Station): Promise<Station>
   dropStation(id: number): Promise<void>
   orderStations(ids: number[]): Promise<void>
@@ -355,7 +358,7 @@ async function tauri(): Promise<Backend> {
     readArt: (name) => invoke('read_art', { name }), async keepStill(name, picture) { await invoke('keep_still', new Uint8Array(await picture.arrayBuffer()), { headers: { name } }) },
     dropArt: (name) => invoke('drop_art', { name }), art: (name) => convertFileSrc(`${data}\\art\\${name}.webp`),
     dropWall: (name) => invoke('drop_wall', { name }), wall: (name, small) => convertFileSrc(`${data}\\walls\\${name}${small ? '-s' : ''}.jpg`),
-    score: (id) => invoke('score', { id }),
+    score: (id) => invoke('score', { id }), pulse: () => invoke('pulse'),
     cloud: (on) => invoke('save', { key: 'cloud', value: on ? 'on' : 'off' }), aiPlace: (url) => invoke('ai_place', { url }), aiKey: (url, key) => invoke('ai_key', { url, key }), aiAround: () => invoke('ai_around'), aiModels: (kind, url) => invoke('ai_models', { kind, url }), aiStop: (id) => send('ai_stop', { id }),
     // The answer comes by another road than the news that it's over, so the last piece says so itself.
     aiAsk: (id, kind, url, body, say) => new Promise((done, no) => { const on = new Channel<string>((d) => (d === '[END]' ? done() : say(d))); invoke('ai_ask', { id, kind, url, body, on }).catch(no) }),

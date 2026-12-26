@@ -259,7 +259,7 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
   img.onload = () => { if (gone) return; gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, shot); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, img); ready = 1; wake() }
   img.src = new URL('./skyline.webp', import.meta.url).href
   const lens = () => { const w = box.clientWidth, h = box.clientHeight, narrow = w < 760, unit = Math.min(h, w * (narrow ? 0.9 : 0.5)); return { w, h, mx: w * (narrow ? 0.4 : w < 1150 ? 0.62 : 0.55), hz: h / 2 + unit * 0.02, unit, narrow } }
-  let L = lens(), span: Rgb = [-1, 1, 0.5], p = lineup()[1], peek = 0, away = 0, over = -1, shown: (ReturnType<typeof stand> & { t: Entry; i: number })[] = [], hue: number[] | null = null, wrote = '', since = 0, age = 9, dark = 0, fall = 0, rush = 1, lean = 1, beats = 0, usual = 0, was = 0, storm = 0.5, clear = 0, crash = 0, bolt = 9, force = 0, strike = 0, punch = 0, waves: { age: number; much: number; id: number }[] = []
+  let L = lens(), span: Rgb = [-1, 1, 0.5], p = lineup()[1], peek = 0, away = 0, over = -1, shown: (ReturnType<typeof stand> & { t: Entry; i: number })[] = [], hue: number[] | null = null, wrote = '', since = 0, still = 0, age = 9, dark = 0, fall = 0, rush = 1, lean = 1, beats = 0, usual = 0, was = 0, storm = 0.5, clear = 0, crash = 0, bolt = 9, force = 0, strike = 0, punch = 0, waves: { age: number; much: number; id: number }[] = []
   /** How loud it's been: up at once, and down slowly, so what the rain does outlasts the sound. */
   const lately = new Float32Array(8)
   const spot = (x: number, y: number, z: number): [number, number] => [L.mx + ((x / z) * L.unit) / VIEW, L.hz - ((y - EYE) / z / VIEW) * L.unit]
@@ -319,7 +319,10 @@ export function strip(box: HTMLElement, { wake, lost }: Stage): Scene {
       // The rain hangs still before a drop, and then it all comes down.
       rush = mix(rush, player.on ? clamp((1 - m.dim * 1.15) * (0.5 + m.loud * 0.8) + m.hit * 0.8, 0.015, 1.5) : 0.1, step(dt, m.hit > 0.3 ? 20 : 4))
       // The weather turns slowly. A drop brings it all at once, with lightning, and never twice in a short while.
-      const s = known.score, says = s && forecast(s), sec = Math.floor(player.t), wet = says ? says.rain[sec] ?? 0.4 : 0.65, open = !!says && (says.clear[sec] || (wet < 0.6 && wordless())) && m.hit < 0.1
+      // With a station there's no telling how long a quiet part will last, so the moon waits until it has.
+      const s = known.score, says = s && known.power === null ? forecast(s) : null, sec = Math.floor(player.t), wet = says ? says.rain[sec] ?? 0.4 : known.power ?? 0.65
+      still = known.power !== null && wet < 0.3 ? still + dt : 0
+      const open = (says ? says.clear[sec] || (wet < 0.6 && wordless()) : still > 7) && m.hit < 0.1
       if (player.on) { storm = mix(storm, wet, step(dt, m.hit > 0.3 ? 5 : 0.5)); clear = mix(clear, open ? 1 : 0, step(dt, open ? 0.45 : m.hit > 0.1 ? 8 : 0.8)) }
       bolt += dt
       if (m.hit > crash + 0.35 && bolt > 4 && moves()) { bolt = 0; force = Math.min(1, m.hit); strike = STRIKES[Math.floor(Math.random() * STRIKES.length)] }

@@ -8,7 +8,7 @@ use std::{f32::consts::TAU, sync::Arc};
 /// Goes up when the sums here change enough that songs are worth listening to again.
 pub const VERSION: i64 = 1;
 /// How finely pitch is split up when looking for beats, and how many steps there are in a semitone when looking for the key.
-const BANDS: usize = 32;
+pub const BANDS: usize = 32;
 const FINE: usize = 10;
 /// Beats are looked for in this much of a song. A mix that goes on for hours hasn't got one tempo anyway.
 const MOST: usize = 15 * 60;
@@ -77,6 +77,40 @@ impl Lens {
     fn power(&self, k: usize) -> f32 { self.out[k].norm_sqr() * self.scale }
 }
 
+/// How much to look at together, about 46 ms whatever the rate, and which bins of that make up each band.
+fn split(rate: u32) -> (usize, Vec<(usize, usize)>) {
+    let win = ((rate as f32 * 0.046).log2().round().exp2() as usize).clamp(256, 16384);
+    let (hz, half) = (rate as f32 / win as f32, win / 2);
+    let mel = |f: f32| 2595.0 * (1.0 + f / 700.0).log10();
+    let (from, to) = (mel(30.0), mel((rate as f32 / 2.0).min(16000.0)));
+    let edge = |i: usize| (((10f32.powf((from + (to - from) * i as f32 / BANDS as f32) / 2595.0) - 1.0) * 700.0 / hz).round() as usize).clamp(1, half);
+    (win, (0..BANDS).map(|i| (edge(i), edge(i + 1).max(edge(i) + 1))).collect())
+}
+fn banded(power: &[f32], bins: &[(usize, usize)]) -> [f32; BANDS] {
+    let mut b = [0.0; BANDS];
+    for (b, &(from, to)) in b.iter_mut().zip(bins) { *b = power[from..to.min(power.len())].iter().sum::<f32>().sqrt() }
+    b
+}
+
+/// Only the part of listening that beats need, for sound that never ends.
+pub struct Skim { near: Lens, bins: Vec<(usize, usize)>, win: usize, rate: f32, wait: Vec<f32> }
+impl Skim {
+    pub fn new(rate: u32) -> Skim { let (win, bins) = split(rate); Skim { near: Lens::new(win), bins, win, rate: rate as f32, wait: vec![] } }
+    /// Rows in a second.
+    pub fn fps(&self) -> f32 { self.rate / (self.win / 4) as f32 }
+    pub fn push(&mut self, sound: &[f32], ch: usize, rows: &mut Vec<[f32; BANDS]>) {
+        self.wait.extend(sound.chunks_exact(ch).map(|f| f.iter().sum::<f32>() / ch as f32));
+        let mut at = 0;
+        while at + self.win <= self.wait.len() {
+            self.near.look(&self.wait[at..at + self.win]);
+            let power: Vec<f32> = (0..self.win / 2).map(|k| self.near.power(k)).collect();
+            rows.push(banded(&power, &self.bins));
+            at += self.win / 4;
+        }
+        self.wait.drain(..at);
+    }
+}
+
 pub struct Ears {
     rate: f32, ch: usize, win: usize, hop: usize,
     /// Both ears together, waiting to be looked at, and how much of it already has been: by the short lens and by the long one.
@@ -98,16 +132,12 @@ pub struct Ears {
 
 impl Ears {
     pub fn new(rate: u32, ch: usize) -> Ears {
-        // About 46 ms at a time, whatever the rate, four times in each of those.
-        let win = ((rate as f32 * 0.046).log2().round().exp2() as usize).clamp(256, 16384);
+        let (win, bins) = split(rate);
         let (hz, half) = (rate as f32 / win as f32, win / 2);
-        let mel = |f: f32| 2595.0 * (1.0 + f / 700.0).log10();
-        let (from, to) = (mel(30.0), mel((rate as f32 / 2.0).min(16000.0)));
-        let edge = |i: usize| (((10f32.powf((from + (to - from) * i as f32 / BANDS as f32) / 2595.0) - 1.0) * 700.0 / hz).round() as usize).clamp(1, half);
         let wide = (100.0 / hz).round().max(1.0) as usize;
         Ears {
             rate: rate as f32, ch, win, hop: win / 4, wait: vec![], short: 0, long: 0, near: Lens::new(win), far: Lens::new(win * 8),
-            bins: (0..BANDS).map(|i| (edge(i), edge(i + 1).max(edge(i) + 1))).collect(), bands: vec![], cells: vec![0.0; half / wide], wide, loud: 0.0,
+            bins, bands: vec![], cells: vec![0.0; half / wide], wide, loud: 0.0,
             notes: vec![0.0; 12 * FINE], chords: vec![], tune: (0.0, 0.0), deep: false, some: 0, blocks: vec![vec![]; ch], run: vec![(0.0, 0.0); ch], n: 0,
         }
     }
@@ -138,9 +168,7 @@ impl Ears {
         self.near.look(&self.wait[self.short..self.short + self.win]);
         let power: Vec<f32> = (0..self.win / 2).map(|k| self.near.power(k)).collect();
         if self.bands.len() * self.hop < MOST * self.rate as usize {
-            let mut b = [0.0; BANDS];
-            for (b, &(from, to)) in b.iter_mut().zip(&self.bins) { *b = power[from..to.min(power.len())].iter().sum::<f32>().sqrt() }
-            self.bands.push(b);
+            self.bands.push(banded(&power, &self.bins));
         }
         if power[1..].iter().sum::<f32>() < 1e-5 { return }
         let level: Vec<f32> = power.chunks_exact(self.wide).map(|p| 10.0 * (p.iter().sum::<f32>() + 1e-17).log10()).collect();
@@ -249,7 +277,7 @@ impl Ears {
 }
 
 /// Where a kind of music's tempo usually is, and how strictly. Without a word for it, most songs are somewhere around 125.
-fn leaning(kind: &str) -> (f32, f32) {
+pub fn leaning(kind: &str) -> (f32, f32) {
     let k = kind.to_lowercase();
     let has = |l: &[&str]| l.iter().any(|w| k.contains(w));
     match () {
@@ -265,7 +293,7 @@ fn leaning(kind: &str) -> (f32, f32) {
 }
 
 /// How loud each band is to an ear, against the loud parts of this song.
-fn heard(bands: &[[f32; BANDS]]) -> Option<Vec<[f32; BANDS]>> {
+pub fn heard(bands: &[[f32; BANDS]]) -> Option<Vec<[f32; BANDS]>> {
     let mut l: Vec<f32> = bands.iter().map(|b| b.iter().copied().fold(0.0, f32::max)).collect();
     if l.len() < 200 { return None }
     let at = l.len() * 19 / 20;
@@ -326,7 +354,7 @@ fn again(v: &[f32]) -> Vec<f32> {
 }
 
 /// Tempo, how plain it is, and when the beats are.
-fn rhythm(bands: &[[f32; BANDS]], fps: f32, (usual, loose): (f32, f32)) -> Option<(f32, f32, Vec<f32>)> {
+pub fn rhythm(bands: &[[f32; BANDS]], fps: f32, (usual, loose): (f32, f32)) -> Option<(f32, f32, Vec<f32>)> {
     let l = heard(bands)?;
     // Everything together, then kicks and basses, then snares and claps.
     let [all, low, mid] = [(0, BANDS), (0, 3), (6, 24)].map(|(a, b)| even(&starts(&l, a, b), fps));
@@ -433,7 +461,7 @@ fn energy(bands: &[[f32; BANDS]], fps: f32, lufs: Option<f64>, sure: f32) -> u8 
 }
 
 /// How the song goes, for pictures.
-fn score(bands: &[[f32; BANDS]], chords: &[[f32; 12]], fps: f32, beats: Vec<f32>, tempo: f32) -> Score {
+pub fn score(bands: &[[f32; BANDS]], chords: &[[f32; 12]], fps: f32, beats: Vec<f32>, tempo: f32) -> Score {
     let Some(l) = heard(bands) else { return Score::default() };
     // Eight wide bands, two moments at a time.
     const GROUPS: [(usize, usize); 8] = [(0, 1), (1, 3), (3, 6), (6, 10), (10, 15), (15, 21), (21, 27), (27, 32)];
@@ -459,11 +487,11 @@ fn score(bands: &[[f32; BANDS]], chords: &[[f32; 12]], fps: f32, beats: Vec<f32>
         bars[i % 4] += kick * 0.1 + change;
     }
     let first = (0..4).max_by(|&a, &b| bars[a].total_cmp(&bars[b])).unwrap_or(0) as u8;
-    Score { fps: fps / 2.0, rows, drops: drops(&l, fps, &beats), beats, first, tempo }
+    Score { fps: fps / 2.0, rows, drops: drops(&l, fps, &beats, 8.0), beats, first, tempo }
 }
 
-/// The moments a song takes off: it was calmer for a while, and from here on it isn't.
-fn drops(l: &[[f32; BANDS]], fps: f32, beats: &[f32]) -> Vec<(f32, f32)> {
+/// The moments a song takes off: it was calmer for a while, and from here on it isn't. `wait` is how many seconds of that have to be there.
+pub fn drops(l: &[[f32; BANDS]], fps: f32, beats: &[f32], wait: f32) -> Vec<(f32, f32)> {
     let sec = |s: f32| (s * fps) as usize;
     let (all, low): (Vec<f32>, Vec<f32>) = l.iter().map(|b| (b.iter().sum::<f32>() / BANDS as f32, (b[0] + b[1] + b[2]) / 3.0)).unzip();
     let total = |v: &[f32]| { let mut s = vec![0f64; v.len() + 1]; for (i, x) in v.iter().enumerate() { s[i + 1] = s[i] + *x as f64 } s };
@@ -475,10 +503,11 @@ fn drops(l: &[[f32; BANDS]], fps: f32, beats: &[f32]) -> Vec<(f32, f32)> {
     let mut l: Vec<(f32, f32)> = vec![];
     for &t in beats {
         let i = sec(t);
-        if i < sec(6.0) || i + sec(8.0) > all.len() { continue }
+        if i < sec(6.0) || i + sec(wait) > all.len() { continue }
         let [(after, before), (deep, thin)] = [&sa, &sl].map(|s| (mean(s, i, i + sec(8.0)), mean(s, i - sec(6.0), i - sec(0.1))));
         let jump = (after - before) / loud.max(0.1) + 0.5 * (deep - thin) / loud.max(0.1);
-        if after < loud * 0.9 || jump < 0.3 { continue }
+        // Less to go by has to be plainer.
+        if after < loud * 0.9 || jump < if i + sec(4.0) > all.len() { 0.45 } else { 0.3 } { continue }
         match l.last_mut() { Some(x) if t - x.0 < 10.0 => if jump > x.1 { *x = (t, jump) }, _ => l.push((t, jump)) }
     }
     l.into_iter().map(|(t, j)| (t, j.min(1.0))).collect()
