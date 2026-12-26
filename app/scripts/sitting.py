@@ -12,7 +12,7 @@ parts are. Boxes are [left, top, right, bottom], and the last two aren't in it a
   legs   for each one, the boxes, the row it hangs from, and how far it swings at the bottom
   flick  the tip of an ear: a box, and how far it goes
   gone   what's only in the picture with the umbrella set down, and floats in the other
-  wiggle toes: boxes, and how far each goes to the right and down
+  wiggle toes: boxes, and how far each goes to the right and down. With one more number it's a boot's tip, which turns around that column
   poses  pictures of them sitting in other ways, with the head in the same place: hugging their knees, and kneeling. They may go down past the
          row they sit on, as they're drawn that much higher
   like   another .json that has everything this one leaves out, for the same drawing in other clothes
@@ -109,11 +109,11 @@ for m in legs: body_up[m] = 0; body_down[m] = 0
 more = []
 if 'wiggle' in c:
     toes = over(still[0], still[1])
-    for x0, y0, x1, y1, dx, dy in c['wiggle']:
+    for x0, y0, x1, y1, dx, dy, *heel in c['wiggle']:
         a = only(toes, inside([[x0, y0, x1, y1]])); m = a[..., 3] > 0
         # What the toes leave behind only shows where there's more of the foot next to it.
-        if dy < 0: m &= ~np.roll(m, -1, 0) | (np.roll(toes[..., 3], -1, 0) == 0)
-        toes[m] = 0; toes = over(toes, moved(a, lambda x, y: (dx, dy)))
+        if dy < 0 and not heel: m &= ~np.roll(m, -1, 0) | (np.roll(toes[..., 3], -1, 0) == 0)
+        toes[m] = 0; toes = over(toes, moved(a, lambda x, y: (dx, round(dy * max(0, heel[0] - x) / (heel[0] - x0)) if heel else dy)))
     more = [toes]
 legs = [over(still[0], still[1]), over(swung[0], still[1]), over(still[0], swung[1])]
 

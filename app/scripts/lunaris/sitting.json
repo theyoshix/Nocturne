@@ -12,7 +12,7 @@
   { "in": [[74, 154, 102, 198]], "from": 156, "by": 2 }
  ],
  "flick": [[108, 38, 124, 46, 1], [116, 38, 126, 42, 1]],
- "wiggle": [[36, 162, 48, 186, 0, -1], [74, 184, 88, 196, 0, -1]],
+ "wiggle": [[38, 166, 58, 188, 0, -3, 58], [74, 182, 94, 197, 0, -3, 96]],
  "poses": ["../../../art/Lunaris Pixel/Outfits/Boots, hugging knees 200px.png", "../../../art/Lunaris Pixel/Outfits/Boots, kneeling 200px.png"],
  "between": ["../../../art/Lunaris Pixel/Outfits/In-betweens/Boots, hugging knees 1 of 3 200px.png",
   "../../../art/Lunaris Pixel/Outfits/In-betweens/Boots, hugging knees 2 of 3 200px.png",

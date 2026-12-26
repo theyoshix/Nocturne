@@ -16,7 +16,7 @@ AWAKE, ASLEEP, HAPPY, FLICK = range(4)
 
 MOVES, BESIDE = PARTS > 22, PARTS > 23
 low = lambda p: max(0, part[p].crop((LEFT, 0, LEFT + 88, H)).getbbox()[3] - 145)
-RISE = [low(15), low(16)] + ([0, low(15) // 2, low(19), 0, low(21), low(22)] if MOVES else []) if POSES else []
+RISE = [0, low(16)] + ([0, 0, 0, 0, low(21), low(22)] if MOVES else []) if POSES else []
 
 def put(l):
     """The same as draw() in src-tauri/src/sitting.rs."""
@@ -46,7 +46,7 @@ def look(ms, down, drop, soft=False, shy=False, kneels=False, does=0):
     k, ago = divmod(ms, BEAT); deep = 2 if drop else 1
     nod = deep if ago < 150 else deep - 1 if ago < 230 else 0
     legs = {2: 1, 6: 2}.get(k % 8, 0) if ago < 250 else 0
-    if legs and soft: legs = 3
+    if soft and (legs or BESIDE and k % 4 == 0 and ago < 250): legs = 3
     if shy and 1000 <= ms < 2400: legs = 5
     if kneels: legs = 6
     # Getting there and back again, or nodding off.

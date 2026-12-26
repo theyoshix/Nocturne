@@ -8,7 +8,8 @@ export const WIDE = 144, HIGH = 194, /** The row she sits on, how far her hand r
 const PARTS = 14, /** There can be more: with the toes up, all of them but the head, hugging their knees and kneeling, three on the way to each of those, and an umbrella put down next to them. */ TOES = 14, POSE = 15, MOVES = 17, BESIDE = 23, AWAKE = 0, ASLEEP = 1, HAPPY = 2, FLICK = 3
 /** Which of the parts are showing, and how many dots her head's down. `legs` are still, or one of them kicks. 3 and 4 are the same kicks where
  *  it's quiet, which are only her toes if she has any to show. At 5 she hugs her knees, at 6 she kneels, and at 7 she's asleep. Without those pictures
- *  she sits as usual, except that 5 is her toes. From 8 on she's on her way to hugging her knees, and from 11 on to kneeling: see `mover`. */
+ *  she sits as usual, except that 5 is her toes. From 8 on she's on her way to hugging her knees, and from 11 on to kneeling: see `mover`. At 14 she
+ *  taps her boots, if she has them on. */
 export interface Look { sway: number; legs: number; down: boolean; head: number; nod: number }
 export const CALM: Look = { sway: 3, legs: 0, down: false, head: AWAKE, nod: 0 }
 
@@ -22,11 +23,11 @@ export async function sheet(src: string) {
   const pen = new OffscreenCanvas(wide, img.height).getContext('2d', { willReadFrequently: true })!
   pen.drawImage(img, 0, 0)
   const all = new Uint32Array(pen.getImageData(0, 0, wide, img.height).data.buffer), size = wide * HIGH
-  // How many rows higher they are in those poses, so that's on the edge they sit on. Only what's below their middle counts. On the way there
-  // their feet dangle at first.
+  // How many rows higher they are when they kneel, so that's on the edge they sit on. Only what's below their middle counts. Hugging their
+  // knees they still sit on it, with their feet a bit in front.
   const low = (p: number) => { let y = HIGH; const left = wide - WIDE; while (y > 0 && !all.subarray((p * HIGH + y - 1) * wide + left, (p * HIGH + y - 1) * wide + left + 88).some((d) => d >>> 24 > 127)) y--; return Math.max(0, y - SEAT - 2) }
-  const moves = parts >= BESIDE, hug = parts > POSE ? low(POSE) : 0
-  const rise = parts > POSE ? [hug, low(POSE + 1), ...(moves ? [0, hug >> 1, low(MOVES + 2), 0, low(MOVES + 4), low(MOVES + 5)] : [])] : null
+  const moves = parts >= BESIDE
+  const rise = parts > POSE ? [0, low(POSE + 1), ...(moves ? [0, 0, 0, 0, low(MOVES + 4), low(MOVES + 5)] : [])] : null
   const build = (from: Uint32Array) => { const out = new Uint32Array(size), bytes = new Uint8Array(out.buffer); return (l: Look) => { out.fill(0); join(all, from, out, l, wide, toes, rise, parts > BESIDE); return bytes } }
   /** The umbrella's own light, if it has any: the mean of what's bright and not red on it, 0 to 1. */
   const lit = [...all.subarray(8 * size, 9 * size)].filter((p) => p >>> 24 > 127).map((p) => [p & 255, (p >> 8) & 255, (p >> 16) & 255]).filter(([r, g, b]) => Math.min(g, b) - r > 115)
@@ -35,7 +36,7 @@ export async function sheet(src: string) {
 }
 /** Lays the parts over each other. `all` says where there's anything. */
 function join(all: Uint32Array, from: Uint32Array, out: Uint32Array, l: Look, wide: number, toes: boolean, rise: number[] | null, beside: boolean) {
-  const size = wide * HIGH, one = l.legs > 7 ? l.legs - 6 : +(l.legs === 6), pose = rise && l.legs > 4, up = pose ? rise[one] : 0, legs = l.legs < 3 ? 5 + l.legs : l.legs > 5 ? 5 : toes ? TOES : l.legs === 5 ? 5 : 3 + l.legs
+  const size = wide * HIGH, one = l.legs > 7 ? l.legs - 6 : +(l.legs === 6), pose = rise && l.legs > 4 && l.legs < 14, up = pose ? rise[one] : 0, legs = l.legs < 3 ? 5 + l.legs : l.legs === 14 && beside ? TOES : l.legs > 5 ? 5 : toes ? TOES : l.legs === 5 ? 5 : 3 + l.legs
   for (const [part, by] of pose ? [[l.sway, 0], [POSE + one, 0], ...(beside ? [[BESIDE, up]] : []), [10 + l.head, l.nod]] : [[l.sway, 0], [legs, 0], [8 + +l.down, 0], [10 + l.head, l.nod]]) for (let low = by - up, k = part * size, i = Math.max(0, -low) * wide; i < size - Math.max(0, low) * wide; i++) if (all[k + i] >>> 24 > 127) out[i + low * wide] = from[k + i]
 }
 /** Makes a flat picture round, so light can come from somewhere: it swells from its edges, and what's painted lighter stands out a bit. Each
@@ -96,7 +97,7 @@ const dice = (n: number) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453;
 export function sitting(t: number, down: boolean, second = false): Look {
   if (!second) return sits(t, down)
   const l = sits(t + 17.3, down)
-  return { ...l, sway: 4 - l.sway, legs: [0, 2, 1, 4, 3, 5, 6, 7][l.legs] }
+  return { ...l, sway: 4 - l.sway, legs: [0, 2, 1, 4, 3][l.legs] ?? l.legs }
 }
 /** Whether the two seconds around a beat are a good deal quieter than the song is. A station's never are. */
 const quiet = { of: null as typeof known.score, mean: 0 }
@@ -124,6 +125,6 @@ function sits(t: number, down: boolean): Look {
   if (gap < 0.36) { if (k % 2) ago += gap; k >>= 1; gap *= 2 }
   const deep = drop < gap * 4 ? 2 : 1, nod = ago < Math.min(0.15, gap * 0.3) ? deep : ago < Math.min(0.24, gap * 0.45) ? deep - 1 : 0
   const out = { sway: swing(((k % 4) + Math.min(1, ago / gap)) / 4), legs: ago < gap * 0.5 ? (k % 8 === 2 ? 1 : k % 8 === 6 ? 2 : 0) : 0, down, head, nod }
-  if (out.legs && soft(at)) out.legs += 2
+  if ((out.legs || (ago < gap * 0.5 && k % 4 === 0)) && soft(at)) out.legs = out.legs ? out.legs + 2 : 14
   return out
 }
