@@ -158,8 +158,8 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 
 ## The Theater
 
-- F, or the button in the title bar: one picture that moves with the music, over the whole screen, which stays awake while music plays. Right-click
-  or the bar picks the scene, and Esc goes back. `src/theater/index.ts` is all of that. `SCENES` in it is the list, and a scene is one file
+- F, or the button in Now playing: one picture that moves with the music, over the whole screen, which stays awake while music plays. Right-click
+  or the bar picks the scene, and Esc goes back. `src/theater/index.ts` is all of that. `SCENES` in `src/visual/index.ts` is the list, and a scene is one file
 - `mood.ts` says what the music's doing. Your own songs have been heard to the end before they start, so the beats and drops are known ahead: the
   lights go down over the eight beats before a drop, and come back on it. Radio and episodes only have what can be heard right now, and other
   programs' sound can't be heard at all, so there the picture just breathes
@@ -173,7 +173,7 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 
 ## Visualizers
 
-- Spectrum, Scope and Tunnel draw the sound itself. They're Theater scenes in `src/visual`, and `src/panes/visual.ts` shows them in a pane.
+- Spectrum, Scope and Tunnel draw the sound itself. They're scenes too, in `src/visual`, and `src/panes/visual.ts` shows any scene in a pane.
   Going from one to the other, the same picture moves over and goes on
 - The window asks for the `sound` command with every picture: how loud each pitch is, then 2,048 moments of left and right. The engine keeps the
   last bit of what it plays only while somebody asks, and sends what's coming out of the speakers about now

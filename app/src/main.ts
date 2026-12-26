@@ -77,7 +77,7 @@ luna.start(saved['ui.notes'], saved['ui.cloud'] === 'on')
 const was = from.back ? unpackBag(from.back.bag) : 'full'
 
 app.append(
-  el`<header class="top" data-tauri-drag-region><b data-tauri-drag-region>Nocturne</b><span data-tauri-drag-region></span><button class="do" data-do="hall" aria-label="Theater" title="Theater">${icon.hall}</button><button class="do" data-do="settings" aria-label="Settings" title="Settings">${icon.tune}</button><button class="do" data-do="small" aria-label="Small window" title="Small window">${icon.small}</button>${backend.real && html`<button data-w="min" aria-label="Minimize">${icon.min}</button><button data-w="max" aria-label="Maximize">${icon.grow}</button><button data-w="close" aria-label="Close">${icon.close}</button>`}</header>`,
+  el`<header class="top" data-tauri-drag-region><b data-tauri-drag-region>Nocturne</b><span data-tauri-drag-region></span><button class="do" data-do="settings" aria-label="Settings" title="Settings">${icon.tune}</button><button class="do" data-do="small" aria-label="Small window" title="Small window">${icon.small}</button>${backend.real && html`<button data-w="min" aria-label="Minimize">${icon.min}</button><button data-w="max" aria-label="Maximize">${icon.grow}</button><button data-w="close" aria-label="Close">${icon.close}</button>`}</header>`,
   el`<main></main>`,
 )
 const main = $('main'), stage = frame(main), set = settings(app, from), hall = theater(app, (on) => { stage.rest(on); drift() })
@@ -129,7 +129,7 @@ const spin = wheel(app, () => ({
   sets: stage.sets.map((k) => ({ name: setName(k), sub: 'Arrangement', run: () => { hall.close(); stage.arrange(k) } })),
   sizes: [...(['slim', 'mini'] as const).map((k) => ({ name: k === 'slim' ? 'Slim' : 'Mini', sub: 'Small window', run: () => void resize(k) })), { name: 'Theater', sub: 'Full screen', run: () => hall.show() }],
 }), () => size === 'full')
-$('[data-do=settings]').onclick = () => set.open(); $('[data-do=small]').onclick = small; $('[data-do=hall]').onclick = () => hall.show()
+$('[data-do=settings]').onclick = () => set.open(); $('[data-do=small]').onclick = small;
 for (const b of $$('[data-w]')) b.onclick = () => backend.window(b.dataset.w as 'min' | 'max' | 'close')
 pods.bring = () => { front(); if (!stage.has('pods')) stage.arrange('Podcasts') }
 luna.settings = () => set.open('lunaris')

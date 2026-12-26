@@ -9,8 +9,7 @@ import { hops, player } from '../player'
 import { signal } from '../panes/radio'
 import { store, setPrefs } from '../store'
 import { onColors } from '../theme'
-import { who } from '../luna/who'
-import { VISUALS } from '../visual'
+import { SCENES, sceneIds, sceneOr, type SceneId } from '../visual'
 import { karaoke } from './karaoke'
 import { moods, type Mood } from './mood'
 
@@ -30,16 +29,6 @@ export interface Scene {
   /** It says what's playing by itself. That can depend on the size of the window. */
   titled?: boolean
 }
-export const SCENES = {
-  cover: { name: 'Cover', make: async (b: HTMLElement, _: Stage): Promise<Scene> => (await import('./cover')).cover(b) },
-  strip: { name: 'The Strip', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('./strip')).strip(b, s) },
-  voxel: { name: 'Voxel', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('./voxel')).voxel(b, s) },
-  holo: { name: 'Holograms', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('./holo')).holo(b, s) },
-  ...VISUALS,
-  slime: { name: 'Slime', make: async (b: HTMLElement, s: Stage): Promise<Scene> => (await import('../slime/scene')).slime(b, s) },
-}
-export type SceneId = keyof typeof SCENES
-let IDS = Object.keys(SCENES) as SceneId[]
 
 export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   const box = el`<section class="hall" aria-label="Theater" hidden><div class="view"></div><div class="cap"><h1></h1><p></p></div>
@@ -51,8 +40,6 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
       <button class="pick" aria-haspopup="menu">${icon.look}<span></span></button>
       <button class="shut" aria-label="Close" title="Close">${icon.close}</button></footer></section>`
   root.append(box)
-  // Only for a mascot that's made of it.
-  if (!who.slime) IDS = IDS.filter((id) => id !== 'slime')
   const view = $('.view', box), cap = $('.cap', box), pos = $<HTMLInputElement>('.pos', box), [prev, pp, next] = $('.tri', box).children as unknown as HTMLElement[], voc = $('.voc', box), slide = $<HTMLInputElement>('input', voc), mic = $('.mic', box), pick = $('.pick', box), foot = $('footer', box), what = $('.what', box)
   const sing = karaoke(box)
   let open = false, full = true, leaving = false, singing = false, scene: Scene | null = null, turn = 0, raf = 0, last = 0, still = 0, idle = 0, loud = 0, flat = false, awake = false, mood = moods()
@@ -77,7 +64,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   const wake = () => { if (!open) return; still = 0; if (!raf) { last = performance.now() - 17; ask() } }
   document.addEventListener('visibilitychange', wake)
 
-  const tools: Stage = { wake, lost: () => setTimeout(() => open && void put(IDS.includes(store.prefs.hall) ? store.prefs.hall : 'cover'), 600) }
+  const tools: Stage = { wake, lost: () => setTimeout(() => open && void put(sceneOr(store.prefs.hall, 'cover')), 600) }
   const fresh = (what: 'song' | 'size' | 'skin') => { if (!scene) return; scene.fresh(what); cap.classList.toggle('off', !!scene.titled) }
   const put = async (id: SceneId) => {
     const me = ++turn
@@ -134,7 +121,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   prev.onclick = () => player.go(-1); pp.onclick = () => player.toggle(); next.onclick = () => player.go(1)
   pos.oninput = () => { player.seek((Number(pos.value) / 1000) * (player.track?.duration ?? 0)); tick() }
   mic.onclick = () => mike(!singing)
-  const scenes = (): Item[] => IDS.map((id) => ({ say: SCENES[id].name, on: id === store.prefs.hall, run: () => choose(id) }))
+  const scenes = (): Item[] => sceneIds().map((id) => ({ say: SCENES[id].name, on: id === store.prefs.hall, run: () => choose(id) }))
   pick.onclick = () => openMenu({ items: scenes() }, pick)
   view.ondblclick = () => leave()
   $('.shut', box).onclick = () => leave()
@@ -156,7 +143,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
       open = true; box.hidden = false; document.body.classList.add('inhall'); rest(true)
       mood = moods(); flat = false; awake = false
       full = true; backend.full(true)
-      void put(IDS.includes(store.prefs.hall) ? store.prefs.hall : 'cover')
+      void put(sceneOr(store.prefs.hall, 'cover'))
       stir(); track()
     }
     if (mic !== singing) mike(mic)

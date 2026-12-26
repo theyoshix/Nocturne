@@ -36,22 +36,25 @@
   .sheet { position: absolute; inset: 0; overflow: hidden auto; scrollbar-width: none; padding: 14vh 8vw 22vh; text-align: center; font: 500 clamp(22px, 2.3vw, 40px)/1.45 'Saira Semi Condensed', sans-serif; p { min-height: .8em; } }
   .nothing { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; font: 500 clamp(20px, 2vw, 34px)/1.4 'Saira Semi Condensed', sans-serif; button { display: block; margin: 18px auto 0; padding: 8px 18px; font-size: 18px; font-weight: 600; border-radius: var(--shape-small); box-shadow: inset 0 0 0 1.5px currentColor; } }
 
+  &.singing .s-cover .stand, &.singing .name { opacity: 0 !important; } &.idle :is(.onto, .hold) { cursor: none; }
+}
+
+/* The scenes, in here and in their pane. */
+.vis-in { container-type: size;
   /* ---- the cover */
   .s-cover { .air { position: absolute; inset: -4%; will-change: opacity; canvas { width: 100%; height: 100%; } &.hot { mix-blend-mode: screen; } }
     .floor { position: absolute; inset: 58% 0 0; background: linear-gradient(transparent, var(--stage) 82%); }
-    .stand { position: absolute; left: 50%; top: 45%; width: min(46vh, 52vw); aspect-ratio: 1; translate: -50% -50%; will-change: scale; img { width: 100%; height: 100%; box-shadow: 0 0 0 1px var(--stage-line), 0 0 70px -8px var(--stage-glow); }
+    .stand { position: absolute; left: 50%; top: 45%; width: min(46cqh, 52cqw); aspect-ratio: 1; translate: -50% -50%; will-change: scale; img { width: 100%; height: 100%; box-shadow: 0 0 0 1px var(--stage-line), 0 0 70px -8px var(--stage-glow); }
       .under { position: absolute; top: calc(100% + 6px); left: 0; transform: scaleY(-1); opacity: .5; mask: linear-gradient(transparent 58%, currentColor); box-shadow: none; } }
     &.bare :is(.air, .stand) { visibility: hidden; } }
-  &.singing .s-cover .stand { visibility: hidden; }
 
   /* ---- the name of a hologram, which is thrown as well: there's a faint copy of it further back */
-  .view .name { position: absolute; left: 50%; width: max-content; max-width: 90vw; text-align: center; text-wrap: balance; pointer-events: none; color: var(--stage-text); transform-origin: 50% 50%; transition: opacity .4s;
-    h2 { position: relative; font-weight: 600; font-size: clamp(32px, 4.6vw, 78px); line-height: 1.06; text-shadow: 0 0 3px color-mix(in srgb, var(--holo-ray) 70%, var(--stage-text)), 0 0 26px color-mix(in srgb, var(--holo-ray) 80%, transparent), 0 0 44px var(--holo-air);
+  .name { position: absolute; left: 50%; width: max-content; max-width: 90cqw; text-align: center; text-wrap: balance; pointer-events: none; color: var(--stage-text); transform-origin: 50% 50%; transition: opacity .4s;
+    h2 { position: relative; font-weight: 600; font-size: clamp(20px, 4.6cqw, 78px); line-height: 1.06; text-shadow: 0 0 3px color-mix(in srgb, var(--holo-ray) 70%, var(--stage-text)), 0 0 26px color-mix(in srgb, var(--holo-ray) 80%, transparent), 0 0 44px var(--holo-air);
       &::before { content: attr(data-t); position: absolute; inset: 0; z-index: -1; color: var(--holo-ray); opacity: .22; text-shadow: none; translate: 0 -5px; scale: .985; } }
-    p { font-size: clamp(18px, 1.7vw, 27px); line-height: 1.3; color: color-mix(in srgb, var(--stage-text) 82%, var(--holo-ray)); text-shadow: 0 0 14px color-mix(in srgb, var(--holo-ray) 55%, transparent), 0 0 24px var(--holo-air); } }
-  &.singing .view .name { opacity: 0; }
+    p { font-size: clamp(15px, 1.7cqw, 27px); line-height: 1.3; color: color-mix(in srgb, var(--stage-text) 82%, var(--holo-ray)); text-shadow: 0 0 14px color-mix(in srgb, var(--holo-ray) 55%, transparent), 0 0 24px var(--holo-air); } }
 
   /* ---- things to point at */
-  .hold { cursor: grab; &:active { cursor: grabbing; } } .onto { cursor: pointer; } &.idle :is(.onto, .hold) { cursor: none; }
-  .view .tag { inset: auto; translate: -50% -100%; padding: 6px 12px; text-align: center; white-space: nowrap; pointer-events: none; background: var(--menu); color: var(--text); border: var(--shape-edge-width) solid var(--edge); border-radius: var(--shape-small); corner-shape: var(--shape-small-cut); :is(b, span) { display: block; line-height: 1.2; } b { font-weight: 600; font-size: 17px; } span { color: var(--dim); } }
+  .hold { cursor: grab; &:active { cursor: grabbing; } } .onto { cursor: pointer; }
+  > .tag { inset: auto; translate: -50% -100%; padding: 6px 12px; text-align: center; white-space: nowrap; pointer-events: none; background: var(--menu); color: var(--text); border: var(--shape-edge-width) solid var(--edge); border-radius: var(--shape-small); corner-shape: var(--shape-small-cut); :is(b, span) { display: block; line-height: 1.2; } b { font-weight: 600; font-size: 17px; } span { color: var(--dim); } }
 }

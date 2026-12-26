@@ -8,8 +8,7 @@ import { ten } from './eq'
 import type { Frame } from './experiments/frames'
 import type { SortKey } from './library'
 import type { Luna } from './lunaris'
-import type { SceneId } from './theater'
-import type { VisualId } from './visual'
+import type { SceneId } from './visual'
 import type { Backdrop, Corners } from './theme'
 
 export interface Preset { name: string; bands: Band[]; pre: number }
@@ -59,7 +58,7 @@ export interface Prefs {
   /** The Theater: what it shows, whether over the whole screen, and how much of the singing karaoke leaves in, out of a hundred. */
   hall: SceneId; /** Holograms shows covers as they are, and not as solids. */ hallFlat: boolean; vocals: number
   /** The visualizer: what its pane shows, the spectrum as a ring, the scope drawing left against right, and the cover's colors instead of the look's. */
-  vis: VisualId; visRing: boolean; visStereo: boolean; visCover: boolean
+  vis: SceneId; visRing: boolean; visStereo: boolean; visCover: boolean
   /** How far along the song is, on the taskbar button. */
   taskbar: boolean
   /** Lunaris: which model she uses, and what she may do. */

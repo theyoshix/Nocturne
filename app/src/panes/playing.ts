@@ -3,6 +3,7 @@ import { covers, marked, marks, nowMenu, stationMenu, stopping } from '../action
 import { $, el, fit, icon, time } from '../dom'
 import { cover, lib } from '../library'
 import { onMenu, openMenu, type Item } from '../menu'
+import { ACTS } from '../keys'
 import { mixer } from '../mix'
 import { notesFor, notesOf, partsOf } from '../notes'
 import { byline, hops, player, shapeOf, shapeSubs, wantShapes } from '../player'
@@ -23,6 +24,8 @@ export function play(box: HTMLElement): View {
   )
   const cv = $<HTMLCanvasElement>('canvas', box), pos = $<HTMLInputElement>('.wv input', box), pp = $('.pp', box), line = $('.ly', box), art = $('.art', box), [prev, , next] = $('.tri', box).children as unknown as HTMLElement[]
   const [now, how, end] = $('.tt', box).children as unknown as HTMLElement[]
+  const big = el`<button class="ib big" aria-label="Theater" title="Theater">${icon.hall}</button>`
+  big.onclick = () => ACTS.hall?.run(); $('.mix', box).append(big)
   prev.onclick = () => player.go(-1); pp.onclick = () => player.toggle(); next.onclick = () => player.go(1)
   oozes(art, 'cover')
   const give = $('.gv', box)
