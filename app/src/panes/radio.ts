@@ -127,5 +127,5 @@ export function radioPane(box: HTMLElement): View {
 
   radio.subs.add((what) => { if (!box.offsetWidth) return; if (what === 'log') past(); else if (what === 'found') found(); else { dial(); list.paint() } })
   const all = () => { wear(); dial(); lamp(); found(); past() }
-  return { track() { dial(); lamp(); list.paint() }, tick: lamp, fresh: all, size() { box.classList.toggle('thin', box.offsetWidth < 700); box.classList.toggle('low', box.offsetHeight < 330); lay(); all() } }
+  return { track() { dial(); lamp(); list.paint() }, tick: lamp, fresh: all, size() { box.classList.toggle('thin', box.offsetWidth < 700); box.classList.toggle('low', box.offsetHeight < 330); box.classList.toggle('slight', box.offsetWidth < 440); lay(); all() } }
 }

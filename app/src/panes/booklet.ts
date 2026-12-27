@@ -12,7 +12,7 @@ const ROW = 32, MOST = 60
 export function booklet(box: HTMLElement): View {
   box.append(el`<div class="sb" role="group" aria-label="Sort by"></div>`, el`<div class="rd" tabindex="0" aria-label="Songs"><div class="pg"></div></div>`, el`<div class="rl" role="group" aria-label="Jump to"></div>`)
   const by = $('.sb', box), read = $('.rd', box), page = $('.pg', box), rail = $('.rl', box), live = new Map<Chapter, HTMLElement>()
-  let chapters: Chapter[] = [], sel = -1, art = 130
+  let chapters: Chapter[] = [], sel = -1, art = 130, /** What a chapter has above its songs. */ head = 58
 
   const mark = () => { for (const n of $$('.sg', page)) { const i = Number(n.dataset.i); n.classList.toggle('on', lib.items[i] === player.mine); n.classList.toggle('at', i === sel) } }
   const build = (c: Chapter) => {
@@ -37,7 +37,9 @@ export function booklet(box: HTMLElement): View {
 
   const fresh = () => {
     const whole = !!lib.ordered || ['album', 'artist', 'genre', 'year', 'added'].includes(lib.sort.k), w = box.offsetWidth
-    art = w < 480 ? 96 : w < 700 ? 140 : 200
+    const slight = w < 440
+    art = slight ? 60 : w < 480 ? 96 : w < 700 ? 140 : 200; head = slight ? 72 : 58
+    box.classList.toggle('slight', slight)
     box.style.setProperty('--at-art', `${art}px`)
     box.classList.toggle('starry', art > 140)
     chapters = []; sel = -1
@@ -48,7 +50,7 @@ export function booklet(box: HTMLElement): View {
       else chapters.push({ key, from: i, list: [t], album: whole ? t.album : null, name: whole ? t.album.title : (lib.sort.full?.(key as string) ?? String(key)), y: 0, h: 0 })
     })
     let y = 10
-    for (const c of chapters) { c.y = y; c.h = Math.max(art, 58 + c.list.length * ROW) + 26; y += c.h }
+    for (const c of chapters) { c.y = y; c.h = Math.max(art, head + c.list.length * ROW) + 26; y += c.h }
     page.style.height = `${y}px`
     live.clear()
     page.replaceChildren()

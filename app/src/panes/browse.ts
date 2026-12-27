@@ -44,9 +44,25 @@ function names(box: HTMLElement, kind: 'genre' | 'artist' | 'album', pick: (x: N
 const nameList = (l: Track[], k: 'genre' | 'artist'): Name[] => [...count(l, k === 'genre' ? genreOf : (t) => t.artist)].map(([v, n]) => ({ v, say: v, n })).sort((a, b) => byName(a.say, b.say))
 const albumList = (l: Track[]): Name[] => [...count(l, (t) => t.album)].map(([v, n]) => ({ v, say: v.title, n })).sort((a, b) => byName(a.say, b.say))
 
+const PARTS = ['Genres', 'Artists', 'Albums']
+/** With no room for three lists side by side, they go under each other, or one at a time with tabs when it isn't tall enough for that either. */
+function narrowly(box: HTMLElement, parts: HTMLElement[], again: () => void) {
+  const bar = el`<div class="tabs" role="tablist">${PARTS.map((n) => html`<button role="tab">${n}</button>`)}</div>`, tabs = $$('button', bar)
+  let mode: '' | 'stack' | 'one' = '', at = 0
+  box.prepend(bar)
+  const show = () => { tabs.forEach((b, i) => (b.ariaSelected = String(i === at))); parts.forEach((p, i) => (p.hidden = mode === 'one' && i !== at)) }
+  tabs.forEach((b, i) => (b.onclick = () => { at = i; show(); again() }))
+  return {
+    size() { const w = box.offsetWidth, h = box.offsetHeight; mode = w >= 440 ? '' : h >= 400 ? 'stack' : 'one'; box.classList.toggle('stack', mode === 'stack'); box.classList.toggle('one', mode === 'one'); show() },
+    /** On to the next list, once something's picked in this one. */
+    next(i: number) { if (mode === 'one' && at === i && i < 2) { at = i + 1; show(); again() } },
+    get mode() { return mode },
+  }
+}
+
 /** Browser: genres, artists and album covers. */
 export function browse(box: HTMLElement): View {
-  box.append(...['Genres', 'Artists', 'Albums'].map((n) => el`<section class="ty" aria-label="${n}"><h2>${n}</h2><div class="lt"></div></section>`))
+  box.append(...PARTS.map((n) => el`<section class="ty" aria-label="${n}"><h2>${n}</h2><div class="lt"></div></section>`))
   const [g, a, c] = $$('.lt', box), genres = names(g, 'genre', (x) => lib.set('genre', x.v as string)), artists = names(a, 'artist', (x) => lib.set('artist', x.v as string))
   let albums: Album[] = [], across = 1
   const grid = rows(c, {
@@ -59,9 +75,10 @@ export function browse(box: HTMLElement): View {
     mark(r, i) { [...r.children].forEach((b, k) => { const x = albums[i * across + k]; b.classList.toggle('now', x === player.mine?.album); b.ariaPressed = String(lib.pick.album === x) }) },
   })
   const lay = () => { const w = c.clientWidth - 14; across = Math.max(1, Math.floor((w + 9) / 100)); const top = c.scrollTop; grid.set(Math.ceil(albums.length / across), Math.floor((w - (across - 1) * 9) / across) + 32); c.scrollTop = top; grid.paint() }
+  const all = () => { genres.list.paint(); artists.list.paint(); lay() }, slim = narrowly(box, $$('.ty', box), all)
   return {
     track: () => grid.paint(),
-    size() { genres.list.paint(); artists.list.paint(); lay() },
+    size() { slim.size(); all() },
     fresh() { genres.set(nameList(lib.pool('genre'), 'genre'), (lib.pick.genre as string) ?? null); artists.set(nameList(lib.pool('artist'), 'artist'), (lib.pick.artist as string) ?? null); albums = albumList(lib.pool('album')).map((x) => x.v as Album); lay() },
   }
 }
@@ -71,13 +88,16 @@ export function cascade(box: HTMLElement): View {
   const KINDS: ('genre' | 'artist' | 'album')[] = ['genre', 'artist', 'album']
   box.append(el`<canvas></canvas>`, ...KINDS.map((k) => el`<div class="cl" role="group" aria-label="${k}s"></div>`))
   const cv = $<HTMLCanvasElement>('canvas', box), cols = $$('.cl', box)
-  const lists = cols.map((c, i) => names(c, KINDS[i], (x) => (x.v ? lib.set(KINDS[i], x.v, true) : lib.pick[KINDS[i]] !== undefined && lib.set(KINDS[i], lib.pick[KINDS[i]]!, true)), () => beams()))
+  const lists = cols.map((c, i) => names(c, KINDS[i], (x) => (x.v ? lib.set(KINDS[i], x.v, true) : lib.pick[KINDS[i]] !== undefined && lib.set(KINDS[i], lib.pick[KINDS[i]]!, true), slim.next(i)), () => beams()))
+  const all = () => { for (const l of lists) l.list.paint(); beams() }, slim = narrowly(box, cols, all)
   function beams() {
-    if (!cv.offsetWidth || !lists) return
+    if (!cv.offsetWidth || !lists || slim?.mode === 'one') return
     const [c, w, h] = fit(cv), o = box.getBoundingClientRect(), at = (n: Element) => { const b = n.getBoundingClientRect(); return { l: b.left - o.left, r: b.right - o.left, t: b.top - o.top, b: b.bottom - o.top } }
     cols.forEach((col, i) => {
       const y = lists[i]?.spot()
       if (y == null) return
+      // Under each other, the light falls instead.
+      if (slim.mode === 'stack') { const p = at(col), n = cols[i + 1] && at(cols[i + 1]); if (!n) return; const g = c.createLinearGradient(0, p.b, 0, n.t), m = (p.l + p.r) / 2; g.addColorStop(0, ink('beam')); g.addColorStop(1, ink('beam-end')); c.fillStyle = g; c.beginPath(); c.moveTo(m - 24, p.b - 1); c.lineTo(m + 24, p.b - 1); c.lineTo(n.r - 4, n.t + 1); c.lineTo(n.l + 4, n.t + 1); return c.fill() }
       const p = at(col), n = cols[i + 1] ? at(cols[i + 1]) : { l: w, t: 0, b: h }, t = clamp(p.t + y, p.t + 2, p.b - 8), e = clamp(p.t + y + LINE, t + 4, p.b - 2), g = c.createLinearGradient(p.r, 0, n.l, 0)
       g.addColorStop(0, ink('beam')); g.addColorStop(1, ink('beam-end'))
       c.fillStyle = g
@@ -85,7 +105,7 @@ export function cascade(box: HTMLElement): View {
     })
   }
   return {
-    skin: beams, size() { for (const l of lists) l.list.paint(); beams() },
+    skin: beams, size() { slim.size(); all() },
     fresh() {
       let list = lib.pool(...KINDS)
       KINDS.forEach((k, i) => {
@@ -109,12 +129,15 @@ export function wall(box: HTMLElement): View {
     now()
   }
   const lay = () => {
-    const w = box.offsetWidth - 20, h = box.offsetHeight - 44, dated = lib.albums.filter((a) => a.year)
+    // In a tall, narrow pane the wall lies on its side: years go down, and their albums run across.
+    const side = box.offsetWidth < 440 && box.offsetHeight > box.offsetWidth * 1.2
+    const w = side ? box.offsetHeight - 12 : box.offsetWidth - 20, h = side ? box.offsetWidth - 100 : box.offsetHeight - 44, dated = lib.albums.filter((a) => a.year)
     if (w < 50 || h < 30) return
     const lo = Math.min(...dated.map((a) => a.year)), hi = Math.max(...dated.map((a) => a.year)), other = lib.albums.length > dated.length
-    const span = dated.length ? ([1, 2, 5, 10, 20, 50].find((s) => (Math.floor(hi / s) - Math.floor(lo / s) + 1 + Number(other)) * 36 <= w) ?? 100) : 1
-    if (`${w},${h}` === was && of === lib.albums) return dim()
-    was = `${w},${h}`; of = lib.albums
+    const span = dated.length ? ([1, 2, 5, 10, 20, 50].find((s) => (Math.floor(hi / s) - Math.floor(lo / s) + 1 + Number(other)) * (side ? 58 : 36) <= w) ?? 100) : 1
+    box.classList.toggle('side', side)
+    if (`${w},${h},${side}` === was && of === lib.albums) return dim()
+    was = `${w},${h},${side}`; of = lib.albums
     if (span !== lib.span) { lib.span = span; if (lib.pick.year !== undefined) { delete lib.pick.year; queueMicrotask(() => lib.build()) } }
     const bins = new Map<number, Album[]>()
     if (dated.length) for (let y = Math.floor(lo / span) * span; y <= hi; y += span) bins.set(y, [])

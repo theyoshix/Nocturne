@@ -22,7 +22,7 @@ player.visits.add(({ g }) => { came.unshift({ at: Date.now() / 1000, name: [g.ar
 export function tonight(box: HTMLElement): View {
   box.append(el`<div class="nms" aria-label="Genres"></div>`, el`<div class="tk"><div class="sl"></div><i class="hd1"></i><b class="nw"></b><span class="ends"></span></div>`)
   const names = $('.nms', box), track = $('.tk', box), slide = $('.sl', box), now = $('.nw', box), head = $('.hd1', box)
-  let shape: { h: number; pps: number; x: number } | null = null, key = '', began = 0, from0 = 0, lanes: string[] = []
+  let shape: { h: number; pps: number; x: number; /** Tall and narrow: time runs down, and the genres are lines beside the songs. */ down: boolean } | null = null, key = '', began = 0, from0 = 0, lanes: string[] = []
   const around = () => { const from = Math.max(0, player.i - 2); return { from, q: player.queue.slice(from, player.i + 22) } }
   const sign = () => `${around().q.map((t) => t.id).join()}:${player.i}`
 
@@ -32,10 +32,12 @@ export function tonight(box: HTMLElement): View {
     while (lanes.length < 3) lanes.push('')
     const lh = Math.floor((shape!.h - 24) / lanes.length), { pps } = shape!, lane = (t: (typeof q)[0]) => { const i = lanes.indexOf(genreOf(t)); return i < 0 ? lanes.length - 1 : i }, mid = (l: number) => (l + 0.5) * lh
     box.style.setProperty('--at-lh', `${lh}px`); box.style.setProperty('--at-lanes', String(lanes.length))
+    names.hidden = shape!.down
     names.replaceChildren(...lanes.map((n) => { const b = el`<button ${(!n || n === OTHER) && html`disabled`}>${n}</button>`; b.onclick = () => lib.set('genre', n); if (n && n !== OTHER) onMenu(b, () => pickMenu('genre', n, n, (t) => genreOf(t) === n)); return b }))
     key = sign(); began = Date.now(); from0 = player.t
     let at = -total(player.queue.slice(from, player.i))
     const it = q.map((t, i) => { const o = { t, at, n: from + i, l: lane(t) }; at += t.duration; return o }), end = at * pps, STEP = 300
+    if (shape!.down) return fall(it)
     const paths = it.slice(1).map((b, i) => { const a = it[i], x = b.at * pps - 3, y0 = mid(a.l), y1 = mid(b.l); return html`<path class="${a.n === player.i && 'go'}" d="M${x} ${y0}C${x + 26} ${y0} ${x - 26} ${y1} ${x + 5} ${y1}"/>` })
     const marks = []
     for (let k = Math.ceil((began / 1000 - 600) / STEP) * STEP; (k - began / 1000 + from0) * pps < end; k += STEP) { const x = ((k - began / 1000 + from0) * pps).toFixed(1); marks.push(html`<i class="mk" style="left:${x}px"></i><span class="tm" style="left:${x}px">${clock(k * 1000)}</span>`) }
@@ -46,8 +48,22 @@ export function tonight(box: HTMLElement): View {
       onMenu(b, () => queueMenu(o.n))
       return b
     }))
-    $('.ends', track).textContent = player.repeat === 'off' ? `Ends ${clock(began + (total(player.queue.slice(player.i)) - player.t) * 1000)}` : 'Repeats'
+    ends()
     pressed()
+  }
+  const ends = () => ($('.ends', track).textContent = player.repeat === 'off' ? `Ends ${clock(began + (total(player.queue.slice(player.i)) - player.t) * 1000)}` : 'Repeats')
+  /** The same songs from top to bottom, each with the time it starts, and a line that changes tracks along with the genre. */
+  const fall = (it: { t: (typeof player.queue)[0]; at: number; n: number; l: number }[]) => {
+    const { pps } = shape!, x = (l: number) => 11 + l * 13, wide = x(Math.max(...it.map((o) => o.l), 0)) + 12, dot = (o: (typeof it)[0]) => o.at * pps + 15
+    const lines = it.slice(1).map((b, i) => { const a = it[i], y = dot(b), xa = x(a.l), xb = x(b.l); return html`<path class="${a.n === player.i && 'go'}" d="M${xa} ${dot(a)}V${y - 26}C${xa} ${y - 10} ${xb} ${y - 16} ${xb} ${y}"/>` })
+    slide.innerHTML = html`<svg width="1" height="1">${lines}${it.map((o) => html`<circle class="${o.n === player.i && 'go'}" cx="${x(o.l)}" cy="${dot(o)}" r="4.5"/>`)}</svg>`.html
+    slide.append(...it.map((o) => {
+      const h = Math.max(4, o.t.duration * pps - 4), b = el`<button class="bk ${o.n === player.i ? 'live' : o.n < player.i && 'past'} ${h < 42 && 'low'}" style="left:${wide}px;top:${(o.at * pps).toFixed(1)}px;height:${h.toFixed(1)}px" title="${o.t.title}, ${o.t.artist}" aria-label="Play ${o.t.title}"><img alt="" src="${cover(o.t.album)}"><span><b>${o.t.title}</b><small>${clock(began + (o.at - from0) * 1000)}, ${genreOf(o.t)}</small></span></button>`
+      b.onclick = () => player.jump(o.n)
+      onMenu(b, () => queueMenu(o.n))
+      return b
+    }))
+    ends()
   }
   const pressed = () => { for (const b of $$('button', names)) b.ariaPressed = String(!!b.textContent && lib.pick.genre === b.textContent) }
   const tick = () => {
@@ -57,11 +73,11 @@ export function tonight(box: HTMLElement): View {
     if (now.hidden) now.hidden = head.hidden = false
     // Laid out again when the queue changes, or when pausing has pushed the clock out of step.
     if (sign() !== key || Math.abs((Date.now() - began) / 1000 - (player.t - from0)) > 20) lay()
-    slide.style.transform = `translateX(${(shape.x - player.t * shape.pps).toFixed(1)}px)`
+    slide.style.transform = `translate${shape.down ? 'Y' : 'X'}(${(shape.x - player.t * shape.pps).toFixed(1)}px)`
     const c = clock(Date.now())
     if (now.textContent !== c) now.textContent = c
   }
-  return { tick, track: tick, fresh: pressed, size() { const w = track.offsetWidth; shape = { h: box.offsetHeight, pps: w > 900 ? 1 : 0.8, x: Math.round(w * 0.16) }; box.style.setProperty('--at-x', `${shape.x}px`); key = ''; tick() } }
+  return { tick, track: tick, fresh: pressed, size() { const h = box.offsetHeight, down = box.offsetWidth < 440 && h >= (box.offsetWidth < 300 ? 140 : 260); box.classList.toggle('down', down); box.classList.toggle('slight', box.offsetWidth < 440); const w = track.offsetWidth; shape = { h, down, pps: down ? 0.3 : w > 900 ? 1 : 0.8, x: Math.round((down ? h : w) * 0.16) }; box.style.setProperty('--at-x', `${shape.x}px`); key = ''; tick() } }
 }
 
 /** Departures: what's leaving next, and in how long. With the radio on it's arrivals: what's been on, and when. With a podcast on, it's what else there is to hear. The letters roll over when it changes. */

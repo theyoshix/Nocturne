@@ -32,13 +32,14 @@ export function songs(box: HTMLElement, ridge = false): View {
     el`<div class="hd"></div>`,
     el`<div class="bd"><div class="ls" tabindex="0" role="listbox" aria-label="Songs"></div>${ridge && html`<canvas class="hl"></canvas>`}</div>`,
   )
-  const find = $<HTMLInputElement>('input', box), chips = $('.chips', box), count = $('.cnt', box), head = $('.hd', box), body = $('.ls', box), cv = box.querySelector('canvas'), H = ridge ? 40 : 36
-  let cols: SortKey[] = [], at = 0
+  const find = $<HTMLInputElement>('input', box), chips = $('.chips', box), count = $('.cnt', box), head = $('.hd', box), body = $('.ls', box), cv = box.querySelector('canvas'), WIDE = ridge ? 40 : 36
+  /** How tall a song is. In a narrow pane the artist goes under the title. */
+  let H = WIDE, slight = false, cols: SortKey[] = [], at = 0
   const list = rows(body, {
     h: H,
     make(i) {
       const t = lib.items[i]
-      const r = el`<div class="rw" role="option"><img alt="" src="${cover(t.album)}">${cols.map((c) => html`<span class="c-${c}">${c === 'rating' ? marks(t) : value(t, c)}</span>`)}${ridge && html`<i class="hs"></i>`}<button class="plus" tabindex="-1" aria-label="Play ${t.title} next" title="Play next">${icon.add}</button>${ridge && html`<u></u>`}</div>`
+      const r = el`<div class="rw" role="option"><img alt="" src="${cover(t.album)}">${cols.map((c) => html`<span class="c-${c}">${c === 'rating' ? marks(t) : slight && c === 'title' ? html`<b>${t.title}</b><small>${t.artist}</small>` : value(t, c)}</span>`)}${ridge && html`<i class="hs"></i>`}<button class="plus" tabindex="-1" aria-label="Play ${t.title} next" title="Play next">${icon.add}</button>${ridge && html`<u></u>`}</div>`
       r.onclick = (e) => {
         if (quiet || marked(e, t)) return
         at = i
@@ -76,7 +77,7 @@ export function songs(box: HTMLElement, ridge = false): View {
 
   function draw() {
     if (!cv?.offsetWidth) return
-    const [c, w, h] = fit(cv), top = body.scrollTop, a = Math.max(0, Math.floor(top / H) - 1), b = Math.min(lib.items.length, Math.ceil((top + h) / H) + 1), amp = H * 1.45
+    const [c, w, h] = fit(cv), top = body.scrollTop, a = Math.max(0, Math.floor(top / H) - 1), b = Math.min(lib.items.length, Math.ceil((top + h) / H) + 1), amp = H * (slight ? 0.8 : 1.45)
     wantShapes('ridge', lib.items.slice(a, b))
     c.lineJoin = 'round'
     for (let i = a; i < b; i++) {
@@ -101,7 +102,7 @@ export function songs(box: HTMLElement, ridge = false): View {
     titles()
     const y = body.scrollTop, same = lib.ordered && was === lib.ordered.id
     was = lib.ordered?.id
-    list.set(lib.items.length)
+    list.set(lib.items.length, H)
     if (same) { at = clamp(at, 0, Math.max(0, lib.items.length - 1)); body.scrollTop = y; list.paint() } else { at = Math.max(0, lib.at(player.mine)); list.show(at, true) }
     if (!lib.items.length) $('.long', body).append(el`<p class="none">${lib.pick.list && !lib.q && lib.picked().length === 1 ? 'Nothing on this playlist yet.' : 'Nothing matches. Clear the search or a pick.'}</p>`)
     chips.replaceChildren(...lib.picked().map(({ k, v, say }) => { const b = el`<button aria-label="Stop showing only ${say}">${say} ×</button>`; b.onclick = () => lib.set(k, v); return b }))
@@ -110,12 +111,13 @@ export function songs(box: HTMLElement, ridge = false): View {
     draw()
   }
   const size = () => {
-    const w = box.offsetWidth, room = w * (ridge ? 0.62 : 1)
-    const want: SortKey[] = store.prefs.columns.length ? roomy(store.prefs.columns, room) : room > 1340 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'bpm', 'key', 'energy', 'plays', 'added', 'length'] : room > 1160 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'bpm', 'plays', 'added', 'length'] : room > 900 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'plays', 'length'] : room > 700 ? ['title', 'artist', 'album', 'rating', 'year', 'length'] : room > 440 ? ['title', 'artist', 'album', 'length'] : room > 250 ? ['title', 'artist', 'length'] : ['title', 'length']
-    const changed = want.join() !== cols.join()
-    cols = want
-    box.style.setProperty('--at-cols', cols.map((c) => WIDTH[c]).join(' ') + (ridge ? ` ${Math.round(w * 0.36)}px` : ''))
-    if (cv) cv.style.width = `${Math.round(w * 0.36)}px`
+    const w = box.offsetWidth, room = w * (ridge ? 0.62 : 1), thin = w < (ridge ? 480 : 340)
+    const want: SortKey[] = thin ? ['title', 'length'] : store.prefs.columns.length ? roomy(store.prefs.columns, room) : room > 1340 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'bpm', 'key', 'energy', 'plays', 'added', 'length'] : room > 1160 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'bpm', 'plays', 'added', 'length'] : room > 900 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'plays', 'length'] : room > 700 ? ['title', 'artist', 'album', 'rating', 'year', 'length'] : room > 440 ? ['title', 'artist', 'album', 'length'] : room > 250 ? ['title', 'artist', 'length'] : ['title', 'length']
+    const changed = want.join() !== cols.join() || thin !== slight
+    cols = want; slight = thin; H = thin ? 50 : WIDE
+    box.classList.toggle('slight', thin)
+    box.style.setProperty('--at-cols', cols.map((c) => WIDTH[c]).join(' ') + (ridge && !thin ? ` ${Math.round(w * 0.36)}px` : ''))
+    if (cv) cv.style.width = `${thin ? body.clientWidth : Math.round(w * 0.36)}px`
     if (changed) fresh(); else list.paint()
   }
   onMenu(head, () => ({ title: 'Columns', items: [
@@ -139,7 +141,7 @@ export function songs(box: HTMLElement, ridge = false): View {
   }
   return {
     fresh, size, skin: draw, track: () => list.paint(), learned: () => list.paint(true), marks: () => { list.paint(true); draw() },
-    tick: ridge ? () => { const u = $$('.on u', body)[0]; if (u && player.track) u.style.left = `calc(100% - 44px - ${(cv!.offsetWidth * (1 - player.t / (player.track.duration || 1))).toFixed(1)}px)` } : undefined,
+    tick: ridge ? () => { const u = $$('.on u', body)[0]; if (u && player.track) u.style.left = `calc(100% - ${slight ? 0 : 44}px - ${(cv!.offsetWidth * (1 - player.t / (player.track.duration || 1))).toFixed(1)}px)` } : undefined,
   }
 }
 export const ridge = (box: HTMLElement) => songs(box, true)

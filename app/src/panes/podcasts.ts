@@ -212,7 +212,7 @@ export function podsPane(box: HTMLElement): View {
     fresh: all, track() { side(); paint(); was = undefined },
     // Only whether it's playing. Where it is comes round by itself.
     tick() { const now = `${player.pod?.e.id}:${player.on}`; if (now !== was) { was = now; paint() } },
-    size() { box.classList.toggle('thin', box.offsetWidth < 700); box.classList.toggle('low', box.offsetHeight < 360); box.classList.toggle('slight', box.offsetWidth < 480); all() },
+    size() { box.classList.toggle('thin', box.offsetWidth < 700); box.classList.toggle('low', box.offsetHeight < 360); box.classList.toggle('slight', box.offsetWidth < 480); box.classList.toggle('snug', box.offsetWidth < 330); all() },
     skin() { for (const r of $$('.sw', shelf)) delete r.dataset.drawn; paint() },
   }
 }

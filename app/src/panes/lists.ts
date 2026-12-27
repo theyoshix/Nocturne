@@ -9,7 +9,7 @@ import { editSmart } from '../smartedit'
 import type { View } from './view'
 
 export function lists(box: HTMLElement): View {
-  box.append(el`<div class="tl"><button class="b1">${icon.add} Playlist</button><button class="b2">${icon.add} Smart one</button><button class="b3">From a file…</button></div>`, el`<div class="pl"></div>`)
+  box.append(el`<div class="tl"><button class="b1">${icon.add} Playlist</button><button class="b2">${icon.add} Smart<span> one</span></button><button class="b3">From a file…</button></div>`, el`<div class="pl"></div>`)
   const page = $('.pl', box)
   $('.b1', box).onclick = () => void newList([]).then((l) => l && lib.only('list', l))
   $('.b2', box).onclick = () => editSmart()

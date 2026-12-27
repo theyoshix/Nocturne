@@ -230,13 +230,13 @@ export function history(box: HTMLElement): View {
     const thin = w < 820, side = thin ? 0 : clamp(Math.round(w * 0.36), 290, 460), wide = w - side - 20 - 62, bar = 46
     px = wide / 31
     // The calendar gives way first, then the hours, then the list.
-    const room = h - bar - TOP - 14, fits = (rest: number) => Math.min(px * 1.5, 44, (room - rest) / 12)
+    const room = h - bar - TOP - 14, tall = Math.min(44, Math.max(px * 1.5, ROW + 2)), fits = (rest: number) => Math.min(tall, (room - rest) / 12)
     let mode = ''
     py = fits(thin ? 340 : 206)
     if (py < ROW) { mode = 'flat'; py = fits(thin ? 150 : 0) }
     if (py < ROW && thin) { mode = 'flat bare'; py = fits(0) }
     n = py < ROW ? clamp(Math.floor(room / ROW), 1, 12) : 12
-    if (py < ROW) py = Math.min(px * 1.5, 44, room / n)
+    if (py < ROW) py = Math.min(tall, room / n)
     box.className = `in k-history ${thin ? 'thin' : ''} ${mode} ${w < 520 ? 'slight' : ''}`
     box.style.setProperty('--at-side', `${side}px`); box.style.setProperty('--at-py', `${py}px`); box.style.setProperty('--at-top', `${TOP}px`)
     cv.style.height = `${Math.ceil(TOP + py * n + 4)}px`
