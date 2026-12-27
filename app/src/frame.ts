@@ -6,10 +6,11 @@ import { $, $$, clamp, el, follow, icon } from './dom'
 import { framed } from './experiments/frames'
 import { oozes } from './slime'
 import { lib } from './library'
-import { onMenu, openMenu, type Item, type Menu } from './menu'
+import { onMenu, type Item } from './menu'
 import { perch, seat } from './luna/perch'
 import { who } from './luna/who'
-import { KINDS, PANES, type Kind } from './panes'
+import { pickPane } from './panepick'
+import { PANES, type Kind } from './panes'
 import type { View } from './panes/view'
 import { player } from './player'
 import { changed, moves } from './store'
@@ -56,7 +57,7 @@ export function frame(root: HTMLElement) {
     const had = P.get(k)
     if (had) return had
     const name = PANES[k].name
-    const e = el`<article class="mp" data-p="${k}" aria-label="${name}" hidden><header class="grip"><button class="what" aria-haspopup="menu" title="Change pane">${name}<i></i></button><span class="here">Drop here to trade places</span><button class="full" aria-label="Maximize" title="Maximize">${icon.grow}</button><button class="shut" aria-label="Close ${name}" title="Close">${icon.close}</button></header><div class="in k-${k}"></div><i class="ex"></i><i class="ey"></i><i class="ec"></i></article>`
+    const e = el`<article class="mp" data-p="${k}" aria-label="${name}" hidden><header class="grip"><button class="what" aria-haspopup="dialog" title="Change pane">${name}<i></i></button><span class="here">Drop here to trade places</span><button class="full" aria-label="Maximize" title="Maximize">${icon.grow}</button><button class="shut" aria-label="Close ${name}" title="Close">${icon.close}</button></header><div class="in k-${k}"></div><i class="ex"></i><i class="ey"></i><i class="ec"></i></article>`
     area.append(e); framed(e); oozes($('.grip', e), 'title'); oozes(e, 'foot')
     const box = $('.in', e), p: Pane = { k, e, box, view: PANES[k].make(box), on: false, told: '', x: 0, y: 0, w: 0, h: 0 }
     P.set(k, p)
@@ -250,12 +251,11 @@ export function frame(root: HTMLElement) {
     }, () => { root.classList.remove('moving'); p.e.classList.remove('held'); light(); keep() })
   }
 
-  // ---- the list of things a pane can hold
-  const holds = (p?: Pane): Menu => ({
-    title: p ? `Instead of ${PANES[p.k].name}` : 'Add a pane',
-    items: [...KINDS.filter((k) => k !== p?.k).map((k) => { const on = !!P.get(k)?.on; return { say: PANES[k].name, note: on ? (p ? 'trade places' : 'on screen') : '', off: !p && on, run: () => glide(() => (p ? swap(p, k) : add(k))) } }), ...(p || !own[slot()] ? [] : [{ say: `Reset ${set}`, run: () => glide(() => arrange(set, true)) }])],
-  })
-  function choose(btn: HTMLElement, p?: Pane) { if (!quiet) openMenu(holds(p), btn) }
+  // ---- picking what a pane holds
+  function choose(at?: HTMLElement, p?: Pane) {
+    if (quiet) return
+    pickPane({ at, now: p?.k, on: (k) => !!P.get(k)?.on, aim: (k) => { for (const q of P.values()) q.e.classList.toggle('aim', q.k === k) }, pick: (k) => glide(() => (p ? swap(p, k) : add(k))) })
+  }
   /** A new pane takes half of the biggest one, or floats if there's no room to share. */
   function add(k: Kind) {
     unfill()
@@ -292,7 +292,7 @@ export function frame(root: HTMLElement) {
   return {
     sets: Object.keys(SETS), arrange: (name?: string) => glide(() => arrange(name)),
     /** What the right-click menus offer: something more to look at, or everything laid out another way. */
-    tail: (): Item[] => [{ say: 'Add pane', more: () => holds().items }, { say: 'Arrangement', more: () => Object.keys(SETS).map((k): Item => ({ say: setName(k), on: k === set, run: () => glide(() => arrange(k)) })) }],
+    tail: (): Item[] => [{ say: 'Add pane…', run: () => choose() }, { say: 'Arrangement', more: () => [...Object.keys(SETS).map((k): Item => ({ say: setName(k), on: k === set, run: () => glide(() => arrange(k)) })), ...(own[slot()] ? ['-' as const, { say: `Reset ${setName(set)}`, run: () => glide(() => arrange(set, true)) }] : [])] }],
     /** Paints what's behind the panes again. */
     paper() { if (!resting) backdrop(back) },
     /** Whether something's on screen. */

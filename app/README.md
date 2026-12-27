@@ -34,6 +34,8 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
 ## The window
 
 - `src/frame.ts`: panes, arrangements, moving and stretching. `src/panes/`: what a pane can hold (`index.ts` is the list)
+- A pane's title opens `src/panepick.ts`, which has a drawing of every kind of pane, in groups. The drawings, the groups and the other words that
+  find them are in `src/panes/pictures.ts`, and a new kind of pane won't compile without its own
 - `src/library.ts`: one list, one sort and one set of filters for every pane. `src/player.ts`: what's playing and what's next
 - `src/wheel.ts`: the wheel (Q). What lights up is worked out from the same rings it's drawn with, so it's always what's under the mouse
 - `src/slim.ts` and `src/mini.ts`: the two small windows, one line or the whole player. The full window does no work while one's showing
