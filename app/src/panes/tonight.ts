@@ -1,7 +1,7 @@
 // Tonight and Departures: what's coming, on a real clock.
 import { episodeMenu, pastMenu, pickMenu, queueMenu } from '../actions'
 import { backend } from '../backend'
-import { $, $$, clamp, el, html } from '../dom'
+import { $, $$, clamp, el, follow, html, icon, rows } from '../dom'
 import { cover, genreOf, lib, total } from '../library'
 import { onMenu, openMenu } from '../menu'
 import { parts, player } from '../player'
@@ -84,6 +84,53 @@ export function tonight(box: HTMLElement): View {
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 export function board(box: HTMLElement): View {
   let was: string | null = null, n = 5, turn = 0
+  // What's next is a list of its own, that scrolls. `ahead` says when each song starts, counted from the end of this one.
+  const line = el`<div class="qu" tabindex="0" role="listbox" aria-label="Up next"></div>`, ROW = 55
+  let from: unknown = null, place = 0, at = -1, ahead: number[] = [], quiet = false
+  const song = (k: number) => player.queue[player.i + 1 + k]
+  const when = (k: number) => { const s = (player.track?.duration ?? 0) - player.t + ahead[k]; return s < 60 ? (k ? '1 min' : 'Next') : s < 5940 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h` }
+  const list = rows(line, {
+    h: ROW,
+    make(k) {
+      const t = song(k), r = el`<div class="dp" role="option" title="${t.title}, ${t.artist}"><u></u><img alt="" src="${cover(t.album)}"><span><b class="f">${t.title}</b><small>${t.artist}</small></span><button class="x" tabindex="-1" aria-label="Remove ${t.title} from the queue" title="Remove">${icon.close}</button></div>`
+      r.onclick = (e) => { if (quiet) return; if ((e.target as Element).closest('.x')) player.remove(player.i + 1 + k); else player.jump(player.i + 1 + k) }
+      r.onpointerdown = (e) => carry(e, r, k)
+      onMenu(r, () => queueMenu(player.i + 1 + k))
+      return r
+    },
+    mark(r, k) { r.classList.toggle('at', k === at); r.ariaSelected = String(k === at); const u = r.firstElementChild!, say = when(k); if (u.textContent !== say) u.textContent = say },
+  })
+  /** Dragging a song to another place in the queue. */
+  function carry(e: PointerEvent, r: HTMLElement, k: number) {
+    if (e.button || (e.target as Element).closest('.x')) return
+    const mark = el`<i class="drop-at"></i>`, t = song(k)
+    let to = k, moved = false
+    follow((m) => {
+      if (!moved) { if (Math.abs(m.clientY - e.clientY) < 6) return; moved = true; r.classList.add('held'); $('.long', line).append(mark) }
+      const b = line.getBoundingClientRect()
+      if (m.clientY < b.top + 24) line.scrollTop -= 12; else if (m.clientY > b.bottom - 24) line.scrollTop += 12
+      to = clamp(Math.round((m.clientY - b.top + line.scrollTop) / ROW), 0, list.n)
+      mark.style.top = `${to * ROW - 4}px`
+    }, () => {
+      mark.remove(); r.classList.remove('held')
+      if (!moved) return
+      quiet = true; setTimeout(() => (quiet = false))
+      // The queue may have moved on in the meantime.
+      if (song(k) === t) player.move(player.i + 1 + k, player.i + 1 + (to > k ? to - 1 : to))
+    })
+  }
+  line.onkeydown = (e) => {
+    const d = { ArrowDown: 1, ArrowUp: -1 }[e.key], k = at
+    if (e.ctrlKey || e.shiftKey || !list.n) return
+    if (d && e.altKey) { const to = clamp(k + d, 0, list.n - 1); if (k >= 0 && to !== k) { at = to; player.move(player.i + 1 + k, player.i + 1 + to); list.show(at) } }
+    else if (e.altKey) return
+    else if (d) { at = clamp(k + d, 0, list.n - 1); list.show(at) }
+    else if (e.key === 'Enter' && song(k)) { at = -1; player.jump(player.i + 1 + k) }
+    else if (e.key === 'Delete' && song(k)) { at = Math.min(k, list.n - 2); player.remove(player.i + 1 + k) }
+    else return
+    e.preventDefault()
+  }
+  onMenu(line, (e) => (e.button !== 2 && song(at) ? { ...queueMenu(player.i + 1 + at)!, by: line.querySelector('.at') } : null))
   const flip = () => {
     if (!moves()) return
     const it = $$('.f', box).map((e) => [e, e.textContent ?? ''] as const), me = ++turn, s = performance.now()
@@ -99,25 +146,33 @@ export function board(box: HTMLElement): View {
     if (player.guest) return arrivals(came, 'guest', 'Songs show up here as they’re played.')
     if (player.live) return arrivals(radio.log, 'radio', 'Songs show up here as the station names them. Not every station does.')
     if (player.pod) return shelf()
-    let until = (player.track?.duration ?? 0) - player.t
-    const l = player.queue.slice(player.i + 1, player.i + 1 + n).map((t, i) => { const s = until; until += t.duration; return { t, say: s < 60 ? (i ? '1 min' : 'Next') : s < 5940 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h` } }), key = `${player.i}:${l.map((x) => x.t.id).join()}`
-    if (key === was) { l.forEach(({ say }, i) => { const u = box.children[i]?.firstElementChild; if (u && u.textContent !== say) u.textContent = say }); return }
-    was = key
-    const first = player.i + 1
-    box.replaceChildren(...(l.length ? l.map(({ t, say }, i) => { const b = el`<button aria-label="Play ${t.title} now" title="${t.title}, ${t.artist}"><u>${say}</u><img alt="" src="${cover(t.album)}"><span><b class="f">${t.title}</b><small>${t.artist}</small></span></button>`; b.onclick = () => player.jump(first + i); onMenu(b, () => queueMenu(first + i)); return b }) : [el`<p class="none">Nothing after this one. Press + on a song to add it.</p>`]))
+    const key = `queue:${player.i}`, first = was === null || !was.startsWith('queue')
+    if (key === was && from === player.queue) return list.paint()
+    const next = player.queue.length - player.i - 1, there = player.i, on = from === player.queue ? there - place : 0
+    was = key; from = player.queue; place = there
+    // The song that's marked, and where you'd scrolled to, stay put while the ones before them leave.
+    if (at >= 0) at = Math.max(-1, at - on)
+    let sum = 0
+    ahead = player.queue.slice(there + 1).map((t) => { const s = sum; sum += t.duration; return s })
+    if (at >= next) at = next - 1
+    if (!next) { box.classList.remove('list'); return box.replaceChildren(el`<p class="none">Nothing after this one. Press + on a song to add it.</p>`) }
+    box.classList.add('list')
+    if (line.parentElement !== box) box.replaceChildren(line)
+    const y = first || !line.scrollTop ? 0 : line.scrollTop - on * ROW
+    list.set(next); line.scrollTop = y; list.paint()
     flip()
   }
   const arrivals = (from: Past[], of: string, none: string) => {
     const l = from.slice(0, n), key = `${of}:${l.map((p) => p.at + p.cover).join()}`
     if (key === was) return
-    was = key
+    was = key; box.classList.remove('list')
     box.replaceChildren(...(l.length ? l.map((p) => { const { title, artist } = parts(p.name), b = el`<button class="past" title="${p.name}"><u>${hour(p.at)}</u><img alt="" src="${p.cover && backend.cover(p.cover, 128)}" ${!p.cover && html`hidden`}><span><b class="f">${title}</b><small>${artist || p.from}</small></span></button>`; b.onclick = () => openMenu(pastMenu(p, of === 'radio'), b); onMenu(b, () => pastMenu(p, of === 'radio')); return b }) : [el`<p class="none">${none}</p>`]))
     flip()
   }
   const shelf = () => {
     const l = pods.ahead.slice(0, n), key = `pods:${l.map((e) => `${e.id}${left(e)}${e.got}`).join()}`
     if (key === was) return
-    was = key
+    was = key; box.classList.remove('list')
     const mins = (e: (typeof l)[0]) => { const m = Math.max(1, Math.round((e.secs - e.place) / 60)); return !e.secs ? '' : m < 100 ? `${m} min` : `${(m / 60).toFixed(1)} h` }
     box.replaceChildren(...(l.length ? l.map((e) => { const s = pods.show(e.show)!, b = el`<button class="past" aria-label="Play ${e.title}" title="${e.title}"><u>${mins(e)}</u><img alt="" src="${s.cover && backend.cover(s.cover, 128)}" ${!s.cover && html`hidden`}><span><b class="f">${e.title}</b><small>${s.name}</small></span></button>`; b.onclick = () => pods.play(e); onMenu(b, () => episodeMenu(pods.wait.find((x) => x.id === e.id) ?? e)); return b }) : [el`<p class="none">Nothing else to hear for now.</p>`]))
     flip()

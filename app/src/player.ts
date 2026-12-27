@@ -1,6 +1,6 @@
 // What's playing and what comes next, as the window sees it. The Rust side does the playing and says how it's going twice a second.
 import { backend, EPISODE, type About, type Back, type Episode, type Guest, type Route, type Show, type Signal, type Station } from './backend'
-import { clamp, tell } from './dom'
+import { clamp, many, tell } from './dom'
 import { BLANK, genreOf, lib, type Album, type Track, suits } from './library'
 import { changed, store } from './store'
 
@@ -152,9 +152,13 @@ class Player {
   /** Seconds into the song. Between reports it's worked out from the clock. */
   get t() { const s = (performance.now() - this.since) / 1000; return clamp(this.at + (this.on ? (this.guest ? s : Math.min(1.2, s)) * this.speed : 0), 0, this.track?.duration || Infinity) }
   private set(at: number) { this.at = at; this.since = performance.now() }
-  private say(song = false) { for (const f of this.subs) f(song) }
+  private say(song = false) {
+    // Once an added song's on, it has had its turn.
+    if (song && !this.aside) { const k = this.asked.indexOf(this.queue[this.i]); if (k >= 0) this.asked.splice(k, 1) }
+    for (const f of this.subs) f(song)
+  }
   private ids() { return this.queue.map((t) => t.id) }
-  private keep(all: boolean) { if (all) backend.save('queue', JSON.stringify({ ids: this.ids(), source: this.shuffle ? this.source.map((t) => t.id) : [] })); this.saved = performance.now(); backend.save('place', JSON.stringify({ i: this.i, t: this.aside ? this.rest : this.t })) }
+  private keep(all: boolean) { if (all) backend.save('queue', JSON.stringify({ ids: this.ids(), source: this.shuffle ? this.source.map((t) => t.id) : [], asked: this.asked.map((t) => t.id) })); this.saved = performance.now(); backend.save('place', JSON.stringify({ i: this.i, t: this.aside ? this.rest : this.t })) }
 
   // ---- other programs
   /** Another program started, stopped or moved on. It's only shown while there's nothing playing here. */
@@ -279,12 +283,55 @@ class Player {
   }
   private spotted = 0
 
-  /** Plays a list from song i. */
-  play(list: Track[], i = 0) {
+  // ---- songs added by hand, and taking things back
+  /** Songs someone put in the queue themselves. They stay next when something else is played. */
+  private asked: Track[] = []
+  /** The queue as it was, before each of the last few changes to it. `whole` if what was playing changed too. */
+  private before: { queue: Track[]; source: Track[]; asked: Track[]; i: number; t: number; on: boolean; shuffle: boolean; whole: boolean }[] = []
+  private told = ''
+  /** The added songs that haven't had their turn, in the order they'll come. */
+  get waiting(): Track[] {
+    if (!this.asked.length) return []
+    const left = [...this.asked]
+    return this.queue.slice(this.i + 1).filter((t) => { const k = left.indexOf(t); if (k >= 0) left.splice(k, 1); return k >= 0 })
+  }
+  get undoable() { return this.before.length > 0 }
+  private note(whole = false) {
+    if (!this.queue.length) return
+    this.before.push({ queue: this.queue, source: this.source, asked: [...this.asked], i: this.i, t: this.aside ? this.rest : this.t, on: this.on && !this.aside, shuffle: this.shuffle, whole })
+    if (this.before.length > 10) this.before.shift()
+  }
+  /** Puts the queue back to how it was. If another song was playing then, that's back as well, where it was. */
+  undo() {
+    const p = this.before.pop()
+    if (!p) return
+    const map = (l: Track[]) => l.flatMap((t) => lib.byId.get(t.id) ?? []), now = this.queue[this.i]?.id, was = p.queue[p.i]?.id
+    const queue = map(p.queue), lost = p.queue.length - queue.length, place = (id?: number) => queue.findIndex((t, k) => t.id === id && k >= p.i - lost)
+    const here = p.whole ? -1 : place(now)
+    if (!queue.length) return
+    if (here < 0) { this.part(true); this.aloud(); this.picks++ }
+    this.queue = queue; this.source = map(p.source); this.asked = map(p.asked)
+    if (this.shuffle !== p.shuffle) { this.shuffle = p.shuffle; backend.save('shuffle', String(p.shuffle)) }
+    if (here >= 0) { this.i = here; return this.changed() }
+    const back = place(was)
+    this.i = Math.max(0, back); this.on = p.on; this.set(back >= 0 ? p.t : 0); this.quiet = performance.now()
+    backend.queue(this.ids(), this.i, this.at, this.on)
+    this.keep(true); this.say(true)
+  }
+
+  /** Plays a list from song i. Songs added by hand come right after it, unless they shouldn't be kept. */
+  play(list: Track[], i = 0, keep = true) {
     if (!list[i]) return
+    const kept = keep ? this.waiting : []
+    this.note(true)
     this.part(true); this.aloud(); this.picks++
-    this.source = [...list]
-    if (this.shuffle && list !== this.queue) { this.queue = [list[i], ...mixed(list.filter((_, k) => k !== i), list[i], i)]; this.i = 0 } else { this.queue = [...list]; this.i = i }
+    // The one that was clicked has its turn now, and none of them needs another later in the list.
+    const k = kept.indexOf(list[i])
+    if (k >= 0) kept.splice(k, 1)
+    const has = new Set(kept), after = kept.length ? list.slice(i + 1).filter((t) => !has.has(t)) : list.slice(i + 1), start = list.slice(0, i + 1)
+    this.source = [...start, ...kept, ...after]
+    if (this.shuffle) { this.queue = [list[i], ...kept, ...mixed([...start.slice(0, -1).filter((t) => !has.has(t)), ...after], kept.at(-1) ?? list[i], i)]; this.i = 0 } else { this.queue = [...this.source]; this.i = i }
+    this.asked = kept
     this.on = true
     this.set(0)
     this.quiet = performance.now()
@@ -292,6 +339,10 @@ class Player {
     this.keep(true)
     this.say(true)
     this.feed()
+    // Said once for the same songs, not at every click.
+    const those = kept.map((t) => t.id).join()
+    if (those && those !== this.told) tell(`${many(kept.length, 'added song')} still up next.`, false, { say: 'Undo', run: () => this.undo() })
+    this.told = those
   }
   /** Goes to a song already in the queue. */
   jump(i: number) {
@@ -306,6 +357,7 @@ class Player {
   /** Puts songs right after this one. */
   nextUp(...l: Track[]) {
     if (!this.track) return this.play(l)
+    this.note(); this.asked = [...l, ...this.asked]
     this.queue = [...this.queue.slice(0, this.i + 1), ...l, ...this.queue.slice(this.i + 1)]; this.source = this.source.concat(l)
     this.changed()
   }
@@ -330,13 +382,26 @@ class Player {
     this.cut(spread(draw(l, (t) => (0.05 + Math.exp(-(((t.energy - goal) / 14) ** 2))) * (now && genreOf(t) === genreOf(now) ? 2 : 1) * welcome(t)).slice(0, 6), now))
     return ''
   }
-  /** Puts songs after everything else. */
-  add(l: Track[]) { if (!this.track) return this.play(l); this.queue = this.queue.concat(l); this.source = this.source.concat(l); this.changed() }
+  /** Puts songs after everything else. `mine` unless Nocturne picked them. */
+  add(l: Track[], mine = true) { if (!this.track) return this.play(l); if (mine) { this.note(); this.asked = this.asked.concat(l) } this.queue = this.queue.concat(l); this.source = this.source.concat(l); this.changed() }
   /** Takes out a song that hasn't had its turn yet. */
   remove(n: number) {
     if (n <= this.i || !this.queue[n]) return
-    const [t] = this.queue.splice(n, 1), k = this.source.lastIndexOf(t)
-    if (k >= 0) this.source.splice(k, 1)
+    this.note()
+    const t = this.queue[n], without = (l: Track[], k: number) => (k < 0 ? l : l.filter((_, x) => x !== k))
+    this.queue = without(this.queue, n); this.source = without(this.source, this.source.lastIndexOf(t)); this.asked = without(this.asked, this.asked.indexOf(t))
+    this.changed()
+  }
+  /** Moves a song that hasn't had its turn to another place after this one. Someone wants it there, so it counts as added. */
+  move(n: number, to: number) {
+    const l = [...this.queue]
+    if (n <= this.i || !l[n]) return
+    to = clamp(to, this.i + 1, l.length - 1)
+    if (to === n) return
+    this.note()
+    const [t] = l.splice(n, 1)
+    l.splice(to, 0, t); this.queue = l
+    if (!this.asked.includes(t)) this.asked.push(t)
     this.changed()
   }
   private changed() { backend.queue(this.ids(), this.i, null, this.on && !this.guest); this.keep(true); this.say() }
@@ -410,7 +475,7 @@ class Player {
     const t = this.queue[this.i]
     if (store.prefs.dj === 'off' || !t || this.aside || this.last || this.repeat !== 'off' || this.queue.length - this.i > 3) return
     const l = this.more(this.queue, t)
-    if (l.length) this.add(l)
+    if (l.length) this.add(l, false)
   }
   /** A few songs that would go well after these, the way you've asked for them. */
   private more(after: Track[], t: Track): Track[] {
@@ -480,14 +545,14 @@ class Player {
     if (['off', 'all', 'one'].includes(r)) { this.repeat = r; backend.repeat(r) }
     this.vol = clamp(Number(saved['ui.volume'] ?? 70) || 0, 0, 100)
     this.push()
-    const q = read<{ ids: number[]; source: number[] }>('ui.queue', { ids: [], source: [] }), p = read('ui.place', { i: 0, t: 0 }), on = q.ids[p.i], { start } = store.prefs, air = read<{ s: Station | null; on: boolean }>('ui.air', { s: null, on: false }), ep = read<{ show: Show | null; e: Episode | null; on: boolean }>('ui.episode', { show: null, e: null, on: false })
+    const q = read<{ ids: number[]; source: number[]; asked?: number[] }>('ui.queue', { ids: [], source: [] }), p = read('ui.place', { i: 0, t: 0 }), on = q.ids[p.i], { start } = store.prefs, air = read<{ s: Station | null; on: boolean }>('ui.air', { s: null, on: false }), ep = read<{ show: Show | null; e: Episode | null; on: boolean }>('ui.episode', { show: null, e: null, on: false })
     this.station = air.s
     // As they are now, if they're still there. An episode's place is kept with it, and more often than this is.
     const show = shows.find((s) => s.id === ep.show?.id), e = show && ep.e ? (waiting.find((x) => x.id === ep.e!.id) ?? ep.e) : null
     if (show && e) this.episode = { show, e }
     if (start === 'empty' && !back) return
     const find = (l: number[]) => l.flatMap((id) => lib.byId.get(id) ?? [])
-    this.queue = find(q.ids); this.source = find(q.source.length ? q.source : q.ids)
+    this.queue = find(q.ids); this.source = find(q.source.length ? q.source : q.ids); this.asked = find(q.asked ?? [])
     this.i = Math.max(0, this.queue.findIndex((t) => t.id === on))
     const live = air.on && !!air.s, pod = !live && ep.on && !!show && !!e && (e.got || !!back)
     if (back) { this.rest = p.t; return this.adopt(back, this.queue.length === q.ids.length, live ? air.s : null, pod ? { show, e } : null) }
@@ -499,7 +564,7 @@ class Player {
   refresh() {
     const now = this.queue[this.i]?.id, was = this.queue.length, map = (l: Track[]) => l.flatMap((t) => lib.byId.get(t.id) ?? [])
     const i = this.i
-    this.queue = map(this.queue); this.source = map(this.source)
+    this.queue = map(this.queue); this.source = map(this.source); this.asked = map(this.asked)
     if (this.guest) this.guest = dressGuest(this.guest.g, this.guest.track.id)
     this.i = Math.max(0, this.queue.findIndex((t, k) => t.id === now && k >= i - (was - this.queue.length)))
     if (this.queue.length !== was) { if (!this.aside && this.queue[this.i]?.id !== now) { this.on = false; backend.play(false) } this.changed() }

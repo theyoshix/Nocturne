@@ -27,7 +27,7 @@ import { pods } from './podcasts'
 import { radio } from './radio'
 import { settings } from './settings'
 import { changed, load, moves, setPrefs, store, type Prefs } from './store'
-import { changes, current, LOOKS, onColors, OURS, PARTS, shape, strip as bare, wear, type Changes, type LookId } from './theme'
+import { changes, current, light, LOOKS, onColors, OURS, PARTS, shape, strip as bare, wear, type Changes, type LookId } from './theme'
 import { adopt, become, hold, who, worn as outfit } from './luna/who'
 import { PANES } from './panes'
 import { slim, type Act } from './slim'
@@ -52,12 +52,13 @@ for (const p of Object.values(PARTS)) if (p[2] === 'Lunaris') p[2] = who.name
 const apply: Partial<Record<keyof Prefs, () => void>> = {
   ignore() { ignoreWords(store.prefs.ignore) }, glide() { document.body.classList.toggle('still', store.prefs.glide === 'off') },
   scene() { bare({ backdrop: store.prefs.scene, rays: !store.prefs.rays, corners: store.prefs.corners }) },
+  lit() { light(store.prefs.lit) },
   // The small windows are made to measure, so only the full one grows.
   zoom() { backend.zoom(size === 'full' ? store.prefs.zoom : 1) },
 }
 apply.rays = apply.corners = apply.scene
 apply.wall = apply.wallBlur = apply.wallDim = apply.wallFit = apply.wallAt = apply.wallCrops = () => stage.paper()
-apply.ignore!(); apply.glide!()
+apply.ignore!(); apply.glide!(); apply.lit!()
 wear((saved['ui.look'] ?? 'hologram') as LookId, read<Changes>(saved['ui.colors'] ?? saved['ui.colours'], {}))
 slime()
 if (sessionStorage.getItem('poured')) { sessionStorage.removeItem('poured'); void pour(false) }
@@ -144,7 +145,7 @@ native()
 // Right-clicking anywhere that has no menu of its own.
 onMenu(app, () => ({ items: [
   ...stage.tail(), { say: 'Look', more: () => Object.entries(LOOKS).map(([k, l]): Item => ({ say: l.name, on: k === current(), run: () => dress(k as LookId) })) }, { say: 'Frame experiments', more: frameItems }, '-',
-  { say: player.on ? 'Pause' : 'Play', note: 'Space', run: () => player.toggle() }, { say: hops()[1], note: 'Ctrl →', run: () => player.go(1) }, { say: hops()[0], note: 'Ctrl ←', run: () => player.go(-1) }, stopping(), { say: 'Save queue as playlist…', off: !player.queue.length, run: queueList }, '-',
+  { say: player.on ? 'Pause' : 'Play', note: 'Space', run: () => player.toggle() }, { say: hops()[1], note: 'Ctrl →', run: () => player.go(1) }, { say: hops()[0], note: 'Ctrl ←', run: () => player.go(-1) }, stopping(), { say: 'Undo queue change', note: 'Ctrl Z', off: !player.undoable, run: () => player.undo() }, { say: 'Save queue as playlist…', off: !player.queue.length, run: queueList }, '-',
   { say: 'Theater', note: 'F', run: () => hall.show() }, { say: 'Karaoke', note: 'K', run: () => hall.show(true) }, { say: 'Wheel', note: 'Q', run: () => spin.show() }, { say: 'Small window', note: 'S', run: small }, { say: 'Settings', note: 'Ctrl ,', run: () => set.open() },
 ] }))
 
@@ -200,7 +201,7 @@ apply.creep = drift
 onColors(drift); drift()
 
 // ---- what the keys do, here and anywhere
-const find = () => { if (hall.open) front(); ($('.mp:not([hidden]) input[type=search]') as HTMLInputElement | null)?.select() }, mine = (f: (t: NonNullable<typeof player.track>) => void) => () => { if (player.mine) f(player.mine) }
+const find = () => { front(); if (!$$('.mp:not([hidden]) input[type=search]').length) { stage.arrange('Browser'); return void setTimeout(find, 80) } ($('.mp:not([hidden]) input[type=search]') as HTMLInputElement | null)?.select() }, mine = (f: (t: NonNullable<typeof player.track>) => void) => () => { if (player.mine) f(player.mine) }
 const act = (group: string, l: Record<string, [name: string, key: string, run: () => void]>, when?: () => boolean) => { for (const [id, [name, key, run]] of Object.entries(l)) ACTS[id] = { name, group, key, run, when } }
 act('Playing', {
   toggle: ['Play or pause', 'Space', () => player.toggle()], next: ['Next song', 'Ctrl+ArrowRight', () => player.go(1)], prev: ['Previous song', 'Ctrl+ArrowLeft', () => player.go(-1)],
@@ -210,7 +211,7 @@ act('Playing', {
   lunaris: [who.name, 'KeyT', () => { front(); if (!stage.has('lunaris')) stage.arrange('Lunaris'); setTimeout(() => $('.mp:not([hidden]) .lu textarea')?.focus(), 60) }],
   history: ['History', 'KeyH', () => { front(); if (!stage.has('history')) stage.arrange('History') }],
   pods: ['Toggle podcast', 'KeyP', () => { if (!pods.swap()) pods.bring() }], faster: ['Podcast faster', 'BracketRight', () => pods.step(1)], slower: ['Podcast slower', 'BracketLeft', () => pods.step(-1)],
-  shuffle: ['Shuffle', '', () => player.setShuffle(!player.shuffle)], repeat: ['Repeat', '', nextRepeat], last: ['Stop after this song', '', () => player.stopAfter(!player.last)],
+  shuffle: ['Shuffle', '', () => player.setShuffle(!player.shuffle)], repeat: ['Repeat', '', nextRepeat], last: ['Stop after this song', '', () => player.stopAfter(!player.last)], undo: ['Undo queue change', 'Ctrl+KeyZ', () => player.undo()],
 })
 act('Voice', { talk: ['Hold to talk', 'KeyV', () => {}] })
 act('Volume', { louder: ['Volume up', 'Ctrl+ArrowUp', () => hall.volume(1)], quieter: ['Volume down', 'Ctrl+ArrowDown', () => hall.volume(-1)], mute: ['Mute', 'KeyM', () => player.mute()] })
@@ -223,6 +224,7 @@ talking()
 backend.on('press', (what) => (order(what) ? undefined : what === 'play' ? !player.on && player.toggle() : what === 'pause' ? player.on && player.toggle() : ACTS[what]?.run()))
 addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement
+  if (e.ctrlKey && e.code === 'KeyZ' && t.closest('input:not([type=range]), textarea')) return
   if (spin.open || document.querySelector('dialog[open]')) return
   const typing = t.closest('input:not([type=range]), select, textarea'), plain = !e.ctrlKey && !e.altKey && !e.metaKey
   // Buttons have their own use for these, and so does a place to type for everything but Ctrl and Alt.

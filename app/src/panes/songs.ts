@@ -1,5 +1,6 @@
 // Songs and Ridge: the same sortable list. Ridge also draws each song's sound as a hill, one in front of the next.
 import { act, marked, marks, shift, tap, trackMenu } from '../actions'
+import { amongPicked, isPicked, pickAll, pickFrom, picking, pickedSongs, picks, pickTo, unpick } from '../chosen'
 import { $, $$, clamp, el, fit, follow, html, icon, long, many, rows } from '../dom'
 import { COLUMNS, cover, column, lib, total, value, type SortKey } from '../library'
 import { onMenu } from '../menu'
@@ -43,14 +44,14 @@ export function songs(box: HTMLElement, ridge = false): View {
       r.onclick = (e) => {
         if (quiet || marked(e, t)) return
         at = i
-        if ((e.target as Element).closest('.plus')) { player.nextUp(t); r.classList.add('did'); setTimeout(() => r.classList.remove('did'), 700) } else tap(e, lib.items, i)
+        if ((e.target as Element).closest('.plus')) { const l = amongPicked(t); player.nextUp(...(l.length ? l : [t])); r.classList.add('did'); setTimeout(() => r.classList.remove('did'), 700) } else if (!picking(e, i)) tap(e, lib.items, i)
         list.paint()
       }
       r.onpointerdown = (e) => carry(e, r, i)
-      onMenu(r, () => { at = i; list.paint(); return trackMenu(t, () => player.play(lib.items, i), i) })
+      onMenu(r, () => { at = i; if (!isPicked(t)) unpick(); list.paint(); return trackMenu(t, () => player.play(lib.items, i), i) })
       return r
     },
-    mark(r, i) { r.classList.toggle('on', lib.items[i] === player.mine); r.classList.toggle('at', i === at); r.ariaSelected = String(i === at) },
+    mark(r, i) { r.classList.toggle('on', lib.items[i] === player.mine); r.classList.toggle('at', i === at); const p = isPicked(lib.items[i]); r.classList.toggle('sel', p); r.ariaSelected = String(p) },
     moved: () => draw(),
   })
 
@@ -96,6 +97,9 @@ export function songs(box: HTMLElement, ridge = false): View {
     own.onclick = () => l && lib.inOrder()
     head.replaceChildren(own, ...cols.map((k) => { const on = lib.sort.k === k && !lib.ordered, b = el`<button class="c-${k}" aria-pressed="${String(on)}">${column(k).name}${on && (lib.down ? ' ↓' : ' ↑')}</button>`; b.onclick = () => lib.order(k); return b }), el`<i></i>`)
   }
+  /** How many songs there are, or how many are picked. */
+  const tally = () => { const p = pickedSongs(), l = p.length ? p : lib.items; count.classList.toggle('some', !!p.length); count.textContent = (p.length ? `${p.length.toLocaleString()} selected` : many(l.length, 'song')) + (box.offsetWidth > 620 ? `, ${long(total(l))}` : '') }
+  picks.add(() => { if (box.offsetWidth) { tally(); list.paint() } })
   /** What was on screen before, to tell a list that was changed from another one. */
   let was: unknown
   const fresh = () => {
@@ -106,7 +110,7 @@ export function songs(box: HTMLElement, ridge = false): View {
     if (same) { at = clamp(at, 0, Math.max(0, lib.items.length - 1)); body.scrollTop = y; list.paint() } else { at = Math.max(0, lib.at(player.mine)); list.show(at, true) }
     if (!lib.items.length) $('.long', body).append(el`<p class="none">${lib.pick.list && !lib.q && lib.picked().length === 1 ? 'Nothing on this playlist yet.' : 'Nothing matches. Clear the search or a pick.'}</p>`)
     chips.replaceChildren(...lib.picked().map(({ k, v, say }) => { const b = el`<button aria-label="Stop showing only ${say}">${say} ×</button>`; b.onclick = () => lib.set(k, v); return b }))
-    count.textContent = many(lib.items.length, 'song') + (box.offsetWidth > 620 ? `, ${long(total(lib.items))}` : '')
+    tally()
     if (document.activeElement !== find) find.value = lib.q
     draw()
   }
@@ -134,8 +138,12 @@ export function songs(box: HTMLElement, ridge = false): View {
   body.onkeydown = (e) => {
     const page = Math.max(1, Math.floor(body.clientHeight / H) - 1), d = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, Home: -1e9, End: 1e9 }[e.key]
     if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { const to = at + Number(d); if (lib.ordered && !lib.q && lib.items[to]) { const i = at; at = to; shift(i, to) } }
-    else if (e.ctrlKey || e.shiftKey || e.altKey) return
-    else if (d) { at = clamp(at + d, 0, Math.max(0, lib.items.length - 1)); list.show(at) } else if (e.key === 'Enter' && lib.items[at]) act(lib.items, at)
+    else if (e.ctrlKey && e.code === 'KeyA' && lib.items.length) pickAll()
+    else if (e.key === 'Escape' && pickedSongs().length) unpick()
+    else if (e.ctrlKey || e.altKey) return
+    else if (d && lib.items.length) { if (e.shiftKey && !pickedSongs().length) pickFrom(at); at = clamp(at + d, 0, lib.items.length - 1); if (e.shiftKey) pickTo(at); else unpick(); list.show(at) }
+    else if (e.shiftKey) return
+    else if (e.key === 'Enter' && lib.items[at]) { const l = amongPicked(lib.items[at]); if (l.length) player.play(l); else act(lib.items, at) }
     else return
     e.preventDefault()
   }

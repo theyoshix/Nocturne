@@ -346,10 +346,13 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
 
   // ---- things being tried out
   const trying: Page = {
-    id: 'trying', name: 'Experiments', icon: 'flask', say: () => (store.prefs.frame !== 'off' || store.prefs.apart ? [store.prefs.frame !== 'off' && FRAMES[store.prefs.frame][0], store.prefs.apart && 'Now playing accent'].filter(Boolean).join(', ') : 'All off'), stage: () => framePictures(pref('frame')), cards: [
+    id: 'trying', name: 'Experiments', icon: 'flask', say: () => (store.prefs.frame !== 'off' || store.prefs.apart || store.prefs.lit ? [store.prefs.frame !== 'off' && FRAMES[store.prefs.frame][0], store.prefs.apart && 'Now playing accent', store.prefs.lit && 'Cover light'].filter(Boolean).join(', ') : 'All off'), stage: () => framePictures(pref('frame')), cards: [
       { title: 'Frames', wide: true, rows: [
         doing('Frame style', () => FRAMES[store.prefs.frame][1], () => button('Turn off', () => setPrefs({ frame: 'off', apart: false }), () => store.prefs.frame === 'off' && !store.prefs.apart), { also: 'frame edge outline corner tab step gap broken album experiment' }),
         row('Now playing accent', 'Gives Now playing its own frame.', pref('apart'), toggle, { also: 'corner frame playing different' }),
+      ] },
+      { title: 'Light', wide: true, rows: [
+        row('Cover light', 'The playing cover colors the panes and the room.', pref('lit'), toggle, { also: 'album art color accent glow tint ambient experiment' }),
       ] },
     ],
   }

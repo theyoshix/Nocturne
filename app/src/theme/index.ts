@@ -63,13 +63,31 @@ const shone = new Map<string, string>()
 /** A cover's color as a small dot on a pane. It can be fainter than words, but it has to be seen. */
 export function shine(c: string): string { let v = shone.get(c); if (!v) { v = c ? readable(c, look, 3.4) : ink('accent'); shone.set(c, v) } return v }
 
+/** EXPERIMENT: Cover light. The playing cover's colors stand in for the look's own, except in looks that take them from the cover anyway.
+ *  To take it out again: `lit`, `light`, `LIT` and `glows` here, `lit` in store.ts, main.ts and settings/pages.ts, and `.cast` in styles.css. */
+let lit = false
+const mixed = (t: string, percent: number, own: string) => `color-mix(in srgb, var(--${t}) ${percent}%, ${own})`
+/** What goes back to being worked out from the main colors, where a look has chosen something else. */
+const LIT: Part[] = ['selected-a', 'selected-b', 'on-selected', 'hill', 'hill-line', 'hill-now', 'wave-left', 'block', 'block-now', 'moon-dark', 'moon-glow', 'lyric-now', 'room-wall', 'room-sky', 'room-dusk', 'room-floor']
+const glows = (id: LookId) => lit && !!album[0] && !takes(id)
+function glowing(t: Token, own: string, l: Look): string {
+  if (t === 'accent') return 'var(--album-a)'
+  if (t === 'accent-deep') return 'var(--album-b)'
+  if (t === 'edge') return mixed('album-a', 80, 'transparent')
+  if (t === 'rule') return mixed('album-a', 18, 'transparent')
+  // On an OLED screen black stays black.
+  if (!l.shape.drift && (t === 'head' || t === 'panel' || t === 'menu')) return mixed('album-a', t === 'head' ? 20 : 5, own)
+  return LIT.includes(t as Part) ? PARTS[t as Part][1] : own
+}
+
 /** Gives an element, and everything in it, the colors and shapes of a look. */
 export function dress(on: HTMLElement, id: LookId) {
   const l: Look = LOOKS[id], own = mine[id] ?? {}
   const set = (k: string, v: string) => on.style.setProperty(`--${k}`, v)
   set('album-a', album[0] ? readable(album[0], id) : l.key.accent.startsWith('var') ? readable(LOOKS.hologram.key.accent, id) : l.key.accent)
   set('album-b', album[1] ? readable(album[1], id) : 'var(--album-a)')
-  for (const t of TOKENS) set(t, own[t] ?? (t in KEYS ? l.key[t as keyof typeof KEYS] : l.part?.[t as Part] ?? PARTS[t as Part][1]))
+  const glow = on === root && glows(id)
+  for (const t of TOKENS) { const v = t in KEYS ? l.key[t as keyof typeof KEYS] : l.part?.[t as Part] ?? PARTS[t as Part][1]; set(t, own[t] ?? (glow ? glowing(t, v, l) : v)) }
   const s = cornered(l.shape)
   on.dataset.frame = s.frame ?? 'line'
   for (const [k, v] of Object.entries({ corner: s.corner, cut: s.cut, 'edge-width': s.edge, small: s.small, 'small-cut': s.smallCut, display: `${s.display}, 'Saira Semi Condensed', sans-serif` })) set(`shape-${k}`, v)
@@ -82,10 +100,22 @@ function put() {
 }
 
 /** Does this look take its colors from the cover that's playing? */
-const tinted = () => [...Object.values(LOOKS[look].key), ...Object.values(('part' in LOOKS[look] && LOOKS[look].part) || {}), ...Object.values(mine[look] ?? {})].some((v) => v.includes('--album'))
+function takes(id: LookId) { const l: Look = LOOKS[id]; return [...Object.values(l.key), ...Object.values(l.part ?? {}), ...Object.values(mine[id] ?? {})].some((v) => v.includes('--album')) }
 
 export function wear(id: LookId, own: Changes = mine) { look = id in LOOKS ? id : 'hologram'; mine = own; put() }
-export function tint(colors: readonly string[]) { if (colors.join() === album.join()) return; album = colors; if (tinted()) put() }
+export function tint(colors: readonly string[]) { if (colors.join() === album.join()) return; album = colors; if (!lit && !takes(look)) return
+  clearTimeout(fading); clearTimeout(faded)
+  if (!root.classList.contains('lit') || document.body.classList.contains('still') || document.hidden) return put()
+  // Styles fade to the new colors by themselves. Drawings are made again halfway there, and once it's done.
+  dress(root, look)
+  fading = window.setTimeout(again, FADE / 2); faded = window.setTimeout(again, FADE + 400)
+}
+root.addEventListener('transitionend', (e) => { if (e.target !== root || !e.propertyName.startsWith('--album')) return; clearTimeout(fading); clearTimeout(faded); faded = window.setTimeout(again) })
+const FADE = 900
+let fading = 0, faded = 0
+const again = () => { seen.clear(); shone.clear(); for (const f of heard) f() }
+/** Turns Cover light on or off. */
+export function light(on: boolean) { if (lit === on) return; lit = on; put(); requestAnimationFrame(() => root.classList.toggle('lit', on)) }
 /** Changes one color of the look you're wearing. Without a color, it goes back to how it came. */
 export function recolor(t: Token, color?: string) { const l = { ...mine[look] }; if (color) l[t] = color; else delete l[t]; mine = { ...mine, [look]: l }; put() }
 export function reset() { mine = { ...mine, [look]: {} }; put() }

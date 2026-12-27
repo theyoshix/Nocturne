@@ -19,7 +19,7 @@ for (const f of files) {
     // In code only quoted words can be colors; in styles only what follows a colon.
     const words = css ? code.replace(/url\([^)]*\)|'[^']*'/g, '').replace(/(^|[{;}])[^:{};]*(?=\{)/g, '$1') : [...code.matchAll(/'([a-z]+)'/gi)].map((m) => m[1]).join(' ')
     for (const m of [...code.matchAll(literal), ...words.matchAll(named)]) bad.push(`${f}:${i + 1}  ${m[0]} is written in. Use a token from src/theme/tokens.ts`)
-    if (css) for (const m of code.matchAll(/var\(--([\w-]+)/g)) if (!known.has(m[1]) && !own.has(m[1]) && !m[1].startsWith('shape-') && !m[1].startsWith('at-')) bad.push(`${f}:${i + 1}  --${m[1]} isn't a token`)
+    if (css) for (const m of code.matchAll(/var\(--([\w-]+)/g)) if (!known.has(m[1]) && !own.has(m[1]) && !m[1].startsWith('shape-') && !m[1].startsWith('album-') && !m[1].startsWith('at-')) bad.push(`${f}:${i + 1}  --${m[1]} isn't a token`)
   })
 }
 // Nothing of the browser's own: src/native.ts and src/theme/picker.ts have ours.

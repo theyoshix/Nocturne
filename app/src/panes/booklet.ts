@@ -1,5 +1,6 @@
 // Booklet: chapters like sleeve notes. The cover stays beside its songs while you read through them.
 import { act, albumMenu, groupMenu, marked, marks, tap, trackMenu } from '../actions'
+import { amongPicked, isPicked, pickAll, pickFrom, picking, pickedSongs, picks, pickTo, unpick } from '../chosen'
 import { $, $$, clamp, el, html, icon, time } from '../dom'
 import { COLUMNS, cover, lib, summary, value, type Album, type Track } from '../library'
 import { onMenu } from '../menu'
@@ -14,7 +15,8 @@ export function booklet(box: HTMLElement): View {
   const by = $('.sb', box), read = $('.rd', box), page = $('.pg', box), rail = $('.rl', box), live = new Map<Chapter, HTMLElement>()
   let chapters: Chapter[] = [], sel = -1, art = 130, /** What a chapter has above its songs. */ head = 58
 
-  const mark = () => { for (const n of $$('.sg', page)) { const i = Number(n.dataset.i); n.classList.toggle('on', lib.items[i] === player.mine); n.classList.toggle('at', i === sel) } }
+  const mark = () => { for (const n of $$('.sg', page)) { const i = Number(n.dataset.i); n.classList.toggle('on', lib.items[i] === player.mine); n.classList.toggle('at', i === sel); n.classList.toggle('sel', isPicked(lib.items[i])) } }
+  picks.add(() => { if (box.offsetWidth) mark() })
   const build = (c: Chapter) => {
     const covers = [...new Set(c.list.map((t) => t.album))].slice(0, 4), numbers = c.album && (lib.sort.k === 'plays' || lib.sort.k === 'bpm' || lib.sort.k === 'added')
     const e = el`<section class="ch" style="top:${c.y}px;height:${c.h - 26}px">
@@ -66,7 +68,7 @@ export function booklet(box: HTMLElement): View {
     const i = Number(s.dataset.i)
     if (marked(e, lib.items[i])) return
     sel = i
-    if (t.closest('.plus')) player.nextUp(lib.items[sel]); else tap(e, lib.items, sel)
+    if (t.closest('.plus')) { const l = amongPicked(lib.items[sel]); player.nextUp(...(l.length ? l : [lib.items[sel]])) } else if (!picking(e, sel)) tap(e, lib.items, sel)
     mark()
   }
   onMenu(read, (e) => {
@@ -74,14 +76,17 @@ export function booklet(box: HTMLElement): View {
     if (s) sel = Number(s.dataset.i)
     const i = sel, t = lib.items[i]
     if (!t || (!s && e.button === 2)) return null
+    if (!isPicked(t)) unpick()
     mark()
     return { ...trackMenu(t, () => player.play(lib.items, i), i), by: $(`[data-i="${i}"]`, page) }
   })
   read.addEventListener('scroll', paint, { passive: true })
   read.onkeydown = (e) => {
     const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]
-    if (e.ctrlKey || e.shiftKey || e.altKey) return
-    if (d) { sel = clamp((sel < 0 ? lib.at(player.mine) : sel) + d, 0, lib.items.length - 1); const n = $(`[data-i="${sel}"]`, page); if (n) n.scrollIntoView({ block: 'nearest' }); else go(sel, true); paint(); mark() } else if (e.key === 'Enter' && lib.items[sel]) act(lib.items, sel)
+    if (e.ctrlKey && e.code === 'KeyA' && lib.items.length) { pickAll(); return e.preventDefault() }
+    if (e.key === 'Escape' && pickedSongs().length) { unpick(); return e.preventDefault() }
+    if (e.ctrlKey || e.altKey || (e.shiftKey && !d)) return
+    if (d) { const was = Math.max(0, sel < 0 ? lib.at(player.mine) : sel); if (e.shiftKey && !pickedSongs().length) pickFrom(was); sel = clamp(was + d, 0, lib.items.length - 1); if (e.shiftKey) pickTo(sel); else unpick(); const n = $(`[data-i="${sel}"]`, page); if (n) n.scrollIntoView({ block: 'nearest' }); else go(sel, true); paint(); mark() } else if (e.key === 'Enter' && lib.items[sel]) { const l = amongPicked(lib.items[sel]); if (l.length) player.play(l); else act(lib.items, sel) }
     else return
     e.preventDefault()
   }

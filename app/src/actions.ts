@@ -1,6 +1,7 @@
 // What can be done with a song, an album or a whole group of songs. Every pane's right-click menu is put together here.
 import { backend, EPISODE, type Episode, type Show, type Station, type Want } from './backend'
 import { ask, sure } from './ask'
+import { amongPicked, pickedSongs, unpick } from './chosen'
 import { html, icon, long, many, tell } from './dom'
 import { genreOf, lib, summary, type Album, type Picked, type Pick, type Track } from './library'
 import { openMenu, type Item, type Menu } from './menu'
@@ -117,8 +118,12 @@ export const covers = (a: Album): Item[] => [
   { say: 'Restore original cover', off: !a.own, run: () => void backend.dropCover(a.id).then((x) => lib.swap(x), oops) },
 ]
 
-/** `i` is its place in the list on screen, if that's where it was clicked. */
-export const trackMenu = (t: Track, play: () => void, i = -1): Menu => ({ title: t.title, items: [given([t]), { say: 'Play', run: play }, ...queueing([t]), '-', ...about(t), ...(i >= 0 && lib.items.length > 1 ? [tags(lib.items, `Edit tags of all ${lib.items.length.toLocaleString()}…`)] : []), ...placing(i)] })
+/** Takes several songs off the playlist that's being shown. */
+const takeOff = (l: List, songs: Track[]) => { const gone = new Set(songs.map((t) => t.id)); void lib.keepList({ ...l, ids: l.ids.filter((id) => !gone.has(id)) }) }
+/** For several songs that were picked together. */
+const severalMenu = (l: Track[]): Menu => { const on = lib.ordered; return { title: many(l.length, 'song'), items: [given(l), { say: 'Play', run: () => player.play(l) }, ...queueing(l), '-', lists(l), tags(l), ...(on && !on.smart ? ['-' as const, { say: `Take off “${on.name}”`, run: () => takeOff(on, l) }] : []), '-', { say: 'Select none', note: 'Esc', run: unpick }] } }
+/** `i` is its place in the list on screen, if that's where it was clicked. If it's one of several that were picked, the menu's for all of them. */
+export const trackMenu = (t: Track, play: () => void, i = -1): Menu => (i >= 0 && amongPicked(t).length ? severalMenu(pickedSongs()) : { title: t.title, items: [given([t]), { say: 'Play', run: play }, ...queueing([t]), '-', ...about(t), ...(i >= 0 && lib.items.length > 1 ? [tags(lib.items, `Edit tags of all ${lib.items.length.toLocaleString()}…`)] : []), ...placing(i)] })
 /** The song that's on. */
 export const nowMenu = (t: Track): Menu => visiting(t) ? guestMenu(visiting(t)!) : player.pod?.track === t ? episodeMenu(player.pod.e) : airing(t) ? stationMenu(airing(t)!) : ({ title: t.title, items: [given([t]), { say: player.on ? 'Pause' : 'Play', run: () => player.toggle() }, { say: 'Restart', run: () => player.seek(0) }, stopping(), '-', ...about(t), '-', ...covers(t.album)] })
 const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => tell('Copied.', false), oops)
@@ -204,7 +209,7 @@ export function queueMenu(n: number): Menu | null {
   // The queue may have moved on by the time something's chosen.
   const still = (f: () => void) => () => { if (player.queue[n] === t) f() }
   const after = n > player.i
-  return { title: t.title, items: [given([t]), { say: 'Play now', run: still(() => player.jump(n)) }, { say: 'Play next', off: n === player.i + 1, run: still(() => { if (n > player.i) player.remove(n); player.nextUp(t) }) }, { say: 'Remove from queue', off: !after, run: still(() => player.remove(n)) }, '-', ...about(t)] }
+  return { title: t.title, items: [given([t]), { say: 'Play now', run: still(() => player.jump(n)) }, { say: 'Play next', off: n === player.i + 1, run: still(() => { if (n > player.i) player.remove(n); player.nextUp(t) }) }, { say: 'Remove from queue', off: !after, run: still(() => player.remove(n)) }, { say: 'Undo queue change', note: 'Ctrl Z', off: !player.undoable, run: () => player.undo() }, '-', ...about(t)] }
 }
 export const albumMenu = (a: Album): Menu => ({ title: a.title, items: [given(a.tracks), { say: 'Play', note: many(a.tracks.length, 'song'), run: () => player.play(a.tracks) }, ...queueing(a.tracks), lists(a.tracks, a.title), tags(a.tracks), '-', { say: 'Show only this album', run: () => lib.only('album', a) }, { say: `Only ${a.artist}`, off: !a.tracks.some((t) => t.artist === a.artist), run: () => lib.only('artist', a.artist) }, '-', ...covers(a)] })
 export const groupMenu = (title: string, l: Track[], show?: () => void): Menu => ({ title, items: [{ say: 'Play', note: many(l.length, 'song'), off: !l.length, run: () => player.play(l) }, ...(l.length ? [...queueing(l), lists(l, title), tags(l)] : []), ...(show ? ['-' as const, { say: 'Show in Songs', run: show }] : [])] })

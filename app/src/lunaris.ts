@@ -160,7 +160,7 @@ const TOOLS: Tool[] = [
         const x = songs(c.ids), was = !player.aside && player.queue.length ? { l: player.queue.map((t) => t.id), id: player.track?.id, t: player.t, on: player.on } : null
         if (!x.length) return false
         player.play(x)
-        return was && (() => { const q = songs(was.l), mixed = player.shuffle; player.shuffle = false; player.play(q, Math.max(0, q.findIndex((t) => t.id === was.id))); player.shuffle = mixed; player.seek(was.t); if (!was.on) player.toggle(false) })
+        return was && (() => { const q = songs(was.l), mixed = player.shuffle; player.shuffle = false; player.play(q, Math.max(0, q.findIndex((t) => t.id === was.id)), false); player.shuffle = mixed; player.seek(was.t); if (!was.on) player.toggle(false) })
       },
     }, `playing ${summary(l)}`)
   } },
