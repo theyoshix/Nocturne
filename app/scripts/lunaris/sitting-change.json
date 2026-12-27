@@ -1,0 +1,60 @@
+{
+ "like": "sitting.json",
+ "to": "../../src/luna/lunaris-change.webp",
+ "crop": [
+  8,
+  4,
+  176,
+  198
+ ],
+ "wiggle": null,
+ "poses": null,
+ "between": null,
+ "beside": null,
+ "scene": [
+  "../../../art/Lunaris Pixel/Outfits/Changing/boots 1 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/boots 2 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/kick 0 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/kick 1 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/kick 2 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/kick 3 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/kick 4 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/kick 5 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/one off 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/pulls 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/pulls harder 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/pop 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/drops 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/lifts 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/puts down 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/socks 1 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/socks 2 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/leans 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/wiggles 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/one sock 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/other sock 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/bare 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/holds 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/stuffs 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/bare 1 200px.png",
+  "../../../art/Lunaris Pixel/Outfits/Changing/bare 2 200px.png"
+ ],
+ "front": {
+  "in": [
+   124,
+   118,
+   142,
+   141
+  ],
+  "of": [
+   "kick 0",
+   "kick 1",
+   "kick 2",
+   "kick 3",
+   "kick 4",
+   "kick 5",
+   "leans",
+   "wiggles"
+  ]
+ }
+}

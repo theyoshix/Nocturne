@@ -680,11 +680,11 @@ fn room(w: WebviewWindow) -> f32 { w.hwnd().map_or(1.0, |h| bright::room(HWND(h.
 /// `night` is what's worn at night instead, if that goes by the time.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn sit(app: State<App>, w: WebviewWindow, n: usize, place: String, size: u8, id: String, file: String, night: Option<String>, dry: bool) -> Res<()> {
+fn sit(app: State<App>, w: WebviewWindow, n: usize, place: String, size: u8, id: String, file: String, night: Option<String>, dry: bool, glide: bool) -> Res<()> {
     let place = match &*place { "slim" => Some(sitting::Place::Slim), "free" => Some(sitting::Place::Free), _ => None };
     let art = |file: &str| -> Res<Option<Vec<u8>>> { Ok(if place.is_none() { None } else if id.is_empty() { Some(sitting::outfit(file)) } else { Some(mascots::picture(&app.lib.dir, &id, file)?) }) };
     let (art, night) = (art(&file)?, match &night { Some(f) => art(f)?, None => None });
-    if let Ok(h) = w.hwnd() { sitting::set(n.min(1), HWND(h.0 as _), place, size, art, night, dry, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }, &app.lib, &app.engine.sh) }
+    if let Ok(h) = w.hwnd() { sitting::set(n.min(1), HWND(h.0 as _), place, size, art, night, dry, glide, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }, &app.lib, &app.engine.sh) }
     Ok(())
 }
 

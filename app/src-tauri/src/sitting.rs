@@ -12,6 +12,58 @@ use windows::{Win32::{Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT,
 const ART: &[u8] = include_bytes!("../../src/luna/lunaris-sitting.webp");
 /// Lunaris without her boots, by what src/luna/who.ts calls it, or as usual.
 pub fn outfit(name: &str) -> Vec<u8> { match name { "socks" => include_bytes!("../../src/luna/lunaris-socks.webp") as &[u8], "bare" => include_bytes!("../../src/luna/lunaris-bare.webp"), _ => ART }.to_vec() }
+/// Her changing from one of those into another, and in what order those pictures go: scripts/changing.py makes both.
+const CHANGING: &[u8] = include_bytes!("../../src/luna/lunaris-change.webp");
+const ORDER: &str = include_str!("../../src/luna/lunaris-change.json");
+/// How many parts come before those pictures.
+const ACTS: usize = 14;
+/// Which of her outfits it is, from boots to bare feet, or none of them if it's somebody else.
+fn which(art: Option<&[u8]>) -> Option<usize> { match art { None => Some(0), Some(a) => ["boots", "socks", "bare"].iter().position(|n| outfit(n) == a) } }
+/// A picture, for how many milliseconds, which face, and how many dots her head's down.
+type Step = [u16; 4];
+/// How she gets from one to another, one thing after the other. src/luna/sitting.ts does the same.
+fn steps(from: usize, to: usize) -> Vec<Step> {
+    let Ok(all) = serde_json::from_str::<std::collections::HashMap<String, Vec<Step>>>(ORDER) else { return vec![] };
+    let l = |n: &str| all.get(n).cloned().unwrap_or_default();
+    // From boots to bare feet, or back, she doesn't get up in between.
+    let both = |a: &str, b: &str| { let mut a = l(a); a.pop(); a.extend(l(b).into_iter().skip(1)); a };
+    match (from, to) { (0, 1) => l("boots off"), (1, 2) => l("socks off"), (0, 2) => both("boots off", "socks off"), (2, 1) => l("socks on"), (1, 0) => l("boots on"), (2, 0) => both("socks on", "boots on"), _ => vec![] }
+}
+/// Her on the way to other clothes.
+struct Act { steps: Vec<Step>, to: usize, since: Instant, sway: u8, swung: Instant }
+/// Her lying down, by scripts/napping.py: nine tails from left to right, the umbrella, her legs by what she wears, and the rest of her, which is
+/// asleep, smiling, flicking an ear, or yawning in two ways.
+const NAPPING: &[u8] = include_bytes!("../../src/luna/lunaris-nap.webp");
+const NAP_PARTS: usize = 18;
+const LONG: usize = 190;
+/// And her stretching, by scripts/stretching.py: five tails, her legs by what she wears, and her upper bodies. The order is an upper body, for how many
+/// milliseconds, and which tail.
+const STRETCHING: &[u8] = include_bytes!("../../src/luna/lunaris-stretch.webp");
+#[derive(serde::Deserialize, Default)]
+struct Airs { stretch: Vec<[u32; 3]>, rubs: Vec<[u32; 3]> }
+fn airs() -> &'static Airs { static A: OnceLock<Airs> = OnceLock::new(); A.get_or_init(|| serde_json::from_str(include_str!("../../src/luna/lunaris-stretch.json")).unwrap_or_default()) }
+/// Which one it is after `u` milliseconds: the tail, her upper body, and for how long that's good.
+fn plays(mut u: u64, l: &[[u32; 3]]) -> Option<(usize, usize, u64)> { for &[top, ms, tail] in l { if u < ms as u64 { return Some((tail as usize, top as usize, ms as u64 - u + 1)) } u -= ms as u64 } None }
+fn long(l: &[[u32; 3]]) -> u64 { l.iter().map(|s| s[1] as u64).sum() }
+/// Her asleep: since when, since when she's awake again and whether she'd slept a while, which legs those are, and whether it's only a stretch.
+struct Nap { since: Instant, woke: Option<(Instant, bool)>, legs: usize, just: bool, /** Somebody woke her, so she's up right away. */ brief: bool }
+/// How long each picture of a yawn takes, before and after.
+const YAWN: [u64; 3] = [500, 1100, 500];
+const WAKES: [u64; 3] = [250, 650, 300];
+fn yawn(mut u: u64, l: [u64; 3]) -> Option<(usize, usize, u64)> { for (i, ms) in l.into_iter().enumerate() { if u < ms { return Some((1, 3 + i % 2, ms - u + 1)) } u -= ms } None }
+/// What she does while she dreams, `t` seconds in: where her tail is, which face, and for how many milliseconds. src/luna/sitting.ts does the same.
+fn dream(t: f64) -> (usize, usize, u64) {
+    const LONG: f64 = 6.0;
+    let n = (t / LONG).floor() as i64;
+    let (u, r) = (t - n as f64 * LONG - dice(n * 5 + 3) * 3.0, dice(n * 7 + 2));
+    let (over, right, smile) = (n % 5 == 4, n / 5 % 2 == 1, (dice(n * 3 + 1) < 0.45) as usize);
+    let side = |k: usize| if right { 8 - k } else { k };
+    if u < 0.0 { return (side(1), smile, (-u * 1000.0) as u64 + 1) }
+    let (every, way): (f64, &[usize]) = if over { (0.17, &[2, 3, 4, 5, 6, 7, 8, 8]) } else if r < 0.65 { (0.11, &[2, 3, 2, 1, 0, 0]) } else if r < 0.9 { (0.12, &[1, 1, 1]) } else { (0.12, &[]) };
+    let i = (u / every) as usize;
+    let Some(k) = way.get(i) else { return (side(if over { 7 } else { 1 }), smile, (((n + 1) as f64 * LONG - t) * 1000.0).max(0.0) as u64 + 1) };
+    (side(*k), if !over && r >= 0.65 && i % 2 == 0 { 2 } else { smile }, (((i + 1) as f64 * every - u) * 1000.0).max(0.0) as u64 + 1)
+}
 /// How many parts a picture has, the row she sits on, and where her hand and her legs end. Everybody's are the same.
 const PARTS: usize = 14;
 /// There can be more: with the toes up, all of her but the head, hugging her knees and kneeling, three on the way to each of those, and an
@@ -48,6 +100,8 @@ fn late() -> bool { let h = HOUR.load(Relaxed); night(if h < 0 { unsafe { GetLoc
 fn night(h: isize) -> bool { !(7..21).contains(&h) }
 
 // ---- how she sits
+/// Four to seven minutes from now.
+fn later() -> Instant { Instant::now() + Duration::from_secs(if cfg!(debug_assertions) { 40 } else { 240 + unsafe { GetLocalTime() }.wMilliseconds as u64 * 180 / 1000 }) }
 /// Which of the parts are showing, and how many dots her head's down. `legs` are still, or one of them kicks. 3 and 4 are the same kicks where
 /// it's quiet, which are only her toes if she has any to show. At 5 she hugs her knees, at 6 she kneels, and at 7 she's asleep. Without those pictures she
 /// sits as usual, except that 5 is her toes. From 8 on she's on her way to hugging her knees, and from 11 on to kneeling: see `Way`.
@@ -160,23 +214,33 @@ fn think(n: usize, me: isize, lib: Arc<Library>, sh: Arc<Shared>) {
 struct Art { px: Vec<[u8; 4]>, w: usize, h: usize, toes: bool, /** There's something on the way to those poses. */ moves: bool, beside: bool,
     /** How many rows higher she is when she kneels, so that's on the edge she sits on. Hugging her knees she still sits on it, with her feet a bit in front. */ rise: Option<[usize; 8]> }
 impl Art {
-    fn new(art: &[u8]) -> Option<Art> {
+    fn new(art: &[u8]) -> Option<Art> { Art::read(art, false) }
+    fn read(art: &[u8], acts: bool) -> Option<Art> {
         let i = image::load_from_memory(art).ok()?.into_rgba8();
         let (w, h, n) = (i.width() as usize, HIGH, i.height() as usize / HIGH);
         // A mascot's is somebody else's, so it can be anything.
-        if !(WIDE..=400).contains(&w) || i.height() as usize != h * n || ![PARTS, TOES + 1, MOVES, BESIDE, BESIDE + 1].contains(&n) { return None }
+        if !(WIDE..=400).contains(&w) || i.height() as usize != h * n || !(if acts { n > ACTS || n == NAP_PARTS } else { [PARTS, TOES + 1, MOVES, BESIDE, BESIDE + 1].contains(&n) }) { return None }
         // Only what's below her middle counts.
         let low = |part: usize| (0..h).rev().find(|y| (w - WIDE..w - WIDE + 88).any(|x| i.get_pixel(x as u32, (part * h + y) as u32)[3] > 127)).map_or(0, |y| y.saturating_sub(SEAT as usize + 1));
-        let rise = (n > POSE).then(|| { let b = low(POSE + 1); if n < BESIDE { [0, b, 0, 0, 0, 0, 0, 0] } else { [0, b, 0, 0, 0, 0, low(MOVES + 4), low(MOVES + 5)] } });
+        let rise = (n > POSE && !acts).then(|| { let b = low(POSE + 1); if n < BESIDE { [0, b, 0, 0, 0, 0, 0, 0] } else { [0, b, 0, 0, 0, 0, low(MOVES + 4), low(MOVES + 5)] } });
         Some(Art { px: i.pixels().map(|p| if p[3] > 127 { [p[2], p[1], p[0], 255] } else { [0; 4] }).collect(), w, h, toes: n > PARTS, moves: n >= BESIDE, beside: n > BESIDE, rise })
     }
     /// Puts her together, every dot `dot` pixels wide and high.
     fn draw(&self, l: Look, dot: usize, to: &mut [u8]) {
-        let (size, mut all) = (self.w * self.h, vec![[0u8; 4]; self.w * self.h]);
         let (pose, up) = match (l.legs, self.rise) { (5 | 7, Some(r)) => (Some(POSE), r[0]), (6, Some(r)) => (Some(POSE + 1), r[1]), (k @ 8..14, Some(r)) => (Some(MOVES + k as usize - 8), r[k as usize - 6]), _ => (None, 0) };
         let legs = match l.legs { k @ 0..3 => 5 + k as usize, 3..6 if self.toes => TOES, 14 if self.beside => TOES, k @ 3..5 => 3 + k as usize, _ => 5 };
         let third = match pose { Some(_) if self.beside => (BESIDE, up), Some(p) => (p, 0), _ => (8 + l.down as usize, 0) };
-        for (part, low) in [(l.sway as usize, 0), (pose.unwrap_or(legs), 0), third, (10 + l.head as usize, l.nod as usize)] {
+        self.lay(&[(l.sway as usize, 0), (pose.unwrap_or(legs), 0), third, (10 + l.head as usize, l.nod as usize)], up, dot, to);
+    }
+    /// The same for one of the pictures of her changing.
+    fn act(&self, sway: u8, [act, _, head, nod]: Step, dot: usize, to: &mut [u8]) { self.lay(&[(sway as usize, 0), (ACTS + act as usize, 0), (10 + head as usize, nod as usize)], 0, dot, to) }
+    /// And for her lying down.
+    fn nap(&self, (tail, top): (usize, usize), legs: usize, umbrella: bool, dot: usize, to: &mut [u8]) { let l = [(9, 0), (10 + legs, 0), (tail, 0), (13 + top, 0)]; self.lay(&l[!umbrella as usize..], 0, dot, to) }
+    fn stretch(&self, (tail, top): (usize, usize), legs: usize, dot: usize, to: &mut [u8]) { self.lay(&[(tail, 0), (5 + legs, 0), (8 + top, 0)], 0, dot, to) }
+    /// Every part, and how many rows lower it goes.
+    fn lay(&self, parts: &[(usize, usize)], up: usize, dot: usize, to: &mut [u8]) {
+        let (size, mut all) = (self.w * self.h, vec![[0u8; 4]; self.w * self.h]);
+        for &(part, low) in parts {
             let from = &self.px[part * size..][up.saturating_sub(low) * self.w..size];
             for (a, b) in all[low.saturating_sub(up) * self.w..].iter_mut().zip(from) { if b[3] > 0 { *a = *b } }
         }
@@ -228,7 +292,7 @@ pub enum Place { /** On the slim window, and clicks go through her. */ Slim, /**
 #[derive(Clone, Copy)]
 struct Along { right: bool, by: f64 }
 struct Sit {
-    n: usize, /** There's no room for the umbrella. */ low: bool, /** Dressed for indoors, so it's put away. */ dry: bool, /** Somebody touched her feet. */ shy: Option<Instant>, /** Whether her knees are up because of a click, or down though she's asleep. None is as it comes. */ tucked: Option<bool>, way: Way, since: Instant, me: HWND, /** What she wears by day and at night, if that goes by the time. */ wardrobe: Option<[Vec<u8>; 2]>, art_is: Option<Vec<u8>>, art: Art, dot: usize, size: u8, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8,
+    n: usize, /** There's no room for the umbrella. */ low: bool, /** Dressed for indoors, so it's put away. */ dry: bool, /** Somebody touched her feet. */ shy: Option<Instant>, /** Whether her knees are up because of a click, or down though she's asleep. None is as it comes. */ tucked: Option<bool>, way: Way, since: Instant, me: HWND, /** What she wears by day and at night, if that goes by the time. */ wardrobe: Option<[Vec<u8>; 2]>, art_is: Option<Vec<u8>>, art: Art, act: Option<Act>, nap: Option<Nap>, /** When she'd like a stretch in between. */ due: Instant, /** Things may move. */ glide: bool, dot: usize, size: u8, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8,
     place: Place, /** Nocturne's own window, the one she's been put on, and the one she's on for now. */ home: HWND, seat: HWND, on: HWND, along: Along,
     look: Look, solid: u8, shown: bool, at: (i32, i32), hop: Option<((i32, i32), Instant)>, held: Option<(POINT, (i32, i32), bool)>, glad: Option<Instant>,
     hooks: Vec<HWINEVENTHOOK>, hooked: HWND, /** What's in front of her on the slim window, from its top left corner: left, top, right and bottom. */ front: Vec<[i32; 4]>,
@@ -239,13 +303,13 @@ pub static OPEN: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 /// Has her sit down somewhere, or leave. `n` is which of the two it is. Only on the main thread.
 #[allow(clippy::too_many_arguments)]
-pub fn set(n: usize, home: HWND, place: Option<Place>, size: u8, art: Option<Vec<u8>>, at_night: Option<Vec<u8>>, dry: bool, solid: u8, lib: &Arc<Library>, sh: &Arc<Shared>) {
+pub fn set(n: usize, home: HWND, place: Option<Place>, size: u8, art: Option<Vec<u8>>, at_night: Option<Vec<u8>>, dry: bool, glide: bool, solid: u8, lib: &Arc<Library>, sh: &Arc<Shared>) {
     let Some(place) = place else { TURN[n].fetch_add(1, Relaxed); drop(HER.with_borrow_mut(|h| h[n].take())); return };
     let wardrobe = art.clone().zip(at_night).map(|(day, night)| [day, night]);
     let art = match &wardrobe { Some([_, night]) if late() => Some(night.clone()), _ => art };
     if HER.with_borrow(|h| h[n].as_ref().is_some_and(|h| h.place != place)) { drop(HER.with_borrow_mut(|h| h[n].take())) }
     // Other clothes, or somebody else: they stay where they are.
-    if HER.with_borrow_mut(|h| h[n].as_mut().is_some_and(|h| h.art_is != art && !h.wear(art.clone()))) { drop(HER.with_borrow_mut(|h| h[n].take())) }
+    if HER.with_borrow_mut(|h| h[n].as_mut().is_some_and(|h| { h.glide = glide; h.art_is != art && !h.waits(&wardrobe) && !h.dress(art.clone()) })) { drop(HER.with_borrow_mut(|h| h[n].take())) }
     if HER.with_borrow(|h| h[n].is_none()) {
         let Some(s) = Sit::new(n, home, place, size, art, solid) else { eprintln!("she couldn't sit down"); return };
         think(n, s.me.0 as isize, lib.clone(), sh.clone());
@@ -253,7 +317,7 @@ pub fn set(n: usize, home: HWND, place: Option<Place>, size: u8, art: Option<Vec
     }
     with(|s| if s.n == n {
         s.home = home; s.size = size; s.wardrobe = wardrobe.clone();
-        if s.dry != dry { s.dry = dry; s.paint() }
+        if s.dry != dry { s.dry = dry; if s.act.is_none() { s.paint() } }
         if place == Place::Slim || !real(s.seat) { s.seat = home }
         s.settle();
     });
@@ -291,7 +355,7 @@ impl Sit {
         CLASS.get_or_init(|| unsafe { RegisterClassW(&WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(hears), hCursor: LoadCursorW(None, IDC_HAND).unwrap_or_default(), lpszClassName: w!("NocturneSitting"), ..Default::default() }) });
         let through = if place == Place::Slim { WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
         let me = unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | through, w!("NocturneSitting"), w!("Nocturne"), WS_POPUP, 0, 0, 1, 1, None, None, None, None) }.unwrap_or_default();
-        let s = Sit { n, low: false, dry: false, shy: None, tucked: None, way: Way::default(), since: Instant::now(), me, wardrobe: None, art_is, art, dot, size, dc, bmp, old, bits, place, home, seat: home, on: HWND::default(), along: Along { right: false, by: 0.0 }, look: Look { sway: 2, legs: 0, down: false, head: AWAKE, nod: 0 },
+        let s = Sit { n, low: false, dry: false, shy: None, tucked: None, way: Way::default(), since: Instant::now(), me, wardrobe: None, art_is, art, act: None, nap: None, due: later(), glide: true, dot, size, dc, bmp, old, bits, place, home, seat: home, on: HWND::default(), along: Along { right: false, by: 0.0 }, look: Look { sway: 2, legs: 0, down: false, head: AWAKE, nod: 0 },
             solid: if place == Place::Slim { solid } else { 255 }, shown: false, at: (0, 0), hop: None, held: None, glad: None, hooks: vec![], hooked: HWND::default(), front: vec![] };
         if me.is_invalid() { return None }
         unsafe { SetTimer(Some(me), DRESS, CLOCK, None) };
@@ -367,7 +431,13 @@ impl Sit {
         }
     }
     /// How far what's put down next to her goes, to the left of where she starts.
-    fn left(&self) -> i32 { ((self.art.w - WIDE) * self.dot) as i32 }
+    fn left(&self) -> i32 {
+        let by = ((self.art.w - WIDE) * self.dot) as i32;
+        // Lying down she stays on the window.
+        if self.art.w != LONG || self.nap.is_none() || self.held.is_some() || !real(self.on) { return by }
+        let (r, x) = (frame(self.on), self.at.0 - by);
+        self.at.0 - x.clamp(r.left, (r.right - (self.art.w * self.dot) as i32).max(r.left))
+    }
     fn go(&self, (x, y): (i32, i32)) { let _ = unsafe { SetWindowPos(self.me, None, x - self.left(), y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE) }; }
     fn show(&mut self, on: bool) {
         if on == self.shown { return }
@@ -390,21 +460,117 @@ impl Sit {
         let now = &w[late() as usize];
         if self.held.is_some() || self.art_is.as_ref() == Some(now) { return }
         let now = now.clone();
-        if self.wear(Some(now)) { self.settle() }
+        // Asleep she stays the way she is, and does it once she's awake.
+        if self.nods(&now) { return }
+        if self.dress(Some(now)) { self.settle() }
+    }
+    /// Whether she'd rather sleep than change into that.
+    fn nods(&self, to: &[u8]) -> bool { self.shown && self.glide && (self.look.legs == 7 || self.nap.is_some()) && which(self.art_is.as_deref()).is_some() && which(Some(to)).is_some() }
+    /// It's only the time of day that's changed, not what she's been told to wear.
+    fn waits(&self, wardrobe: &Option<[Vec<u8>; 2]>) -> bool { wardrobe.as_ref().is_some_and(|w| self.wardrobe.as_ref() == Some(w) && self.nods(&w[late() as usize])) }
+    /// Puts something else on. If it's Lunaris and she can be seen, she does that herself, one thing after the other.
+    fn dress(&mut self, art_is: Option<Vec<u8>>) -> bool {
+        // She's at it. What's next comes after that.
+        if self.act.is_some() && self.shown && which(art_is.as_deref()).is_some() { self.art_is = art_is; return true }
+        self.act = None;
+        self.nap = None;
+        let l = match (which(self.art_is.as_deref()), which(art_is.as_deref())) { (Some(a), Some(b)) if self.shown && self.glide && self.held.is_none() => (steps(a, b), b), _ => (vec![], 0) };
+        if l.0.is_empty() || !self.begin(l.0, l.1) { return self.wear(art_is) }
+        self.art_is = art_is;
+        true
+    }
+    fn begin(&mut self, steps: Vec<Step>, to: usize) -> bool {
+        let Some(art) = Art::read(CHANGING, true) else { return false };
+        self.act = Some(Act { steps, to, since: Instant::now(), sway: 2, swung: Instant::now() });
+        if !self.put(art) { self.act = None; return false }
+        true
+    }
+    /// The next picture of her changing, or what's after that. Says whether she's still at it.
+    fn acts(&mut self) -> bool {
+        let Some(a) = &mut self.act else { return false };
+        let since = a.since.elapsed().as_millis() as u64;
+        let mut left = since;
+        let step = a.steps.iter().find(|s| { let on = left < s[1] as u64; if !on { left -= s[1] as u64 } on }).copied();
+        let Some(step) = step else {
+            let to = a.to;
+            self.act = None;
+            let next = which(self.art_is.as_deref()).unwrap_or(to);
+            // Something else has been chosen by now.
+            if next != to && self.begin(steps(to, next), next) { return true }
+            let on = self.art_is.clone();
+            return self.wear(on);
+        };
+        // Her tail goes on, one step at a time.
+        if a.swung.elapsed().as_millis() > 110 { a.swung = Instant::now(); let want = (2.0 + 2.0 * (since as f64 / 540.0).sin()).round() as u8; a.sway = if want > a.sway { a.sway + 1 } else if want < a.sway { a.sway - 1 } else { want } }
+        let sway = a.sway;
+        unsafe { SetTimer(Some(self.me), MOVE, (step[1] as u64 - left).clamp(1, 110) as u32, None) };
+        let (w, h) = (self.art.w * self.dot, self.art.h * self.dot);
+        self.art.act(sway, step, self.dot, unsafe { std::slice::from_raw_parts_mut(self.bits, w * h * 4) });
+        self.flip();
+        true
+    }
+    /// Stretches, lies down when she's asleep, and dreams. Says whether that's what she's doing.
+    fn naps(&mut self) -> bool {
+        let lies = self.look.legs == 7 && self.tucked != Some(false) && self.front.is_empty() && { let r = frame(self.on); r.right - r.left >= (LONG * self.dot) as i32 };
+        let Some(nap) = &mut self.nap else {
+            // In between it's where it's quiet, or after a while anywhere.
+            let just = !lies && self.glide && self.tucked.is_none() && self.held.is_none() && self.front.is_empty() && self.look.legs != 7 && { let now = Instant::now(); now > self.due && (matches!(self.look.legs, 3 | 4 | 14) || (self.look.legs > 0 && now > self.due + Duration::from_secs(if cfg!(debug_assertions) { 0 } else { 120 }))) };
+            let (true, Some(legs)) = (lies || just, which(self.art_is.as_deref())) else { return false };
+            let Some(art) = Art::read(if self.glide { STRETCHING } else { NAPPING }, true) else { return false };
+            self.nap = Some(Nap { since: Instant::now(), woke: None, legs, just, brief: false });
+            if !self.put(art) { self.nap = None; return false }
+            return true
+        };
+        let ms = |i: Instant| i.elapsed().as_millis() as u64;
+        let (u, a) = (ms(nap.since), airs());
+        let first = long(&a.stretch);
+        // Whether she's up, and what of her it is.
+        let (air, bed) = (|l: Option<(usize, usize, u64)>| l.map(|l| (true, l)), |l: Option<(usize, usize, u64)>| l.map(|l| (false, l)));
+        let now = if nap.just { if self.glide { air(plays(u, &a.stretch)) } else { None } }
+        else if lies {
+            nap.woke = None;
+            if !self.glide { bed(Some((1, 1, 0))) } else { air(plays(u, &a.stretch)).or_else(|| bed(yawn(u - first, YAWN).or_else(|| Some(dream((u - first - YAWN.iter().sum::<u64>()) as f64 / 1000.0))))) }
+        } else if !self.glide || (nap.woke.is_none() && u < first) { None } else {
+            let (woke, slept) = *nap.woke.get_or_insert_with(|| (Instant::now(), u > 30_000));
+            let v = ms(woke);
+            bed(yawn(v, WAKES)).or_else(|| { if !slept || nap.brief { return None } let v = v - WAKES.iter().sum::<u64>(); air(plays(v, &a.rubs).or_else(|| plays(v - long(&a.rubs), &a.stretch))) })
+        };
+        let legs = nap.legs;
+        let Some((up, (tail, top, next))) = now else {
+            self.nap = None; self.due = later();
+            let on = self.art_is.clone();
+            return self.wear(on)
+        };
+        // Those are two pictures.
+        if up == (self.art.w == LONG) {
+            if Art::read(if up { STRETCHING } else { NAPPING }, true).is_some_and(|art| self.put(art)) { return true }
+            self.nap = None;
+            return false
+        }
+        if next > 0 { unsafe { SetTimer(Some(self.me), MOVE, next as u32, None) }; }
+        let (w, h) = (self.art.w * self.dot, self.art.h * self.dot);
+        let bits = unsafe { std::slice::from_raw_parts_mut(self.bits, w * h * 4) };
+        if up { self.art.stretch((tail, top), legs, self.dot, bits) } else { self.art.nap((tail, top), legs, !self.low && !self.dry, self.dot, bits) }
+        self.flip();
+        true
     }
     fn wear(&mut self, art_is: Option<Vec<u8>>) -> bool {
         let Some(art) = Art::new(art_is.as_deref().unwrap_or(ART)) else { return false };
+        self.art_is = art_is;
+        self.put(art)
+    }
+    fn put(&mut self, art: Art) -> bool {
         let Some(new) = sheet(art.w * self.dot, art.h * self.dot) else { return false };
         self.clear();
-        ((self.dc, self.bmp, self.old, self.bits), self.art, self.art_is) = (new, art, art_is);
+        ((self.dc, self.bmp, self.old, self.bits), self.art) = (new, art);
         self.paint();
         if self.hop.is_none() && self.held.is_none() { self.go(self.at) }
         true
     }
     /// Knees up if they're down, and down if they're up, which they are too while she's asleep.
-    fn tuck(&mut self) { let nap = self.look.legs == 7; let up = !self.tucked.unwrap_or(nap); self.tucked = (up != nap).then_some(up) }
+    fn tuck(&mut self) { let nap = self.look.legs == 7; if let Some(n) = &mut self.nap { n.brief = true } let up = !self.tucked.unwrap_or(nap); self.tucked = (up != nap).then_some(up) }
     fn paint(&mut self) {
-        if !self.shown { return }
+        if !self.shown || self.acts() || self.naps() { return }
         let mut l = self.look;
         // She likes being clicked on.
         if self.glad.is_some_and(|g| g.elapsed().as_secs_f32() < 2.0) { l.head = HAPPY }
@@ -419,6 +585,12 @@ impl Sit {
         let (w, h) = (self.art.w * self.dot, self.art.h * self.dot);
         let bits = unsafe { std::slice::from_raw_parts_mut(self.bits, w * h * 4) };
         self.art.draw(l, self.dot, bits);
+        self.flip();
+    }
+    /// Shows what's been drawn.
+    fn flip(&mut self) {
+        let (w, h) = (self.art.w * self.dot, self.art.h * self.dot);
+        let bits = unsafe { std::slice::from_raw_parts_mut(self.bits, w * h * 4) };
         if !self.front.is_empty() { let r = frame(self.on); cut(bits, w, h, &self.front, (r.left - self.at.0 + self.left(), r.top - self.at.1)) }
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: self.solid, AlphaFormat: AC_SRC_ALPHA as u8 };
         let _ = unsafe { UpdateLayeredWindow(self.me, None, None, Some(&SIZE { cx: w as i32, cy: h as i32 }), Some(self.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA) };
@@ -521,6 +693,38 @@ mod tests {
     use super::*;
     #[test]
     fn night_is_from_nine_to_seven() { assert_eq!([0, 6, 7, 12, 20, 21, 23].map(night), [true, true, false, false, false, true, true]) }
+    #[test]
+    fn she_changes_one_thing_after_the_other() {
+        let a = Art::read(CHANGING, true).unwrap();
+        assert!(Art::new(CHANGING).is_none() && which(None) == Some(0) && which(Some(&outfit("bare"))) == Some(2) && which(Some(b"no")).is_none());
+        for from in 0..3 { for to in 0..3 {
+            let l = steps(from, to);
+            assert_eq!(l.is_empty(), from == to);
+            for s in l { assert!((ACTS + s[0] as usize) * HIGH * a.w < a.px.len() && s[1] > 0 && s[2] < 4 && s[3] < 3, "{s:?}") }
+        } }
+        assert!(steps(0, 2).len() == steps(0, 1).len() + steps(1, 2).len() - 2);
+    }
+    #[test]
+    fn she_dreams() {
+        let a = Art::read(NAPPING, true).unwrap();
+        assert!(a.px.len() == NAP_PARTS * HIGH * a.w && a.w == 190 && Art::new(NAPPING).is_none());
+        // Her tail never jumps, and goes all the way over sometimes. Most of the time nothing moves.
+        let (mut t, mut was, mut seen, mut busy) = (0.0, 1usize, [false; 9], 0);
+        while t < 300.0 { let (tail, top, ms) = dream(t); assert!(tail.abs_diff(was) <= 2 && top < 3 && ms > 0 && ms < 9100, "{t}: {was} to {tail}, {top}, {ms}"); if ms < 180 { busy += ms } seen[tail] = true; was = tail; t += ms as f64 / 1000.0; }
+        assert!(seen.iter().all(|s| *s) && busy < 60_000, "{seen:?} {busy}");
+        assert_eq!((yawn(0, YAWN).unwrap().1, yawn(600, YAWN).unwrap().1, yawn(2100, YAWN)), (3, 4, None));
+        let draw = |tail, legs, up| { let mut v = vec![0; a.w * a.h * 4]; a.nap((tail, 0), legs, up, 1, &mut v); v };
+        assert!(draw(1, 0, true) != draw(1, 0, false) && draw(1, 0, true) != draw(1, 1, true) && draw(1, 0, true) != draw(2, 0, true));
+    }
+    #[test]
+    fn she_stretches() {
+        let (a, l) = (Art::read(STRETCHING, true).unwrap(), airs());
+        assert!(a.w != LONG && Art::new(STRETCHING).is_none() && !l.stretch.is_empty() && !l.rubs.is_empty());
+        for s in l.stretch.iter().chain(&l.rubs) { assert!(s[1] > 0 && s[2] < 5 && (8 + s[0] as usize + 1) * HIGH * a.w <= a.px.len(), "{s:?}") }
+        assert!(plays(0, &l.stretch).is_some() && plays(long(&l.stretch) - 1, &l.stretch).is_some() && plays(long(&l.stretch), &l.stretch).is_none());
+        let draw = |top, legs| { let mut v = vec![0; a.w * a.h * 4]; a.stretch((2, top), legs, 1, &mut v); v };
+        assert!(draw(0, 0) != draw(2, 0) && draw(2, 0) != draw(2, 1) && draw(2, 1) != draw(2, 2));
+    }
     #[test]
     fn she_gets_there_step_by_step() {
         let (mut w, still) = (Way::default(), Look { sway: 2, legs: 0, down: true, head: AWAKE, nod: 0 });

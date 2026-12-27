@@ -271,7 +271,7 @@ export interface Backend {
   /** Lunaris, holding on to the top of the slim window. */
   peek(on: boolean, glide: boolean, id: string, file: string): void
   /** Them again, sitting: on the slim window, or wherever they've been put. */
-  sit(n: 0 | 1, place: 'slim' | 'free' | '', size: number, id: string, file: string, night: string | null, dry: boolean): void
+  sit(n: 0 | 1, place: 'slim' | 'free' | '', size: number, id: string, file: string, night: string | null, dry: boolean, glide: boolean): void
   /** How many times as bright as white the screen can go. */
   room(): Promise<number>
   /** What's in front of them on the slim window: left, top, right and bottom, in the screen's own pixels. */
@@ -398,7 +398,7 @@ async function tauri(): Promise<Backend> {
     jump: (i) => send('jump', { i }), last: (on) => send('last', { on }), seek: (at) => send('seek', { at }), play: (on) => send('play', { on }), repeat: (how) => send('repeat', { how }), volume: (v) => send('volume', { v }),
     devices: () => invoke('devices'),
     audio: (set, keep) => send('audio', { set, keep }), showData: () => send('show_data'),
-    small: (to) => invoke('small', { to }), clipboard: () => invoke('clipboard'), veil: (solid, through, glide) => invoke('veil', { solid, through, glide }), peek: (on, glide, id, file) => send('peek', { on, glide, id, file }), sit: (n, place, size, id, file, night, dry) => send('sit', { n, place, size, id, file, night, dry }), behind: (front) => send('behind', { front }), room: () => invoke('room'), swap: (plan) => invoke('swap', { plan }),
+    small: (to) => invoke('small', { to }), clipboard: () => invoke('clipboard'), veil: (solid, through, glide) => invoke('veil', { solid, through, glide }), peek: (on, glide, id, file) => send('peek', { on, glide, id, file }), sit: (n, place, size, id, file, night, dry, glide) => send('sit', { n, place, size, id, file, night, dry, glide }), behind: (front) => send('behind', { front }), room: () => invoke('room'), swap: (plan) => invoke('swap', { plan }),
     mascots: () => invoke('mascots'), dropMascot: (id) => invoke('drop_mascot', { id }), mascot: (id, file) => convertFileSrc(`${data}\\mascots\\${id}\\${file}.webp`),
     async addMascot() { const path = await open({ title: 'Choose a mascot', filters: [{ name: 'Mascots', extensions: ['mascot'] }] }); return path ? invoke('add_mascot', { path }) : null },
     window(what) { const w = getCurrentWindow(); void (what === 'min' ? w.minimize() : what === 'max' ? w.toggleMaximize() : what === 'drag' ? w.startDragging() : w.close()) },

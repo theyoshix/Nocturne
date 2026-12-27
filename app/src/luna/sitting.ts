@@ -3,24 +3,29 @@
 import { known } from '../theater/mood'
 import { player } from '../player'
 import { store } from '../store'
+import order from './lunaris-change.json'
+import changing from './lunaris-change.webp'
+import napping from './lunaris-nap.webp'
+import airs from './lunaris-stretch.json'
+import stretching from './lunaris-stretch.webp'
 
-export const WIDE = 144, HIGH = 194, /** The row she sits on, how far her hand reaches, and how many rows are free above her once the umbrella's down. */ SEAT = 143, HAND = 112, FOLD = 36
-const PARTS = 14, /** There can be more: with the toes up, all of them but the head, hugging their knees and kneeling, three on the way to each of those, and an umbrella put down next to them. */ TOES = 14, POSE = 15, MOVES = 17, BESIDE = 23, AWAKE = 0, ASLEEP = 1, FLICK = 3
+export const WIDE = 144, /** How wide she is lying down. */ LONG = 190, HIGH = 194, /** The row she sits on, how far her hand reaches, and how many rows are free above her once the umbrella's down. */ SEAT = 143, HAND = 112, FOLD = 36
+const PARTS = 14, /** There can be more: with the toes up, all of them but the head, hugging their knees and kneeling, three on the way to each of those, and an umbrella put down next to them. */ TOES = 14, POSE = 15, MOVES = 17, BESIDE = 23, /** What she does while she changes, after the head that comes first in all of them. */ ACTS = 14, AWAKE = 0, ASLEEP = 1, FLICK = 3
 export const HAPPY = 2
 /** Which of the parts are showing, and how many dots her head's down. `legs` are still, or one of them kicks. 3 and 4 are the same kicks where
  *  it's quiet, which are only her toes if she has any to show. At 5 she hugs her knees, at 6 she kneels, and at 7 she's asleep. Without those pictures
  *  she sits as usual, except that 5 is her toes. From 8 on she's on her way to hugging her knees, and from 11 on to kneeling: see `mover`. At 14 she
  *  taps her boots, if she has them on. */
-export interface Look { sway: number; legs: number; down: boolean; head: number; nod: number }
+export interface Look { sway: number; legs: number; down: boolean; head: number; nod: number; /** Which picture of her changing it is, which leaves out `legs` and `down`. */ act?: number; /** Lying down, what of her it is: see `lie`. */ nap?: number; /** And stretching: see `reach`. */ up?: number }
 export const CALM: Look = { sway: 3, legs: 0, down: false, head: AWAKE, nod: 0 }
 
 /** Something that puts her together, once her picture is here. */
-export async function sheet(src: string) {
+export async function sheet(src: string, acts = false) {
   const img = new Image()
   img.crossOrigin = 'anonymous'; img.src = src
   await img.decode()
   const wide = img.width, parts = img.height / HIGH, toes = parts > TOES
-  if (wide < WIDE || wide > 400 || ![PARTS, TOES + 1, MOVES, BESIDE, BESIDE + 1].includes(parts)) throw Error('that picture isn’t made for sitting')
+  if (wide < WIDE || wide > 400 || (acts ? parts <= ACTS || parts % 1 : ![PARTS, TOES + 1, MOVES, BESIDE, BESIDE + 1].includes(parts))) throw Error('that picture isn’t made for sitting')
   const pen = new OffscreenCanvas(wide, img.height).getContext('2d', { willReadFrequently: true })!
   pen.drawImage(img, 0, 0)
   const all = new Uint32Array(pen.getImageData(0, 0, wide, img.height).data.buffer), size = wide * HIGH
@@ -31,37 +36,60 @@ export async function sheet(src: string) {
   const rise = parts > POSE ? [0, low(POSE + 1), ...(moves ? [0, 0, 0, 0, low(MOVES + 4), low(MOVES + 5)] : [])] : null
   const build = (from: Uint32Array) => { const out = new Uint32Array(size), bytes = new Uint8Array(out.buffer); return (l: Look) => { out.fill(0); join(all, from, out, l, wide, toes, rise, parts > BESIDE); return bytes } }
   /** The umbrella's own light, if it has any: the mean of what's bright and not red on it, 0 to 1. */
-  const lit = [...all.subarray(8 * size, 9 * size)].filter((p) => p >>> 24 > 127).map((p) => [p & 255, (p >> 8) & 255, (p >> 16) & 255]).filter(([r, g, b]) => Math.min(g, b) - r > 115)
+  const shade = src === napping ? NAP.umbrella : 8, lit = [...all.subarray(shade * size, (shade + 1) * size)].filter((p) => p >>> 24 > 127).map((p) => [p & 255, (p >> 8) & 255, (p >> 16) & 255]).filter(([r, g, b]) => Math.min(g, b) - r > 115)
   const halo = [0, 1, 2].map((k) => lit.reduce((sum, c) => sum + c[k], 0) / Math.max(1, lit.length) / 255)
-  return Object.assign(build(all), { halo, /** How wide it is. More than usual means there's something next to them, on the left. */ wide, toes, poses: !!rise, moves, /** The same, but which way every dot faces. */ bumps: () => build(relief(all)) })
+  return Object.assign(build(all), { halo, /** How wide it is. More than usual means there's something next to them, on the left. */ wide, toes, poses: !!rise, moves, /** The same, but which way every dot faces. */ bumps: () => (src === napping || src === stretching ? lain(all, wide, src === napping) : build(relief(all))) })
+}
+/** What the parts of her lying down are, by scripts/napping.py: nine tails from left to right, the umbrella, her legs by what she wears, and the rest
+ *  of her, which is asleep, smiling, flicking an ear, or yawning in two ways. */
+const NAP = { umbrella: 9, legs: 10, top: 13 }
+const lie = (tail: number, legs: number, top: number, umbrella: boolean): Look => ({ ...CALM, down: !umbrella, nap: tail | (legs << 4) | (top << 6) | (+umbrella << 9) })
+const lies = (n: number) => [...(n >> 9 ? [NAP.umbrella] : []), NAP.legs + ((n >> 4) & 3), n & 15, NAP.top + ((n >> 6) & 7)]
+/** And of her stretching, by scripts/stretching.py: five tails, her legs by what she wears, and her upper bodies. */
+const reach = (tail: number, legs: number, top: number): Look => ({ ...CALM, down: true, up: tail | (legs << 3) | (top << 5) })
+const reaches = (n: number) => [n & 7, 5 + ((n >> 3) & 3), 8 + (n >> 5)]
+/** Which way her dots face when she lies there or stretches, which is worked out when it's asked for. */
+function lain(all: Uint32Array, wide: number, bed: boolean) {
+  const size = wide * HIGH, out = new Uint32Array(size), bytes = new Uint8Array(out.buffer), is = new Uint8Array(size), dots = new Uint32Array(size)
+  return (l: Look) => {
+    is.fill(0); out.fill(0)
+    for (const part of bed ? lies(l.nap ?? 0) : reaches(l.up ?? 0)) for (let i = 0, k = part * size; i < size; i++) if (all[k + i] >>> 24 > 127) { is[i] = bed && part === NAP.umbrella ? 2 : 1; dots[i] = all[k + i] }
+    round(is, dots, wide, (i, v) => { out[i] = v })
+    return bytes
+  }
 }
 /** Lays the parts over each other. `all` says where there's anything. */
 function join(all: Uint32Array, from: Uint32Array, out: Uint32Array, l: Look, wide: number, toes: boolean, rise: number[] | null, beside: boolean) {
   const size = wide * HIGH, one = l.legs > 7 ? l.legs - 6 : +(l.legs === 6), pose = rise && l.legs > 4 && l.legs < 14, up = pose ? rise[one] : 0, legs = l.legs < 3 ? 5 + l.legs : l.legs === 14 && beside ? TOES : l.legs > 5 ? 5 : toes ? TOES : l.legs === 5 ? 5 : 3 + l.legs
-  for (const [part, by] of pose ? [[l.sway, 0], [POSE + one, 0], ...(beside ? [[BESIDE, up]] : []), [10 + l.head, l.nod]] : [[l.sway, 0], [legs, 0], [8 + +l.down, 0], [10 + l.head, l.nod]]) for (let low = by - up, k = part * size, i = Math.max(0, -low) * wide; i < size - Math.max(0, low) * wide; i++) if (all[k + i] >>> 24 > 127) out[i + low * wide] = from[k + i]
+  for (const [part, by] of l.nap !== undefined ? lies(l.nap).map((q) => [q, 0]) : l.up !== undefined ? reaches(l.up).map((q) => [q, 0]) : l.act !== undefined ? [[l.sway, 0], [ACTS + l.act, 0], [10 + l.head, l.nod]] : pose ? [[l.sway, 0], [POSE + one, 0], ...(beside ? [[BESIDE, up]] : []), [10 + l.head, l.nod]] : [[l.sway, 0], [legs, 0], [8 + +l.down, 0], [10 + l.head, l.nod]]) for (let low = by - up, k = part * size, i = Math.max(0, -low) * wide; i < size - Math.max(0, low) * wide; i++) if (all[k + i] >>> 24 > 127) out[i + low * wide] = from[k + i]
 }
 /** Makes a flat picture round, so light can come from somewhere: it swells from its edges, and what's painted lighter stands out a bit. Each
  *  part's looked at where it belongs, with the others around it, or there'd be an edge wherever two of them meet. The umbrella's a thing of its
  *  own. Red and green say which way a dot faces, and blue whether it's the umbrella. */
 function relief(all: Uint32Array): Uint32Array {
-  const size = WIDE * HIGH, out = new Uint32Array(all.length), is = new Uint8Array(size), dots = new Uint32Array(size), far = new Float32Array(size), high = new Float32Array(size), ROUND = 13, BRIM = 68
+  const size = WIDE * HIGH, out = new Uint32Array(all.length), is = new Uint8Array(size), dots = new Uint32Array(size), BRIM = 68
   for (let part = 0; part < PARTS; part++) {
     const o = part * size
     is.fill(0)
     // The one that's looked at goes on last, so all of it can be seen.
     for (const q of [3, 5, part === 9 ? 9 : 8, 10, part]) for (let i = 0; i < size; i++) if (all[q * size + i] >>> 24 > 127) { is[i] = q === 8 && i < BRIM * WIDE ? 2 : 1; dots[i] = all[q * size + i] }
+    round(is, dots, WIDE, (i, v) => { if (all[o + i] >>> 24 > 127) out[o + i] = v })
+  }
+  return out
+}
+/** Says which way every dot there is faces. */
+function round(is: Uint8Array, dots: Uint32Array, WIDE: number, put: (i: number, v: number) => void) {
+    const size = WIDE * HIGH, ROUND = 13, far = new Float32Array(size), high = new Float32Array(size)
     // How far it is to the edge: once from the top left, and once from the bottom right.
     const next = (i: number, x: number, y: number, by: number) => { const u = (i % WIDE) + x, v = Math.floor(i / WIDE) + y, k = i + x + y * WIDE; return (u < 0 || v < 0 || u >= WIDE || v >= HIGH || is[k] !== is[i] ? 0 : far[k]) + by }
     for (let i = 0; i < size; i++) far[i] = is[i] && Math.min(ROUND, next(i, -1, 0, 1), next(i, 0, -1, 1), next(i, -1, -1, 1.41), next(i, 1, -1, 1.41))
     for (let i = size - 1; i >= 0; i--) if (is[i]) far[i] = Math.min(far[i], next(i, 1, 0, 1), next(i, 0, 1, 1), next(i, 1, 1, 1.41), next(i, -1, 1, 1.41))
     for (let i = 0; i < size; i++) { const p = dots[i], k = 1 - far[i] / ROUND; high[i] = is[i] ? ROUND * Math.sqrt(1 - k * k) + ((p & 255) * 0.3 + ((p >> 8) & 255) * 0.59 + ((p >> 16) & 255) * 0.11) * 0.014 : 0 }
-    for (let i = 0; i < size; i++) if (all[o + i] >>> 24 > 127) {
+    for (let i = 0; i < size; i++) if (is[i]) {
       const x = i % WIDE, y = (i - x) / WIDE, at = (u: number, v: number) => (u < 0 || v < 0 || u >= WIDE || v >= HIGH || is[v * WIDE + u] !== is[i] ? 0 : high[v * WIDE + u])
       const dx = (at(x - 1, y) - at(x + 1, y)) * 0.5 + (at(x - 2, y) - at(x + 2, y)) * 0.15, dy = (at(x, y - 1) - at(x, y + 1)) * 0.5 + (at(x, y - 2) - at(x, y + 2)) * 0.15, l = Math.hypot(dx, dy, 1)
-      out[o + i] = ((255 << 24) | ((is[i] === 2 ? 255 : 0) << 16) | (Math.round((dy / l) * 127 + 128) << 8) | Math.round((dx / l) * 127 + 128)) >>> 0
+      put(i, ((255 << 24) | ((is[i] === 2 ? 255 : 0) << 16) | (Math.round((dy / l) * 127 + 128) << 8) | Math.round((dx / l) * 127 + 128)) >>> 0)
     }
-  }
-  return out
 }
 /** Has them get to another pose instead of just being in it. Give it how they should sit, and it changes that to how far they are, and says in how
  *  many milliseconds to ask again, or 0 once they're there. src-tauri/src/sitting.rs does the same. */
@@ -83,7 +111,72 @@ export function mover() {
     return at !== to ? Math.max(1, due - t) : at && t < there ? there - t : 0
   }
 }
+/** What she does while she dreams, `t` seconds in: where her tail is, which face, and for how many milliseconds it stays that way. Mostly nothing. Her
+ *  tail twitches now and then, or an ear does, and about twice a minute it goes all the way over to the other side. */
+function dream(t: number) {
+  const LONG = 6, n = Math.floor(t / LONG), u = t - n * LONG - dice(n * 5 + 3) * 3, r = dice(n * 7 + 2), over = n % 5 === 4, right = Math.floor(n / 5) % 2 === 1, smile = +(dice(n * 3 + 1) < 0.45)
+  const side = (k: number) => (right ? 8 - k : k), next = (n + 1) * LONG * 1000 - t * 1000 + 1
+  if (u < 0) return { tail: side(1), top: smile, ms: -u * 1000 + 1 }
+  const [every, way] = over ? [0.17, [2, 3, 4, 5, 6, 7, 8, 8]] : r < 0.65 ? [0.11, [2, 3, 2, 1, 0, 0]] : [0.12, r < 0.9 ? [1, 1, 1] : []], i = Math.floor(u / every)
+  if (i >= way.length) return { tail: side(over ? 7 : 1), top: smile, ms: next }
+  return { tail: side(way[i]), top: !over && r >= 0.65 && i % 2 === 0 ? 2 : smile, ms: ((i + 1) * every - u) * 1000 + 1 }
+}
+/** Has Lunaris go to sleep: a stretch, a yawn, and then she dreams. Asked for a look like `change` is, but `put` can be another one each time. Once she's
+ *  no longer `asleep` she yawns, and after more than a moment's sleep she rubs an eye and stretches too. With `just` that's all she does, once. */
+export async function nap(as: string, just = false) {
+  const [bed, air] = await Promise.all([sheet(napping, true), sheet(stretching, true)]), legs = Math.max(0, WEARS.indexOf(as))
+  let since = 0, woke = 0, slept = false
+  type Now = { look: Look; ms: number }
+  const plays = (u: number, l: number[][]): Now | null => { for (const [top, ms, tail] of l) { if (u < ms) return { look: reach(tail, legs, top), ms: ms - u + 1 }; u -= ms } return null }
+  const yawn = (u: number, l: number[], umbrella: boolean): Now | null => { for (let i = 0; i < l.length; i++) { if (u < l[i]) return { look: lie(1, legs, 3 + (i % 2), umbrella), ms: l[i] - u + 1 }; u -= l[i] } return null }
+  const FIRST = airs.stretch.reduce((n, s) => n + s[1], 0)
+  const step = (t: number, asleep: boolean, umbrella: boolean, calm: boolean): Now | null => {
+    since ||= t
+    const u = t - since
+    if (just) return calm ? null : plays(u, airs.stretch)
+    if (!asleep) {
+      // She hadn't even lain down yet.
+      if (!woke && u < FIRST) return null
+      if (!woke) { woke = t; slept = u > 30000 }
+      return calm ? null : yawn(t - woke, [250, 650, 300], umbrella) ?? (slept && !it.brief ? plays(t - woke - 1200, [...airs.rubs, ...airs.stretch]) : null)
+    }
+    woke = 0
+    if (calm) return { look: lie(1, legs, 1, umbrella), ms: 0 }
+    const first = plays(u, airs.stretch) ?? yawn(u - FIRST, [500, 1100, 500], umbrella)
+    if (first) return first
+    const d = dream((u - FIRST - 2100) / 1000)
+    return { look: lie(d.tail, legs, d.top, umbrella), ms: d.ms }
+  }
+  const it = { put: air, /** Somebody woke her, so she's up right away. */ brief: false, now(t: number, asleep: boolean, umbrella: boolean, calm: boolean) { const a = step(t, asleep, umbrella, calm); if (a) it.put = a.look.up === undefined ? bed : air; return a } }
+  return it
+}
 export type Sheet = Awaited<ReturnType<typeof sheet>>
+const WEARS = ['boots', 'socks', 'bare']
+/** How Lunaris gets out of one outfit and into another, one thing after the other: a picture, for how many milliseconds, which face, and how many
+ *  dots her head's down. scripts/changing.py makes it. */
+const steps = (from: string, to: string): number[][] => {
+  const way = [order['boots off'], order['socks off']], back = [order['boots on'], order['socks on']], a = WEARS.indexOf(from), b = WEARS.indexOf(to)
+  if (a < 0 || b < 0 || a === b) return []
+  // Barefoot to boots she doesn't get up in between.
+  return b - a === 2 ? [...way[0].slice(0, -1), ...way[1].slice(1)] : a - b === 2 ? [...back[1].slice(0, -1), ...back[0].slice(1)] : b > a ? way[a] : back[b]
+}
+/** Has her change, or gives you null if there's nothing to do. What it gives is asked for a look at any time, which says for how long that's good. */
+export async function change(from: string, to: string) {
+  const l = steps(from, to)
+  if (!l.length) return null
+  const put = await sheet(changing, true)
+  let since = 0, sway = 2, swung = 0
+  return { put, now(t: number, l0: Look): { look: Look; ms: number } | null {
+    since ||= t
+    let left = t - since, i = 0
+    while (i < l.length && left >= l[i][1]) left -= l[i++][1]
+    if (i === l.length) return null
+    // Her tail goes on, one step at a time.
+    if (t - swung > 110) { swung = t; sway += Math.sign(Math.round(2 + 2 * Math.sin((t - since) / 540)) - sway) }
+    const [act, ms, head, nod] = l[i]
+    return { look: { ...CALM, sway, act, head: head || (l0.head === ASLEEP ? ASLEEP : AWAKE), nod }, ms: Math.max(1, Math.min(ms - left, 110)) }
+  } }
+}
 /** A picture of her, sitting still. */
 export async function portrait(src: string, down = false): Promise<string> {
   const c = document.createElement('canvas')

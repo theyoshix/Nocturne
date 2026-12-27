@@ -30,8 +30,10 @@ export function visual(box: HTMLElement): View {
     const s = Math.min(dt, 0.1)
     scene?.draw(mood(s, false), s)
     still = player.on ? 0 : still + dt
-    if (still < 2) ask()
+    if (still < 2) ask(); else dream()
   }
+  let nods = 0
+  const dream = () => { clearTimeout(nods); const ms = scene?.rest?.() ?? 0; if (ms) nods = window.setTimeout(() => { if (scene && seen() && !raf && !hushed && !player.on) { scene.draw(mood(0.001, false), 0.001); dream() } }, ms) }
   /** Whatever's being made right now. */
   let making: Promise<void> = Promise.resolve()
   const ask = () => { raf ||= requestAnimationFrame(loop) }

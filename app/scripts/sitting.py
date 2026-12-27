@@ -18,6 +18,8 @@ parts are. Boxes are [left, top, right, bottom], and the last two aren't in it a
   like   another .json that has everything this one leaves out, for the same drawing in other clothes
   between  for getting there: three pictures on the way to the first of those poses, and three to the second. In the first of each their feet
          still dangle
+  scene    any number of pictures for something she does from beginning to end, instead of all those: see scripts/changing.py
+  front    a box where some of those (`of`) have something in front of the tail, which they come without
   beside   the picture with the umbrella set down, only without it. What's left is put next to them while they sit in another way
 With `wiggle` there's one more part at the end, and with `poses` two more after that, then the six of `between`, and then `beside`. A picture may be wider than the usual 144 dots, for what's put down next to them: that's on
 the left.
@@ -31,10 +33,11 @@ from PIL import Image
 PARTS = ['sway'] * 5 + ['legs'] * 3 + ['umbrella up', 'umbrella down', 'awake', 'asleep', 'happy', 'flick']
 file = Path(sys.argv[1]); c = json.loads(file.read_text('utf8'))
 if 'like' in c: c = json.loads((file.parent / c['like']).read_text('utf8')) | c
-if 'wiggle' in c: PARTS += ['toes']
-if 'poses' in c: PARTS += ['hugging', 'kneeling']
-if 'between' in c: PARTS += [f'{p} {i}' for p in ('hugging', 'kneeling') for i in (1, 2, 3)]
+if c.get('wiggle'): PARTS += ['toes']
+if c.get('poses'): PARTS += ['hugging', 'kneeling']
+if c.get('between'): PARTS += [f'{p} {i}' for p in ('hugging', 'kneeling') for i in (1, 2, 3)]
 if c.get('beside'): PARTS += ['beside']
+PARTS += [Path(p).stem.replace(' 200px', '') for p in c.get('scene', [])]
 pic = lambda n: np.array(Image.open(file.parent / c['art'][n]).convert('RGBA'))
 up, shut, happy, down = (pic(n) for n in ('up', 'shut', 'happy', 'down'))
 H, W = up.shape[:2]
@@ -61,7 +64,7 @@ def over(a, b): o = a.copy(); m = b[..., 3] > 0; o[m] = b[m]; return o
 # With the umbrella set down there's nothing behind the head, so that one shows its shape.
 head = inside(c['head']['in'], c['head'].get('not', ())) & (down[..., 3] > 0)
 body_up, body_down = up.copy(), down.copy(); body_down[inside(c.get('gone', []))] = 0
-poses = [np.array(Image.open(file.parent / p).convert('RGBA')) for p in c.get('poses', []) + c.get('between', [])]
+poses = [np.array(Image.open(file.parent / p).convert('RGBA')) for p in (c.get('poses') or []) + (c.get('between') or []) + c.get('scene', [])]
 if 'bob' in c:
     # What floats comes with `sway`, so a pose keeps only them: the largest piece of it.
     for b in poses:
@@ -83,10 +86,13 @@ for body in (body_up, body_down, *poses):
                 if not left[y + dy, x + dx]: fill[y, x] = body[y + dy, x + dx]; done[y, x] = False; break
         body[:], left = fill, done
 
+# What's in front of the tail stays, even if it's as dark.
+front, scenes = c.get('front', {'in': [0, 0, 0, 0], 'of': []}), [Path(p).stem.replace(' 200px', '') for p in c.get('scene', [])]
+ahead = {id(b): inside([front['in']]) for b, n in zip(poses[len(poses) - len(scenes):], scenes) if n in front['of']}
 sway = [none() for _ in range(5)]
 for s in c['sway']:
     m = inside(s['in'], s.get('not', ())) & (up[..., 3] > 0); a = only(up, m)
-    for b in (body_up, body_down, *poses): b[m & (np.abs(b.astype(int) - up).max(2) < 70)] = 0
+    for b in (body_up, body_down, *poses): b[m & ~ahead.get(id(b), np.zeros_like(m)) & (np.abs(b.astype(int) - up).max(2) < 70)] = 0
     for i in range(5):
         # First every row goes sideways as a whole, and then every column up or down, so nothing tears.
         k, tip = i / 2 - 1, s.get('curl'); b = moved(a, lambda x, y: (round(k * min(1, max(0, (y - s['from']) / s['reach'])) ** 1.5 * s['by']), 0))
@@ -107,7 +113,7 @@ swung = [moved(only(up, m), lambda x, y: (round(min(1, max(0, (y - l['from']) / 
 still = [only(up, m) for m in legs]
 for m in legs: body_up[m] = 0; body_down[m] = 0
 more = []
-if 'wiggle' in c:
+if c.get('wiggle'):
     toes = over(still[0], still[1])
     for x0, y0, x1, y1, dx, dy, *heel in c['wiggle']:
         a = only(toes, inside([[x0, y0, x1, y1]])); m = a[..., 3] > 0

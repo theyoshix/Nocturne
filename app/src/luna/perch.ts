@@ -6,8 +6,8 @@ import { player } from '../player'
 import { moves, setPrefs, store } from '../store'
 import { learn } from '../theater/mood'
 import { onMenu } from '../menu'
-import { CALM, FOLD, HAND, HIGH, mover, SEAT, sheet, sitting, WIDE, type Look, type Sheet } from './sitting'
-import { dressed, pal, who } from './who'
+import { CALM, change, FOLD, HAND, HIGH, LONG, mover, nap as doze, SEAT, sheet, sitting, WIDE, type Look, type Sheet } from './sitting'
+import { dressed, late, pal, who, worn } from './who'
 
 /** A pane, as far as somebody sitting on it cares. */
 export interface Ledge { k: Kind; x: number; y: number; w: number; h: number; e: HTMLElement }
@@ -31,20 +31,68 @@ export function perch(area: HTMLElement, second = false) {
   let pic = pen.createImageData(WIDE, HIGH), dry = false
   let put: Sheet | null = null, asked = '', low = false, ledges: Ledge[] = [], on: Ledge | null = null, timer = 0, was = '', still = 0, glad = 0, held = false, kneels = false, nap = false, rests = 0, hopping: Animation | null = null, /** Whether their knees are up because of a click, or down though they're asleep. Null is as it comes. */ tucked: boolean | null = null
 
+  /** What's on, what's to be worn next, and her on the way to it. */
+  let wearing = '', soon: { of: string; as: string; s: Sheet; dry: boolean; hour: boolean } | null = null, act: Awaited<ReturnType<typeof change>> = null, busy = false, hour = late(), naps: Awaited<ReturnType<typeof doze>> | null = null, /** She's about to, or can't. */ nods = false, /** When she'd like a stretch in between. */ due = 0
+  const later = () => { due = performance.now() + (240 + 180 * Math.random()) * 1000 }
+  later()
+  const shape = (s: Sheet) => { was = ''; cv.width = s.wide; pic = pen.createImageData(s.wide, HIGH); lay() }
+  /** Lying down she's wider, and stays on the pane if she fits. */
+  const lay = () => {
+    const d = dot(), wide = cv.width * d; let by = (WIDE - cv.width) * d
+    if (cv.width === LONG && on) { const x = spot(on).x + by; by += clamp(x, on.x, Math.max(on.x, on.x + on.w - wide)) - x }
+    Object.assign(cv.style, { width: `${wide}px`, marginLeft: `${by}px`, height: `${HIGH * d}px` })
+  }
+  const wear = () => { const n = soon!; soon = null; act = null; naps = null; busy = false; put = n.s; dry = n.dry; wearing = n.of + n.as; hour = n.hour; tucked = null; shape(put) }
+  /** Lunaris changes where you can see it. If it's only got late and she's asleep, she does that once she's awake. */
+  const turn = () => {
+    const n = soon
+    if (!n || busy) return
+    if (n.of || !['boots', 'socks', 'bare'].includes(wearing) || wearing === n.as || !moves() || box.hidden || document.hidden) return wear()
+    if (nap && store.prefs.outfit === 'auto' && n.hour !== hour) return
+    // She finishes stretching first.
+    if (naps && !nap) return
+    busy = true
+    const to = n.as
+    change(wearing, to).then((a) => {
+      if (!a || box.hidden || document.hidden) { if (soon) wear(); return beat() }
+      act = a; naps = null; shape(a.put); wearing = to; beat()
+    }, () => { if (soon) wear(); beat() })
+  }
+
   const move = mover()
-  const draw = (l: Look) => { const now = Object.values(l).join(); if (!put || now === was) return; was = now; pic.data.set(put(l)); pen.putImageData(pic, 0, 0) }
+  const draw = (l: Look) => { const now = Object.values(l).join(); const s = act?.put ?? naps?.put ?? put; if (!s || now === was) return; was = now; pic.data.set(s(l)); pen.putImageData(pic, 0, 0) }
   /** Looks at the music about thirty times a second, and draws only what's changed. Nothing runs once they're asleep, or can't be seen. */
   const beat = () => {
     clearTimeout(timer); timer = 0
     if (box.hidden || document.hidden || !put) return
     const t = performance.now()
     if (player.on) { still = 0; learn() } else still ||= t
-    const calm = !moves(), out = still && t - still > 8000, l = calm ? { ...CALM } : sitting(t / 1000, false, second)
+    const calm = !moves(), out = still > 0 && t - still > 8000, l = calm ? { ...CALM } : sitting(t / 1000, false, second)
+    if (act) {
+      const a = act.now(t, l)
+      if (a) { draw(a.look); timer = window.setTimeout(beat, a.ms); return }
+      // Something else may have been chosen by now.
+      act = null; busy = false
+      if (soon && soon.as === wearing) wear(); else turn()
+      if (busy) return
+    }
+    const lies = out && tucked !== false && !them()?.id && !!on && on.w >= LONG * dot()
+    if (naps) {
+      nap = out
+      const a = naps.now(t, lies, !low && !dry, calm)
+      if (a) { if (cv.width !== naps.put.wide) shape(naps.put); draw(a.look); if (a.ms) timer = window.setTimeout(beat, a.ms); return }
+      naps = null; shape(put); later()
+    } else if (!nods && (lies || (t > due && !calm && !kneels && tucked === null && t > glad && !them()?.id && player.on && (l.legs > 2 || t > due + 120000)))) {
+      nods = true; nap = out
+      doze(wearing, !lies).then((n) => { nods = false; if (!act) { naps = n; shape(n.put) } beat() }, () => beat())
+      return
+    }
     if (low || dry) l.down = true
     if (out) Object.assign(l, { down: true, head: ASLEEP, legs: 7 })
     // A click has them pull their knees up, and another one lets their legs dangle again. Asleep they're up already, so then it's the other way
     // around, for as long as the nap lasts. The mouse still comes first.
     nap = l.legs === 7
+    if (soon && !busy && !nap) { turn(); if (busy) return }
     if (!nap && tucked === false) tucked = null
     if (tucked !== null && put.poses) l.legs = tucked ? 5 : 0
     if (kneels) l.legs = 6
@@ -61,8 +109,8 @@ export function perch(area: HTMLElement, second = false) {
   const go = ({ x, y }: { x: number; y: number }) => { box.style.left = `${x}px`; box.style.top = `${y}px` }
   function settle() {
     const one = store.prefs.perch && place().k ? them() : null, wears = one && dressed(one), src = wears?.small ?? '', want = !!src
-    if (want && src !== asked) { asked = src; sheet(src).then((s) => { if (asked !== src) return; put = s; was = ''; dry = !!wears?.dry; cv.width = s.wide; pic = pen.createImageData(s.wide, HIGH); settle(); beat() }, () => {}) }
-    if (put && dry !== !!wears?.dry) { dry = !!wears?.dry; was = ''; beat() }
+    if (one && wears && want && src !== asked) { asked = src; const as = worn(), of = one.id && `${one.id}.`, now = late(); sheet(src).then((s) => { if (asked !== src) return; soon = { of, as, s, dry: !!wears.dry, hour: now }; turn(); settle(); beat() }, () => {}) }
+    else if (put && !soon && !busy && dry !== !!wears?.dry && wearing.includes('.')) { dry = !!wears?.dry; was = ''; beat() }
     if (held) return
     // Theirs, or else the nearest thing to it that's there: Now playing, which is in every arrangement, or anything with room.
     const ok = want && put ? ledges.filter(fits) : []
@@ -72,7 +120,7 @@ export function perch(area: HTMLElement, second = false) {
       // Without room for the umbrella it goes down.
       const d = dot(), tight = !roomy(on)
       if (low !== tight) { low = tight; if (timer) { clearTimeout(timer); timer = 0 } }
-      Object.assign(cv.style, { width: `${cv.width * d}px`, marginLeft: `${(WIDE - cv.width) * d}px`, height: `${HIGH * d}px` }); box.style.setProperty('--at-dot', `${d}px`)
+      lay(); box.style.setProperty('--at-dot', `${d}px`)
       go(spot(on))
     }
     if (box.hidden === show) { box.hidden = !show; was = ''; if (!show) box.classList.remove('tuck') }
@@ -93,7 +141,7 @@ export function perch(area: HTMLElement, second = false) {
       at = { x: clamp(from.x + dx, -WIDE * d * 0.4, o.width - WIDE * d * 0.6), y: clamp(from.y + dy, -20, o.height - 60) }; go(at)
     }, () => {
       box.classList.remove('held'); held = false
-      if (!moved) { const up = !(tucked ?? nap); tucked = up === nap ? null : up; kneels = false; clearTimeout(rests); glad = performance.now() + 2000; beat(); return }
+      if (!moved) { const up = !(tucked ?? nap); tucked = up === nap ? null : up; if (naps) naps.brief = true; kneels = false; clearTimeout(rests); glad = performance.now() + 2000; beat(); return }
       // The closest edge to where they're let go. Dropped inside a pane, that's most likely the one that's meant.
       const sat = { x: at.x + (HAND / 2) * d, y: at.y + SEAT * d }
       const far = (p: Ledge) => { const side = Math.max(p.x - sat.x, 0, sat.x - p.x - p.w), up = Math.abs(p.y - sat.y); return side * 2 + (side === 0 && sat.y > p.y && sat.y < p.y + p.h ? up * 0.4 : up) }

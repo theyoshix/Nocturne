@@ -4,6 +4,7 @@ import './theater.css'
 import { loudness, nextRepeat } from '../mix'
 import { backend } from '../backend'
 import { $, clamp, el, icon, tell, time } from '../dom'
+import { out } from '../luna/who'
 import { onMenu, type Item } from '../menu'
 import { hops, player } from '../player'
 import { signal } from '../panes/radio'
@@ -20,6 +21,8 @@ export interface Stage { wake(): void; lost(): void; /** Whether a mascot, or th
 export interface Scene {
   /** The least time between two pictures, where there's no graphics card to draw them. */
   every?: number
+  /** Nothing's playing, and it's left as it is: in how many milliseconds something small moves anyway, or 0. */
+  rest?(): number
   draw(m: Mood, dt: number): void
   /** The song, the size of the window or the colors have changed. */
   fresh(what: 'song' | 'size' | 'skin'): void
@@ -61,8 +64,11 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
     if (singing) sing.draw()
     // Once the music stops the picture settles, and then it's left as it is.
     still = player.on ? 0 : still + dt
-    if (still < 3) ask()
+    if (still < 3) ask(); else dream()
   }
+  /** Only what's small moves then, and just when it does: everything else stands still. */
+  let nods = 0
+  const dream = () => { clearTimeout(nods); const ms = scene?.rest?.() ?? 0; if (ms) nods = window.setTimeout(() => { if (open && !raf && !document.hidden && !hushed && !player.on) { now(); dream() } }, ms) }
   /** Right away, for when there'd be nothing to see until the next one: a canvas that's just been made, or has changed size, is empty. */
   const now = () => { if (open && scene && !hushed) { scene.draw(mood(0.001, singing), 0.001); if (singing) sing.draw() } }
   const ask = () => { raf ||= requestAnimationFrame(loop) }
@@ -73,6 +79,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   const fresh = (what: 'song' | 'size' | 'skin') => { if (!scene) return; scene.fresh(what); cap.classList.toggle('off', !!scene.titled) }
   const put = async (id: SceneId) => {
     const me = ++turn
+    if (id === 'strip') out(true)
     scene?.off(); scene = null; view.replaceChildren()
     $('span', pick).textContent = SCENES[id].name; box.dataset.scene = id
     try { const s = await SCENES[id].make(view, tools); if (me !== turn || !open) return s.off(); scene = s; fresh('size'); fresh('song'); fresh('skin'); now(); wake() }
@@ -192,7 +199,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
     scene?.off(); scene = null; view.replaceChildren()
     box.hidden = true; document.body.classList.remove('inhall'); rest(false)
     if (full) backend.full(false)
-    backend.awake(false)
+    backend.awake(false); out(false)
   }
   return { show, close, volume, fill, turn: go, get open() { return open }, get singing() { return singing }, /** What its two keys do. */ toggle: () => (open ? leave() : show()), karaoke: () => (open ? mike(!singing) : show(true)) }
 }
