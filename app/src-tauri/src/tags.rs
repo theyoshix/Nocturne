@@ -1,7 +1,7 @@
 //! Changing what a file says about itself. This is the only part of Nocturne that writes to anyone's music, so it goes carefully: the new
 //! file is made in memory, read back and compared, written beside the old one, listened to, and only then takes its place, all at once.
 //! What changed is kept, so undoing puts back the very same file, byte for byte.
-use crate::{asf, audio::decode::Source, covers, library::{Library, now, say}, podcasts::EPISODE};
+use crate::{cue, asf, audio::decode::Source, covers, library::{Library, now, say}, podcasts::EPISODE};
 use lofty::{ape::{ApeItem, ApeTag}, config::{ParseOptions, WriteOptions}, file::{AudioFile, FileType, TaggedFile, TaggedFileExt}, picture::{MimeType, Picture, PictureType}, probe::Probe, tag::{ItemKey, ItemValue, Tag, TagExt, TagType}};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -259,6 +259,9 @@ pub fn picture(p: &Path) -> Res<Vec<u8>> {
     Ok(out)
 }
 
+/// Why a song from a CUE sheet can't be changed.
+const PARTLY: &str = "it’s part of a longer file";
+
 pub fn prepare(db: &rusqlite::Connection) -> Res<()> {
     // `was` and `now` are what the whole file added up to before and after. `own` is the cover you'd picked for its album.
     db.execute_batch("CREATE TABLE IF NOT EXISTS edits(id INTEGER PRIMARY KEY, batch INT NOT NULL, track INT NOT NULL, path TEXT NOT NULL, was TEXT NOT NULL, now TEXT NOT NULL, own TEXT);").map_err(say)
@@ -269,7 +272,13 @@ impl Library {
         ids.iter().map(|&id| {
             let (mut s, p) = (Said { id, file: String::new(), words: Words::new(), pic: None, stuck: None }, self.path(id));
             let Ok(p) = p.as_ref().filter_ok(|_| id < EPISODE) else { s.stuck = Some("only songs have tags to change".into()); return s };
-            s.file = p.file_name().and_then(|n| n.to_str()).unwrap_or("").into();
+            s.file = cue::file(p).file_name().and_then(|n| n.to_str()).unwrap_or("").into();
+            if cue::split(p).1.is_some() {
+                let r = self.db().query_row("SELECT t.title,t.artist,a.title,a.artist,t.genre,t.year,t.no,t.disc FROM tracks t JOIN albums a ON a.id=t.album WHERE t.id=?", [id], |r| Ok([r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, i64>(5)?.to_string(), r.get::<_, i64>(6)?.to_string(), r.get::<_, i64>(7)?.to_string()]));
+                if let Ok(l) = r { s.words = ["title", "artist", "album", "albumArtist", "genre", "year", "no", "disc"].iter().zip(l).filter(|x| !x.1.is_empty() && x.1 != "0").map(|(k, v)| (k.to_string(), v)).collect() }
+                s.stuck = Some(PARTLY.into());
+                return s
+            }
             let k = kind(p);
             match careful(|| glance(p, &k)) {
                 Ok(q) => { s.words = q.words; s.pic = q.pics.first().map(|b| self.about(b)) }
@@ -302,6 +311,7 @@ impl Library {
             if e.id >= EPISODE { return Err("only songs have tags to change".into()) }
             let art = e.cover.as_ref().and_then(|p| arts.get(p)).map(|a| &a[..]);
             let p = self.path(e.id)?;
+            if cue::split(&p).1.is_some() { return Err(PARTLY.into()) }
             let (k, old) = (kind(&p), fs::read(&p).map_err(gone)?);
             let set: Words = e.set.iter().map(|(k, v)| (k.clone(), v.trim().to_string())).collect();
             let (new, seen) = careful(|| { let a = see(&old, &k)?; let new = rewrite(&old, &k, &set, art)?; check(&a, &see(&new, &k)?, &set, art)?; Ok((new, a)) })?;
@@ -332,7 +342,7 @@ impl Library {
             s.spawn(|| while let Some(e) = l.get(at.fetch_add(1, Relaxed)) {
                 let r = f(e);
                 let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
-                match r { Ok(p) => o.0.push(p), Err(why) => o.1.push((e.id, self.path(e.id).ok().and_then(|p| p.file_name()?.to_str().map(String::from)).unwrap_or_default(), why)) }
+                match r { Ok(p) => o.0.push(p), Err(why) => o.1.push((e.id, self.path(e.id).ok().and_then(|p| cue::file(&p).file_name()?.to_str().map(String::from)).unwrap_or_default(), why)) }
                 drop(o);
                 tell(n.fetch_add(1, Relaxed) + 1);
             });
@@ -367,6 +377,7 @@ impl Library {
             let r = rows.iter().find(|r| r.0 == e.id).ok_or("it isn’t there any more")?;
             // Wherever the library has it now, in case it moved.
             let p = self.path(e.id).unwrap_or_else(|_| r.1.clone().into());
+            if cue::split(&p).1.is_some() { return Err(PARTLY.into()) }
             let new = fs::read(&p).map_err(gone)?;
             if covers::name(&new) != r.3 { return Err("something else has changed it since".into()) }
             let kept = undo.join(format!("{batch}-{}", e.id));

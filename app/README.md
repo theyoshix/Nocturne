@@ -274,6 +274,7 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 
 ## Editing tags
 
+- `src-tauri/src/cue.rs` splits a file that holds a whole album into its songs, going by a CUE sheet beside it or in its tags. `lib.path` gives such a song as `album.flac|300-9000`, which `Source::open` understands. Use `cue::file` where the file itself is wanted
 - `src-tauri/src/tags.rs` is the only code that writes to music files, and only when Save is pressed in the tag editor (`src/tagedit.ts`)
 - A song's new file is made in memory and read back: every tag, the covers, and the sound have to be right. It's then written beside the old
   one, played in two places to compare, and swapped in with one rename, so a crash or a power cut leaves the old file or the new one, never half

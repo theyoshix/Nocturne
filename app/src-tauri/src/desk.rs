@@ -190,7 +190,7 @@ pub fn watch(h: &AppHandle, on: bool) {
     *had = None;
     if !on { return }
     let (tx, rx) = channel();
-    let ours = |p: &Path| p.extension().and_then(|x| x.to_str()).is_none_or(|x| { let x = x.to_lowercase(); crate::audio::decode::EXTENSIONS.contains(&x.as_str()) || ["jpg", "jpeg", "png"].contains(&x.as_str()) });
+    let ours = |p: &Path| p.extension().and_then(|x| x.to_str()).is_none_or(|x| { let x = x.to_lowercase(); crate::audio::decode::EXTENSIONS.contains(&x.as_str()) || ["jpg", "jpeg", "png", "cue"].contains(&x.as_str()) });
     let w = notify::recommended_watcher(move |e: notify::Result<notify::Event>| if let Ok(e) = e && !matches!(e.kind, EventKind::Access(_)) && e.paths.iter().any(|p| ours(p)) { let _ = tx.send(()); });
     let Ok(mut w) = w else { return };
     for f in h.state::<App>().lib.folders().unwrap_or_default() { let _ = w.watch(Path::new(&f), RecursiveMode::Recursive); }

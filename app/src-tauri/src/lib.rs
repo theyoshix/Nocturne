@@ -7,6 +7,7 @@ mod brainz;
 mod bright;
 mod companion;
 mod covers;
+mod cue;
 mod desk;
 mod feeds;
 mod guests;
@@ -175,7 +176,7 @@ fn take(h: &AppHandle, paths: &[PathBuf]) -> Given {
         if p.is_dir() { if p.to_str().is_some_and(|p| lib.add_folder(p).is_ok()) { g.folders += 1 } }
         else if kind == "m3u" || kind == "m3u8" { match lib.read_list(p) { Ok(_) => g.lists += 1, Err(_) => g.lost += 1 } }
         else if kind == "mascot" { match mascots::add(&lib.dir, p) { Ok(id) => g.mascot = Some(id), Err(e) => { eprintln!("{e}"); g.lost += 1 } } }
-        else if let Some(id) = lib.find(p) { g.songs.push(id) }
+        else if let l = lib.all_in(p) && !l.is_empty() { g.songs.extend(l) }
         else if p.is_file() && (kind == "zip" || parcels::is_song(p)) { g.parcel.push(p.clone()) }
         else { loose.push(p.clone()) }
     }
@@ -349,7 +350,7 @@ fn shift_lyrics(app: State<App>, id: i64, shift: f64) -> Res<Words> { app.lib.sh
 #[tauri::command(async)]
 fn reveal(app: State<App>, id: i64) -> Res<()> {
     use std::os::windows::process::CommandExt;
-    let p = app.lib.path(id)?;
+    let p = cue::file(&app.lib.path(id)?);
     if !p.exists() { return Err("the file isn’t there any more".into()) }
     // Explorer reads its own command line, and wants quotes around just the path. A path can't have quotes in it.
     std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn().map(drop).map_err(|e| e.to_string())
@@ -428,7 +429,7 @@ fn file_away(h: AppHandle, app: State<App>, orders: Vec<Order>) -> Res<Vec<i64>>
     drop(had);
     found(&h);
     nudge(&app.study);
-    Ok(l.iter().filter_map(|p| app.lib.find(p)).collect())
+    Ok(l.iter().flat_map(|p| app.lib.all_in(p)).collect())
 }
 /// How a song goes from moment to moment, for pictures that move with it.
 #[tauri::command(async)]

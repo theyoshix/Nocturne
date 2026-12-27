@@ -100,6 +100,23 @@ fn jumping_lands_exactly() {
 }
 
 #[test]
+fn parts_of_a_file_run_on() {
+    let part = |f: &str, a: u32, b: u32| Item { id: a as i64 + 1, path: format!("{}|{a}-{b}", at(f).display()).into(), ..Default::default() };
+    for f in ["whole.flac", "whole.wav", "whole.ape", "whole.wv", "lossless.wma", "whole.m4a"] {
+        let mut r = rig(None, AudioSettings::default());
+        r.queue(vec![part(f, 0, 71), part(f, 71, 150), part(f, 150, 0)], 0, Some(0.0));
+        assert!(r.finish() == read(f), "{f}");
+    }
+    // Sound that was squeezed has to settle after each jump, so it's only nearly the same there.
+    for f in ["whole.mp3", "whole.ogg", "whole.opus"] {
+        let (whole, l) = (read(f), [part(f, 0, 71), part(f, 71, 150), part(f, 150, 0)].map(|i| all(&mut Source::open(&i.path).unwrap())));
+        assert_eq!(l.iter().map(Vec::len).sum::<usize>(), whole.len(), "{f}");
+        let off = l.concat().iter().zip(&whole).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(off < 0.002, "{f}: {off}");
+    }
+}
+
+#[test]
 fn changing_what_comes_next_keeps_this_song() {
     let mut r = rig(None, AudioSettings::default());
     r.queue(items(&["one.flac", "mono.flac"]), 0, Some(0.0));

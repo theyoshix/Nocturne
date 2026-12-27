@@ -26,8 +26,10 @@ trait Decode {
 pub struct Source { d: Box<dyn Decode>, pub rate: u32, pub ch: usize, pub bits: Option<u32> }
 
 impl Source {
-    pub fn open(path: &Path) -> Result<Source, String> { careful(|| Source::find(path)).map_err(|e| if far(path).exists() { e } else { "its file can’t be found".into() }) }
+    pub fn open(path: &Path) -> Result<Source, String> { careful(|| Source::find(path)).map_err(|e| if far(&crate::cue::file(path)).exists() { e } else { "its file can’t be found".into() }) }
     fn find(path: &Path) -> Result<Source, String> {
+        let (path, part) = crate::cue::split(path);
+        let path = &path;
         let kind = path.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
         let d: Box<dyn Decode> = match kind.as_str() {
             "wv" => Box::new(wavpack::WavPack::open(path)?),
@@ -38,10 +40,44 @@ impl Source {
         };
         let Info { rate, ch, bits } = d.info();
         if rate == 0 || ch == 0 { return Err("there's no sound in it".into()) }
+        let d = match part { Some((from, to)) => Box::new(Part::new(d, from, to)?), None => d };
         Ok(Source { d, rate, ch, bits })
     }
     pub fn next(&mut self) -> Result<Option<Vec<f32>>, String> { careful(|| self.d.next()) }
     pub fn seek(&mut self, seconds: f64) -> Result<(), String> { careful(|| self.d.seek(seconds)) }
+}
+
+/// One song out of a file that holds several. It starts and stops on the very sample, so the next one can follow it without a seam.
+struct Part { d: Box<dyn Decode>, info: Info, from: u64, /** How many frames it is, unless it goes on to the end. */ len: Option<u64>, at: u64, /** Frames to throw away first. */ skip: u64 }
+impl Part {
+    fn new(d: Box<dyn Decode>, from: u64, to: u64) -> Result<Part, String> {
+        let info = d.info();
+        let frame = |n: u64| (n * info.rate as u64 + 37) / 75;
+        let mut p = Part { d, info, from: frame(from), len: (to > from).then(|| frame(to) - frame(from)), at: 0, skip: 0 };
+        if p.from > 0 { p.seek(0.0)? }
+        Ok(p)
+    }
+}
+impl Decode for Part {
+    fn info(&self) -> Info { self.info }
+    fn next(&mut self) -> Result<Option<Vec<f32>>, String> {
+        let left = self.len.map_or(u64::MAX, |l| l.saturating_sub(self.at));
+        if left == 0 { return Ok(None) }
+        let Some(mut v) = self.d.next()? else { return Ok(None) };
+        if self.skip > 0 { let k = self.skip.min((v.len() / self.info.ch) as u64); self.skip -= k; v.drain(..k as usize * self.info.ch); }
+        let n = (v.len() / self.info.ch) as u64;
+        if n > left { v.truncate(left as usize * self.info.ch) }
+        self.at += n.min(left);
+        Ok(Some(v))
+    }
+    fn seek(&mut self, seconds: f64) -> Result<(), String> {
+        self.at = (seconds.max(0.0) * self.info.rate as f64).round() as u64;
+        if self.len.is_some_and(|l| self.at >= l) { return Ok(()) }
+        // Sound that was squeezed isn't quite right just after a jump, and here that'd be heard where two songs meet.
+        let to = self.from + self.at;
+        self.skip = if self.info.bits.is_none() { to.min(self.info.rate as u64 / 4) } else { 0 };
+        self.d.seek((to - self.skip) as f64 / self.info.rate as f64)
+    }
 }
 
 /// The full path, in the form that lets Windows go past 260 characters when there are nearly that many.

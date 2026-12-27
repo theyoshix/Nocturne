@@ -1,5 +1,5 @@
 //! The music library: which folders to look in, what was found there, and everything remembered about it.
-use crate::{asf, audio::{decode::{EXTENSIONS, Source}, dsp::{Meter, TARGET}, ears::{self, Ears, Report, Score}, engine::Item}, covers::{self, Palette}, history, podcasts::{self, EPISODE}, stations::Look, tags, wants, words};
+use crate::{asf, cue, audio::{decode::{EXTENSIONS, Source}, dsp::{Meter, TARGET}, ears::{self, Ears, Report, Score}, engine::Item}, covers::{self, Palette}, history, podcasts::{self, EPISODE}, stations::Look, tags, wants, words};
 use lofty::{ape::{ApeFile, ApeTag}, config::ParseOptions, file::{AudioFile, TaggedFile, TaggedFileExt}, flac::FlacFile, id3::v2::Frame, mpeg::MpegFile, ogg::OpusFile, picture::PictureType, probe::Probe, tag::{Accessor, ItemKey, ItemValue}, wavpack::WavPackFile};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -39,8 +39,9 @@ pub struct Word { pub at: f64, pub from: usize }
 
 pub struct Library { db: Mutex<Connection>, pub covers: PathBuf, pub dir: PathBuf, busy: AtomicBool, again: AtomicBool, /** How the last song that was asked about goes. */ scored: Mutex<Option<(i64, Score)>> }
 
-/// What a file says about itself.
-pub(crate) struct Found { path: String, mtime: i64, size: i64, pub title: String, pub artist: String, pub album: String, pub album_artist: String, pub no: u32, pub disc: u32, pub duration: f64, genre: String, pub year: u32, bpm: u32, pub format: String, pub rate: u32, pub bits: u32, pub kbps: u32, gain: [Option<f32>; 4], pub cover: Option<String>, pub key: String, rating: u8 }
+/// What a file says about itself. `start` and `stop` are for one song out of several in it (see `cue`).
+#[derive(Clone)]
+pub(crate) struct Found { pub path: String, mtime: i64, size: i64, pub start: i64, pub stop: i64, pub title: String, pub artist: String, pub album: String, pub album_artist: String, pub no: u32, pub disc: u32, pub duration: f64, pub genre: String, pub year: u32, pub bpm: u32, pub format: String, pub rate: u32, pub bits: u32, pub kbps: u32, pub gain: [Option<f32>; 4], pub cover: Option<String>, pub key: String, pub rating: u8 }
 
 impl Library {
     /// Everything there is to ask for by name, and how the window finds it. Playlists first, songs near the end.
@@ -78,9 +79,13 @@ fn prepare(db: &Connection) -> Res<()> {
     crate::pocket::prepare(db)?;
     // Added since the first version.
     // `rated` means you did it here, so the file's own rating is no longer looked at. `loud` and `top` are what was measured: LUFS and peak.
-    for (t, c) in [("words", "shift REAL NOT NULL DEFAULT 0"), ("words", "rev INT NOT NULL DEFAULT 0"), ("tracks", "rating INT NOT NULL DEFAULT 0"), ("tracks", "rated INT NOT NULL DEFAULT 0"), ("tracks", "love INT NOT NULL DEFAULT 0"), ("tracks", "skips INT NOT NULL DEFAULT 0"), ("tracks", "loud REAL"), ("tracks", "top REAL")] {
+    for (t, c) in [("words", "shift REAL NOT NULL DEFAULT 0"), ("words", "rev INT NOT NULL DEFAULT 0"), ("tracks", "rating INT NOT NULL DEFAULT 0"), ("tracks", "rated INT NOT NULL DEFAULT 0"), ("tracks", "love INT NOT NULL DEFAULT 0"), ("tracks", "skips INT NOT NULL DEFAULT 0"), ("tracks", "loud REAL"), ("tracks", "top REAL"), ("tracks", "start INT NOT NULL DEFAULT 0"), ("tracks", "stop INT NOT NULL DEFAULT 0")] {
         let there: bool = db.query_row("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?", [t, c.split(' ').next().unwrap_or("")], |r| r.get(0)).map_err(say)?;
-        if !there { db.execute(&format!("ALTER TABLE {t} ADD COLUMN {c}"), []).map_err(say)?; }
+        if !there {
+            db.execute(&format!("ALTER TABLE {t} ADD COLUMN {c}"), []).map_err(say)?;
+            // Whole albums may have a sheet inside that nobody's looked for yet.
+            if c.starts_with("start ") { db.execute("UPDATE tracks SET mtime=-ABS(mtime) WHERE duration>? AND format IN ('FLAC','APE','WV')", [LONG]).map_err(say)?; }
+        }
     }
     Ok(())
 }
@@ -146,12 +151,12 @@ impl Library {
     }
     pub fn items(&self, ids: &[i64]) -> Res<Vec<Item>> {
         let db = self.db();
-        let mut q = db.prepare_cached("SELECT path,album,duration,gain,peak,album_gain,album_peak,loud,top FROM tracks WHERE id=?").map_err(say)?;
+        let mut q = db.prepare_cached("SELECT path,album,duration,gain,peak,album_gain,album_peak,loud,top,start,stop FROM tracks WHERE id=?").map_err(say)?;
         let mut of = db.prepare_cached("SELECT duration,loud,top FROM tracks WHERE album=? AND gone=0").map_err(say)?;
         let mut albums: HashMap<i64, (Option<f32>, Option<f32>)> = HashMap::new();
         // Every id gets an entry, so the numbering matches the list on screen. A song that's gone just fails to open.
         ids.iter().map(|&id| {
-            let one = q.query_row([id], |r| Ok((Item { id, live: None, talk: None, path: PathBuf::from(r.get::<_, String>(0)?), album: r.get(1)?, secs: r.get(2)?, gain: r.get(3)?, peak: r.get(4)?, album_gain: r.get(5)?, album_peak: r.get(6)? }, r.get::<_, Option<f64>>(7)?, r.get::<_, Option<f32>>(8)?))).optional().map_err(say)?;
+            let one = q.query_row([id], |r| Ok((Item { id, live: None, talk: None, path: cue::place(r.get(0)?, r.get(9)?, r.get(10)?), album: r.get(1)?, secs: r.get(2)?, gain: r.get(3)?, peak: r.get(4)?, album_gain: r.get(5)?, album_peak: r.get(6)? }, r.get::<_, Option<f64>>(7)?, r.get::<_, Option<f32>>(8)?))).optional().map_err(say)?;
             let Some((mut i, loud, top)) = one else { return Ok(Item { id, ..Default::default() }) };
             // The file's own word comes first. What was measured here fills in what it doesn't say.
             if i.album_gain.is_none() {
@@ -173,9 +178,21 @@ impl Library {
             Ok(i)
         }).collect()
     }
-    pub fn path(&self, id: i64) -> Res<PathBuf> { if id >= EPISODE { return self.episode_file(id - EPISODE) } self.db().query_row("SELECT path FROM tracks WHERE id=?", [id], |r| r.get::<_, String>(0)).map(PathBuf::from).map_err(say) }
+    pub fn path(&self, id: i64) -> Res<PathBuf> { if id >= EPISODE { return self.episode_file(id - EPISODE) } self.db().query_row("SELECT path,start,stop FROM tracks WHERE id=?", [id], |r| Ok(cue::place(r.get(0)?, r.get(1)?, r.get(2)?))).map_err(say) }
     /// The song in this file, if it's in the library.
     pub fn find(&self, p: &Path) -> Option<i64> { self.db().query_row("SELECT id FROM tracks WHERE path=? COLLATE NOCASE AND gone=0", [p.to_str()?.replace('/', "\\")], |r| r.get(0)).ok() }
+    /// Every song in this file, which is only more than one if there's a sheet for it. A sheet stands for the songs it's about.
+    pub fn all_in(&self, p: &Path) -> Vec<i64> {
+        if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("cue")) {
+            let mut l: Vec<_> = p.parent().map(cue::around).unwrap_or_default().into_iter().filter(|b| b.1.from == p).map(|b| (b.1.file, b.0)).collect();
+            l.sort();
+            return l.iter().flat_map(|s| self.all_in(Path::new(&s.1))).collect()
+        }
+        if let Some(id) = self.find(p) { return vec![id] }
+        let Some(p) = p.to_str().map(|p| p.replace('/', "\\") + "|") else { return vec![] };
+        let db = self.db();
+        db.prepare("SELECT id FROM tracks WHERE gone=0 AND substr(path,1,length(?1))=?1 COLLATE NOCASE ORDER BY start").and_then(|mut q| q.query_map([p], |r| r.get(0)).map(|l| l.flatten().collect())).unwrap_or_default()
+    }
     pub fn length(&self, id: i64) -> Option<f64> { self.db().query_row("SELECT duration FROM tracks WHERE id=?", [id], |r| r.get(0)).ok() }
     pub fn played(&self, id: i64) -> Res<()> { self.db().execute("UPDATE tracks SET plays=plays+1, played=?2 WHERE id=?1", [id, now()]).map(drop).map_err(say) }
 
@@ -222,8 +239,15 @@ impl Library {
         let (mut ids, mut lost) = (vec![], 0);
         {
             let find = self.finder()?;
-            for l in text.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-                match find.at(&dir.join(l.replace('/', "\\"))) { Some(id) => ids.push(id), None => lost += 1 }
+            let mut part = None;
+            for l in text.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|l| !l.is_empty()) {
+                if let Some(n) = l.strip_prefix(PART) { part = Some(n.trim()); continue }
+                if l.starts_with('#') { continue }
+                let p = l.replace('/', "\\");
+                let one = part.take().and_then(|n| find.at(&dir.join(format!("{p}|{n}"))));
+                // The whole of a file that's several songs here is all of them.
+                let l = one.map(|id| vec![id]).unwrap_or_else(|| find.whole(&dir.join(p)));
+                if l.is_empty() { lost += 1 } else { ids.extend(l) }
             }
         }
         if ids.is_empty() { return Err("none of its songs are in your library".into()) }
@@ -237,7 +261,8 @@ impl Library {
             let mut q = db.prepare("SELECT duration,artist,title,path FROM tracks WHERE id=?").map_err(say)?;
             for id in ids {
                 let row = q.query_row([id], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))).optional().map_err(say)?;
-                if let Some((d, a, t, p)) = row { out += &format!("#EXTINF:{},{a} - {t}\n{p}\n", d.round()) }
+                // Other players only know the file, so which part of it is said beside it.
+                if let Some((d, a, t, p)) = row { let (p, n) = p.rsplit_once('|').map_or((p.as_str(), String::new()), |(p, n)| (p, format!("{PART}{n}\n"))); out += &format!("#EXTINF:{},{a} - {t}\n{n}{p}\n", d.round()) }
             }
         }
         std::fs::write(path, out).map_err(say)
@@ -315,6 +340,10 @@ impl Library {
         let folders = self.folders()?;
         let had: HashMap<String, (i64, i64, bool)> = { let db = self.db(); let mut q = db.prepare("SELECT path,mtime,size,gone FROM tracks").map_err(say)?; q.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
         let (mut seen, mut todo, mut back) = (HashSet::new(), vec![], vec![]);
+        // What's known of each file: itself, or the songs in it.
+        let mut known: HashMap<&str, Vec<&str>> = HashMap::new();
+        for p in had.keys() { known.entry(p.rsplit_once('|').map_or(p, |x| x.0)).or_default().push(p) }
+        let (mut sheets, mut files): (Vec<PathBuf>, HashMap<String, (i64, i64)>) = (vec![], HashMap::new());
         // A folder that isn't there may be a drive that's unplugged: leave its songs as they are.
         let there: Vec<_> = folders.iter().filter(|f| Path::new(f).is_dir()).collect();
         // Podcasts aren't music, even if a folder that was added has them somewhere inside.
@@ -323,15 +352,28 @@ impl Library {
             for e in walkdir::WalkDir::new(f).into_iter().filter_entry(|e| e.path() != pods).filter_map(Result::ok).filter(|e| e.file_type().is_file()) {
                 // Left behind if the power went while a song was being saved.
                 if e.file_name().to_str().is_some_and(|n| n.starts_with(tags::PART)) { if e.metadata().is_ok_and(|m| m.modified().is_ok_and(|t| t.elapsed().is_ok_and(|t| t.as_secs() > 3600))) { let _ = std::fs::remove_file(e.path()); } continue }
+                if e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("cue")) { sheets.push(e.into_path()); continue }
                 if !e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| EXTENSIONS.contains(&x.to_lowercase().as_str())) { continue }
                 let (Some(p), Ok(m)) = (e.path().to_str().filter(|p| !talk.contains(*p)), e.metadata()) else { continue };
                 let t = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
-                seen.insert(p.to_string());
-                match had.get(p) { Some(&(mt, sz, gone)) if (mt, sz) == (t, m.len() as i64) => if gone { back.push(p.to_string()) }, _ => todo.push((p.to_string(), t, m.len() as i64)) }
+                files.insert(p.to_string(), (t, m.len() as i64));
             }
         }
+        sheets.sort();
+        let mut names: Vec<String> = files.keys().cloned().collect();
+        names.sort();
+        let sheets = cue::pair(&sheets, &names);
+        for p in names {
+            let (mut t, mut size) = files[&p];
+            // A file changes when its sheet does.
+            if let Some(b) = sheets.get(&p) { (t, size) = (t.max(b.mtime), size + b.size) }
+            let same: Vec<&str> = known.get(p.as_str()).into_iter().flatten().copied().filter(|k| (had[*k].0, had[*k].1) == (t, size)).collect();
+            if same.is_empty() { todo.push((p, t, size)); continue }
+            for k in same { seen.insert(k.to_string()); if had[k].2 { back.push(k.to_string()) } }
+        }
         { let db = self.db(); for p in back { db.execute("UPDATE tracks SET gone=0 WHERE path=?", [p]).map_err(say)?; } }
-        self.hide(|p| there.iter().any(|f| p.starts_with(f)) && !p.to_str().is_some_and(|p| seen.contains(p)))?;
+        let new: HashSet<&str> = todo.iter().map(|x| x.0.as_str()).collect();
+        self.hide(|p| there.iter().any(|f| p.starts_with(f)) && !p.to_str().is_some_and(|p| seen.contains(p) || new.contains(p.rsplit_once('|').map_or(p, |x| x.0))))?;
 
         let (n, at) = (todo.len(), AtomicUsize::new(0));
         tell(0, n);
@@ -339,13 +381,13 @@ impl Library {
         let (tx, rx) = channel();
         std::thread::scope(|s| {
             for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4) {
-                let (tx, todo, at, art) = (tx.clone(), &todo, &at, &art);
-                s.spawn(move || while let Some((p, t, size)) = todo.get(at.fetch_add(1, Relaxed)) { if tx.send(read(p, *t, *size, art)).is_err() { break } });
+                let (tx, todo, at, art, sheets) = (tx.clone(), &todo, &at, &art, &sheets);
+                s.spawn(move || while let Some((p, t, size)) = todo.get(at.fetch_add(1, Relaxed)) { if tx.send(songs(p, *t, *size, art, sheets)).is_err() { break } });
             }
             drop(tx);
             let (mut wait, mut done, mut shown) = (vec![], 0, HashSet::new());
             for f in rx {
-                if had.is_empty() && let Some(c) = &f.cover && !shown.contains(c) { show(c); shown.insert(c.clone()); }
+                if had.is_empty() && let Some(c) = &f[0].cover && !shown.contains(c) { show(c); shown.insert(c.clone()); }
                 wait.push(f);
                 done += 1;
                 if wait.len() == 100 || done == n { self.write(&mut wait)?; tell(done, n) }
@@ -355,19 +397,26 @@ impl Library {
         self.sum_up()
     }
 
-    fn write(&self, l: &mut Vec<Found>) -> Res<()> {
+    /// `l` has the songs of each file.
+    fn write(&self, l: &mut Vec<Vec<Found>>) -> Res<()> {
         let mut db = self.db();
         let tx = db.transaction().map_err(say)?;
-        for f in l.drain(..) {
-            tx.prepare_cached("INSERT INTO albums(key,title) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET title=?2").map_err(say)?.execute([&f.key, &f.album]).map_err(say)?;
-            let album: i64 = tx.prepare_cached("SELECT id FROM albums WHERE key=?").map_err(say)?.query_row([&f.key], |r| r.get(0)).map_err(say)?;
-            if !f.album_artist.is_empty() { tx.prepare_cached("UPDATE albums SET artist=?2 WHERE id=?1").map_err(say)?.execute(params![album, f.album_artist]).map_err(say)?; }
-            tx.prepare_cached("INSERT INTO tracks(path,mtime,size,title,artist,album,no,disc,duration,genre,year,bpm,format,rate,bits,kbps,gain,peak,album_gain,album_peak,cover,added,rating) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)
-                ON CONFLICT(path) DO UPDATE SET mtime=?2,size=?3,title=?4,artist=?5,album=?6,no=?7,disc=?8,duration=?9,genre=?10,year=?11,bpm=?12,format=?13,rate=?14,bits=?15,kbps=?16,gain=?17,peak=?18,album_gain=?19,album_peak=?20,cover=?21,gone=0,rating=CASE WHEN rated THEN rating ELSE ?23 END,
-                shape=CASE WHEN ABS(mtime)=?2 AND size=?3 THEN shape END,loud=CASE WHEN ABS(mtime)=?2 AND size=?3 THEN loud END,top=CASE WHEN ABS(mtime)=?2 AND size=?3 THEN top END").map_err(say)?
-                .execute(params![f.path, f.mtime, f.size, f.title, f.artist, album, f.no, f.disc, f.duration, f.genre, f.year, f.bpm, f.format, f.rate, f.bits, f.kbps, f.gain[0], f.gain[1], f.gain[2], f.gain[3], f.cover, now(), f.rating]).map_err(say)?;
-            // One that couldn't be played before might be a different file by now.
-            tx.prepare_cached("DELETE FROM ears WHERE energy=0 AND track=(SELECT id FROM tracks WHERE path=?)").map_err(say)?.execute([&f.path]).map_err(say)?;
+        for file in l.drain(..) {
+            let whole = file[0].path.rsplit_once('|').map_or(file[0].path.clone(), |x| x.0.to_string());
+            // Whatever else it was before goes: the file as a whole, or songs its sheet doesn't have any more.
+            let was: Vec<(i64, String)> = { let mut q = tx.prepare_cached("SELECT id,path FROM tracks WHERE path=?1 OR (path>?1||'|' AND path<?1||'}')").map_err(say)?; q.query_map([&whole], |r| Ok((r.get(0)?, r.get(1)?))).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
+            for (id, p) in was { if !file.iter().any(|f| f.path == p) { tx.execute("UPDATE tracks SET gone=1, mtime=-ABS(mtime) WHERE id=?", [id]).map_err(say)?; } }
+            for f in file {
+                tx.prepare_cached("INSERT INTO albums(key,title) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET title=?2").map_err(say)?.execute([&f.key, &f.album]).map_err(say)?;
+                let album: i64 = tx.prepare_cached("SELECT id FROM albums WHERE key=?").map_err(say)?.query_row([&f.key], |r| r.get(0)).map_err(say)?;
+                if !f.album_artist.is_empty() { tx.prepare_cached("UPDATE albums SET artist=?2 WHERE id=?1").map_err(say)?.execute(params![album, f.album_artist]).map_err(say)?; }
+                tx.prepare_cached("INSERT INTO tracks(path,mtime,size,title,artist,album,no,disc,duration,genre,year,bpm,format,rate,bits,kbps,gain,peak,album_gain,album_peak,cover,added,rating,start,stop) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25)
+                    ON CONFLICT(path) DO UPDATE SET mtime=?2,size=?3,title=?4,artist=?5,album=?6,no=?7,disc=?8,duration=?9,genre=?10,year=?11,bpm=?12,format=?13,rate=?14,bits=?15,kbps=?16,gain=?17,peak=?18,album_gain=?19,album_peak=?20,cover=?21,start=?24,stop=?25,gone=0,rating=CASE WHEN rated THEN rating ELSE ?23 END,
+                    shape=CASE WHEN ABS(mtime)=?2 AND size=?3 THEN shape END,loud=CASE WHEN ABS(mtime)=?2 AND size=?3 THEN loud END,top=CASE WHEN ABS(mtime)=?2 AND size=?3 THEN top END").map_err(say)?
+                    .execute(params![f.path, f.mtime, f.size, f.title, f.artist, album, f.no, f.disc, f.duration, f.genre, f.year, f.bpm, f.format, f.rate, f.bits, f.kbps, f.gain[0], f.gain[1], f.gain[2], f.gain[3], f.cover, now(), f.rating, f.start, f.stop]).map_err(say)?;
+                // One that couldn't be played before might be a different file by now.
+                tx.prepare_cached("DELETE FROM ears WHERE energy=0 AND track=(SELECT id FROM tracks WHERE path=?)").map_err(say)?.execute([&f.path]).map_err(say)?;
+            }
         }
         tx.commit().map_err(say)
     }
@@ -379,11 +428,14 @@ impl Library {
         let owns: Vec<(i64, i64, String)> = { let db = self.db(); let mut q = db.prepare("SELECT t.id,a.id,a.own FROM tracks t JOIN albums a ON a.id=t.album WHERE a.own IS NOT NULL").map_err(say)?; q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
         for some in l.chunks(100) {
             let mut found = vec![];
+            let mut dirs = HashMap::new();
             for p in some {
+                let sheets = dirs.entry(p.parent()).or_insert_with(|| p.parent().map(cue::around).unwrap_or_default());
                 let (Some(p), Ok(m)) = (p.to_str(), p.metadata()) else { continue };
-                let (t, size) = (m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64), m.len() as i64);
+                let (mut t, mut size) = (m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64), m.len() as i64);
+                if let Some(b) = sheets.get(p) { (t, size) = (t.max(b.mtime), size + b.size) }
                 self.db().execute("UPDATE tracks SET mtime=?2,size=?3 WHERE path=?1", params![p, t, size]).map_err(say)?;
-                found.push(read(p, t, size, &art));
+                found.push(songs(p, t, size, &art, sheets));
             }
             self.write(&mut found)?;
         }
@@ -496,20 +548,25 @@ pub(crate) fn level(loud: Option<f64>) -> Option<f32> { loud.filter(|l| *l > SIL
 
 /// A path as Windows would compare it: no `..`, one kind of slash, small letters.
 /// Finds songs by where another program, or another computer, says they are.
-pub struct Finder { by: HashMap<String, i64>, ends: HashMap<String, Option<i64>> }
+pub struct Finder { by: HashMap<String, i64>, parts: HashMap<String, Vec<i64>>, ends: HashMap<String, Option<i64>> }
 /// The folder and file name together are nearly always enough when the rest is different.
 fn end(p: &str) -> String { p.rsplit('\\').take(2).collect::<Vec<_>>().join("|") }
 impl Finder {
+    /// Every song in a file.
+    pub fn whole(&self, p: &Path) -> Vec<i64> { self.parts.get(&plain(p)).cloned().unwrap_or_else(|| self.at(p).into_iter().collect()) }
     pub fn at(&self, p: &Path) -> Option<i64> { let p = plain(p); self.by.get(&p).copied().or_else(|| self.ends.get(&end(&p)).copied().flatten()) }
 }
 impl Library {
     pub fn finder(&self) -> Res<Finder> {
         let db = self.db();
+        let split: Vec<(i64, String)> = { let mut q = db.prepare("SELECT id,path FROM tracks WHERE gone=0 AND instr(path,'|') ORDER BY start").map_err(say)?; q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
+        let mut parts: HashMap<String, Vec<i64>> = HashMap::new();
+        for (id, p) in split { parts.entry(plain(&cue::file(Path::new(&p)))).or_default().push(id) }
         let all: Vec<(i64, String)> = { let mut q = db.prepare("SELECT id,path FROM tracks ORDER BY gone DESC").map_err(say)?; q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
         let by: HashMap<String, i64> = all.iter().map(|(id, p)| (plain(Path::new(p)), *id)).collect();
         let mut ends: HashMap<String, Option<i64>> = HashMap::new();
         for (p, id) in &by { ends.entry(end(p)).and_modify(|e| *e = None).or_insert(Some(*id)); }
-        Ok(Finder { by, ends })
+        Ok(Finder { by, parts, ends })
     }
 }
 fn plain(p: &Path) -> String {
@@ -520,6 +577,8 @@ fn plain(p: &Path) -> String {
 
 /// Lyrics from a .lrc file beside the song, or from its tags. Timed if they come with times.
 pub(crate) fn own_words(p: &Path) -> Vec<Line> {
+    // Those of a whole album aren't those of one song on it.
+    if cue::split(p).1.is_some() { return vec![] }
     let text = std::fs::read(p.with_extension("lrc")).ok().map(|b| String::from_utf8_lossy(&b).into_owned()).or_else(|| {
         let f = tagged(p)?;
         f.tags().iter().find_map(|t| t.get_string(ItemKey::Lyrics).or_else(|| t.get_string(ItemKey::UnsyncLyrics)).map(String::from))
@@ -596,7 +655,7 @@ impl Art<'_> {
     }
 }
 
-fn number(s: &str) -> Option<f32> { let e = s.trim(); e.split_whitespace().next()?.trim_end_matches(['d', 'B', 'D', 'b']).parse().ok().filter(|v: &f32| v.is_finite()) }
+pub(crate) fn number(s: &str) -> Option<f32> { let e = s.trim(); e.split_whitespace().next()?.trim_end_matches(['d', 'B', 'D', 'b']).parse().ok().filter(|v: &f32| v.is_finite()) }
 
 /// A file's tags and details. A file with broken tags should cost its tags, not the scan.
 fn tagged(p: &Path) -> Option<TaggedFile> {
@@ -642,7 +701,7 @@ pub(crate) fn disc_folder(n: &str) -> bool { let n = n.to_lowercase(); ["cd", "d
 pub(crate) fn read(path: &str, mtime: i64, size: i64, art: &Art) -> Found {
     let p = Path::new(path);
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
-    let mut f = Found { path: path.into(), mtime, size, title: stem, artist: String::new(), album: String::new(), album_artist: String::new(), no: 0, disc: 1, duration: 0.0, genre: String::new(), year: 0, bpm: 0, format: p.extension().and_then(|x| x.to_str()).unwrap_or("").to_uppercase(), rate: 0, bits: 0, kbps: 0, gain: [None; 4], cover: None, key: String::new(), rating: 0 };
+    let mut f = Found { path: path.into(), mtime, size, start: 0, stop: 0, title: stem, artist: String::new(), album: String::new(), album_artist: String::new(), no: 0, disc: 1, duration: 0.0, genre: String::new(), year: 0, bpm: 0, format: p.extension().and_then(|x| x.to_str()).unwrap_or("").to_uppercase(), rate: 0, bits: 0, kbps: 0, gain: [None; 4], cover: None, key: String::new(), rating: 0 };
     let file = tagged(p);
     if let Some(file) = file {
         let q = file.properties();
@@ -674,7 +733,13 @@ pub(crate) fn read(path: &str, mtime: i64, size: i64, art: &Art) -> Found {
     }
     if f.cover.is_none() { f.cover = art.beside(p) }
     if f.artist.is_empty() { f.artist = if f.album_artist.is_empty() { "Unknown artist".into() } else { f.album_artist.clone() } }
-    // Songs belong together if they share an album and an album artist. Without one, sharing a folder has to do.
+    belong(&mut f);
+    f
+}
+/// Songs belong together if they share an album and an album artist. Without one, sharing a folder has to do.
+fn belong(f: &mut Found) {
+    let file = cue::file(Path::new(&f.path));
+    let p = file.as_path();
     if f.album.is_empty() {
         (f.album, f.album_artist) = ("Loose songs".into(), f.artist.clone());
         f.key = format!("l|{}", f.artist.to_lowercase());
@@ -685,7 +750,31 @@ pub(crate) fn read(path: &str, mtime: i64, size: i64, art: &Art) -> Found {
     } else {
         f.key = format!("a|{}|{}", f.album_artist.to_lowercase(), f.album.to_lowercase());
     }
-    f
+}
+/// Files shorter than this many seconds aren't whole albums, so nobody looks for a sheet inside them.
+const LONG: f64 = if cfg!(test) { 1.0 } else { 600.0 };
+/// In a playlist: which song of the file below is meant.
+const PART: &str = "#NOCTURNE-PART:";
+/// The sheet in a file's own tags.
+fn inner(p: &Path) -> Option<cue::Sheet> {
+    let text = std::panic::catch_unwind(|| {
+        let mut f = std::fs::File::open(p).ok()?;
+        let o = ParseOptions::new().read_properties(false).read_cover_art(false);
+        let find = |t: &ApeTag| match t.get("Cuesheet").map(|i| i.value()) { Some(ItemValue::Text(s)) => Some(s.to_string()), _ => None };
+        match p.extension()?.to_str()?.to_lowercase().as_str() {
+            "flac" => FlacFile::read_from(&mut f, o).ok()?.vorbis_comments()?.get("CUESHEET").map(String::from),
+            "ape" => ApeFile::read_from(&mut f, o).ok()?.ape().and_then(find),
+            "wv" => WavPackFile::read_from(&mut f, o).ok()?.ape().and_then(find),
+            _ => None,
+        }
+    }).ok().flatten()?;
+    Some(cue::Sheet::read(&text))
+}
+/// Reads a file, and makes several songs of it if there's a sheet that says so, beside it or inside it. There's always at least one.
+fn songs(path: &str, mtime: i64, size: i64, art: &Art, sheets: &HashMap<String, cue::Beside>) -> Vec<Found> {
+    let f = read(path, mtime, size, art);
+    if let Some(b) = sheets.get(path) { return b.sheet.cut(b.file, f, belong) }
+    match (f.duration > LONG).then(|| inner(Path::new(path))).flatten() { Some(s) => s.cut(0, f, belong), None => vec![f] }
 }
 
 #[cfg(test)]
@@ -721,6 +810,73 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
     fn put(dir: &Path, from: &str, to: &str) { let p = dir.join(to); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests-data").join(from), p).unwrap(); }
+    #[test]
+    fn songs_out_of_one_file() {
+        use lofty::{config::WriteOptions, ogg::tag::VorbisComments, tag::TagExt};
+        let dir = crate::tests_dir().join(format!("nocturne-cue-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let m = dir.join("music");
+        put(&m, "whole.flac", "A/album.flac");
+        let sheet = |n: &str, end: &str| format!("PERFORMER \"Night Bus\"\nTITLE \"Last Stop\"\nREM DATE 2001\nFILE \"{n}\" WAVE\nTRACK 01 AUDIO\nTITLE \"One\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Two\"\nPERFORMER \"Guest\"\nINDEX 00 00:01:00\nINDEX 01 00:01:10\n{end}");
+        let three = "TRACK 03 AUDIO\nINDEX 01 00:02:05\n";
+        let lib = Library::open(&dir.join("data")).unwrap();
+        lib.add_folder(m.to_str().unwrap()).unwrap();
+        let go = || { lib.scan(|_, _| {}).unwrap(); let s = lib.shelf(0.0).unwrap(); let mut l: Vec<_> = s.tracks.iter().map(|t| (t.no, t.title.clone(), t.artist.clone(), (t.duration * 1000.0).round() as i64, t.id)).collect(); l.sort(); (l, s.albums.iter().map(|a| (a.title.clone(), a.artist.clone(), a.year)).collect::<Vec<_>>()) };
+        let whole = go().0[0].4;
+        // The sheet still has the name of the file before it was packed.
+        let cue = m.join("A/album.cue");
+        std::fs::write(&cue, sheet("album.wav", three)).unwrap();
+        let (l, a) = go();
+        assert_eq!(a, [("Last Stop".into(), "Night Bus".into(), 2001)]);
+        assert_eq!(l.iter().map(|t| (t.0, t.1.as_str(), t.2.as_str(), t.3)).collect::<Vec<_>>(), [(1, "One", "Night Bus", 1133), (2, "Two", "Guest", 933), (3, "Track 3", "Night Bus", 933)]);
+        // Put back together, they're the file to the sample. Each can be jumped around in.
+        let all = |p: &Path, at: f64| { let mut s = Source::open(p).unwrap(); if at > 0.0 { s.seek(at).unwrap() } let mut v = vec![]; while let Some(b) = s.next().unwrap() { v.extend(b) } v };
+        let file = m.join("A/album.flac");
+        let ids: Vec<i64> = l.iter().map(|t| t.4).collect();
+        let parts: Vec<Vec<f32>> = ids.iter().map(|&i| all(&lib.path(i).unwrap(), 0.0)).collect();
+        assert!(parts.concat() == all(&file, 0.0) && parts[0].len() == 85 * 588 * 2);
+        assert!(all(&lib.path(ids[1]).unwrap(), 0.5) == parts[1][22050 * 2..] && all(&lib.path(ids[1]).unwrap(), 5.0).is_empty());
+        assert_eq!(lib.items(&ids).unwrap().iter().map(|i| i.path.clone()).collect::<Vec<_>>(), ids.iter().map(|&i| lib.path(i).unwrap()).collect::<Vec<_>>());
+        assert_ne!(lib.shape(ids[0]).unwrap(), lib.shape(ids[1]).unwrap());
+        assert_eq!((lib.all_in(&file), lib.all_in(&cue), lib.all_in(&m)), (ids.clone(), ids.clone(), vec![]));
+        // Nothing's read again until something changes, and what's known of a song stays when its sheet does.
+        lib.rate(&ids[1..2], 5).unwrap();
+        lib.scan(|_, n| assert_eq!(n, 0)).unwrap();
+        lib.stale().unwrap();
+        assert_eq!(go().0.iter().map(|t| t.4).collect::<Vec<_>>(), ids);
+        // A playlist says which of them it means, and one from elsewhere that only knows the file means them all.
+        let list = dir.join("a.m3u8");
+        lib.write_list(&list, &[ids[2], ids[0]]).unwrap();
+        assert!(std::fs::read_to_string(&list).unwrap().lines().all(|l| !l.contains('|')));
+        assert_eq!(lib.read_list(&list).unwrap().0.ids, [ids[2], ids[0]]);
+        std::fs::write(&list, "music/A/album.flac\nmusic/A/none.flac").unwrap();
+        let (r, lost) = lib.read_list(&list).unwrap();
+        assert_eq!((r.ids, lost), (ids.clone(), 1));
+        // Its tags are the whole file's, so they're left alone.
+        let before = std::fs::read(&file).unwrap();
+        let e = tags::Edit { id: ids[1], set: [("title".to_string(), "New".to_string())].into(), cover: None };
+        assert_eq!((lib.write_tags(&[e], |_| {}).unwrap().saved, std::fs::read(&file).unwrap() == before), (0, true));
+        let said = serde_json::to_value(lib.read_tags(&ids[1..2])).unwrap();
+        assert_eq!((said[0]["file"].as_str(), said[0]["words"]["title"].as_str(), said[0]["stuck"].is_string()), (Some("album.flac"), Some("Two"), true));
+        // A shorter sheet, one that's about something longer, and none at all.
+        std::fs::write(&cue, sheet("album.flac", "")).unwrap();
+        let l = go().0;
+        assert_eq!((l.iter().map(|t| t.4).collect::<Vec<_>>(), l[1].3), (ids[..2].to_vec(), 1867));
+        assert_eq!(lib.shelf(0.0).unwrap().tracks.iter().find(|t| t.id == ids[1]).unwrap().rating, 5);
+        std::fs::write(&cue, sheet("album.flac", "TRACK 03 AUDIO\nINDEX 01 09:00:00\n")).unwrap();
+        assert_eq!(go().0.iter().map(|t| t.4).collect::<Vec<_>>(), [whole]);
+        std::fs::write(&cue, sheet("album.flac", &format!("{three}\n"))).unwrap();
+        assert_eq!(go().0.len(), 3);
+        std::fs::remove_file(&cue).unwrap();
+        assert_eq!(go().0.iter().map(|t| t.4).collect::<Vec<_>>(), [whole]);
+        // The same, inside the file.
+        let mut c = VorbisComments::new();
+        c.push("CUESHEET".into(), sheet("whatever.wav", three));
+        c.save_to_path(&file, WriteOptions::default()).unwrap();
+        assert_eq!(go().0.iter().map(|t| t.4).collect::<Vec<_>>(), ids);
+        lib.scan(|_, n| assert_eq!(n, 0)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn a_scan_from_start_to_finish() {
         let dir = crate::tests_dir().join(format!("nocturne-scan-{}", std::process::id()));

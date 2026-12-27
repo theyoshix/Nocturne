@@ -307,7 +307,7 @@ impl Choir {
 
     /// The file for a song's singing. A song that's been changed gets another.
     pub fn file(&self, song: &Path) -> Option<PathBuf> {
-        let m = fs::metadata(song).ok()?;
+        let m = fs::metadata(crate::cue::file(song)).ok()?;
         let mut h = Sha256::new();
         h.update(song.as_os_str().as_encoded_bytes());
         h.update(m.len().to_le_bytes());
