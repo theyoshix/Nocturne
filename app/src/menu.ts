@@ -116,7 +116,7 @@ export function menus(on: HTMLElement, tail: () => Item[]) {
     const t = e.target as Element
     e.preventDefault()
     if (isField(t)) return openMenu({ items: fieldMenu(t) }, { x: e.clientX, y: e.clientY }, e.button !== 2)
-    if (t.closest('dialog, .menu, .veil')) return
+    if (t.closest('dialog:not(.every), .menu, .veil')) return
     for (let n: Element | null = t; n; n = n.parentElement) {
       const m = makers.get(n)?.(e)
       if (m && n !== root && n.closest('main')) m.items = [...m.items, ...(m.items.length ? ['-' as const] : []), ...tail()]

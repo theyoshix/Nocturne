@@ -9,7 +9,7 @@ import { notesFor, notesOf, partsOf } from '../notes'
 import { byline, hops, player, shapeOf, shapeSubs, wantShapes } from '../player'
 import { pods } from '../podcasts'
 import { route } from '../route'
-import { changed, store } from '../store'
+import { changed, moves, store } from '../store'
 import { ink } from '../theme'
 import { oozes } from '../slime'
 import { signal } from './radio'
@@ -35,6 +35,32 @@ export function play(box: HTMLElement): View {
   art.onclick = () => { const t = player.track; if (player.live) openMenu(stationMenu(player.live.s), art); else if ((player.pod || player.guest) && t) openMenu(nowMenu(t), art); else if (t) openMenu({ items: [{ say: 'Show this album', run: () => lib.only('album', t.album) }, ...covers(t.album)] }, art) }
   onMenu(box, () => (player.track ? { ...nowMenu(player.track), by: art } : null))
 
+  // ---- a new song's entrance: its cover forms out of light, its title settles letter by letter, and its shape is drawn from the left. It's
+  // over in under a second, and then nothing's left running.
+  const TITLE = 520, SWEEP = 760, h1 = $('h1', box)
+  let last = -1, titled = 0, swept = 0, waits = 0, going = 0, title = ''
+  const enter = (img: HTMLImageElement) => {
+    titled = performance.now(); swept = 0; waits = titled + 2500
+    if (!img.hidden) void img.decode().then(() => img.animate([{ opacity: 0, filter: 'brightness(2.6) saturate(.3) blur(16px)', scale: '1.12' }, { opacity: 1, filter: 'brightness(1.7) saturate(.8) blur(5px)', scale: '1.05', offset: 0.45 }, { opacity: 1, filter: 'none', scale: '1' }], { duration: 680, easing: 'cubic-bezier(.2, 0, .2, 1)' }), () => {})
+    begin(); going ||= requestAnimationFrame(step)
+  }
+  /** The shape may only be known a moment later. */
+  const begin = () => { if (!waits) return; if (performance.now() > waits) { waits = 0; return } const m = player.mine; if (m && shapeOf(m)?.length) { waits = 0; swept = performance.now(); going ||= requestAnimationFrame(step) } }
+  const step = () => {
+    going = 0
+    const now = performance.now(), f = titled ? (now - titled) / TITLE : 1
+    if (f < 1) {
+      // Letters that haven't settled are others from the same title, so it stays about as wide.
+      const l = [...title], pool = l.filter((c) => c.trim()), done = Math.floor(f * (l.length + 1))
+      h1.textContent = l.map((c, i) => (i < done || !c.trim() ? c : pool[(i * 7 + Math.floor(now / 45) * 3) % pool.length])).join('')
+    } else if (titled) { titled = 0; h1.textContent = title }
+    if (swept && now - swept >= SWEEP) swept = 0
+    if (!player.live && !player.pod) draw(true)
+    if (titled || swept) going = requestAnimationFrame(step)
+  }
+  /** How far a bar has grown, for the one at `x` from 0 to 1. */
+  const grown = (x: number, now: number) => { if (!swept) return 1; const k = Math.min(1, Math.max(0, (now - swept - x * SWEEP * 0.6) / (SWEEP * 0.4))); return 1 - (1 - k) ** 3 }
+
   let drawn = ''
   const draw = (force = false) => {
     const t = player.track
@@ -47,7 +73,8 @@ export function play(box: HTMLElement): View {
     if (!force && key === drawn) return
     drawn = key
     const [c, w, h] = fit(cv), a = ink('wave-played'), b = ink('wave-left')
-    for (let i = 0; i < n; i++) { const v = Math.max(2, s?.length ? (s[Math.floor((i / n) * s.length)] / 255) * h * 0.94 : 2); c.fillStyle = i / n < f ? a : b; c.fillRect(i * 4, (h - v) / 2, 2.4, v) }
+    const at = performance.now()
+    for (let i = 0; i < n; i++) { const v = Math.max(2, s?.length ? grown(i / n, at) * (s[Math.floor((i / n) * s.length)] / 255) * h * 0.94 : 2); c.fillStyle = i / n < f ? a : b; c.fillRect(i * 4, (h - v) / 2, 2.4, v) }
     if (t) { c.fillStyle = ink('wave-head'); c.fillRect(f * w - 1, 0, 2.5, h) }
   }
   /** For the radio, a tuning scale instead, with the needle where the station is on your dial. Drawn once, then left alone. */
@@ -83,7 +110,7 @@ export function play(box: HTMLElement): View {
     for (const at of parts) { const x = (at / d) * w; c.fillStyle = x <= f * w ? a : ink('accent'); c.beginPath(); c.moveTo(x, mid - 7); c.lineTo(x + 7, mid); c.lineTo(x, mid + 7); c.lineTo(x - 7, mid); c.fill() }
     c.fillStyle = ink('wave-head'); c.fillRect(f * w - 1, 0, 2.5, h)
   }
-  shapeSubs.add((id) => { if (id === player.mine?.id) draw(true) })
+  shapeSubs.add((id) => { if (id === player.mine?.id) { begin(); draw(true) } })
   const sing = () => { const s = words.lines[lineNow()]?.text ?? ''; if (line.textContent !== s) line.textContent = s; plan() }
   const plan = due(box, () => sing())
   wordSubs.add(sing)
@@ -109,7 +136,12 @@ export function play(box: HTMLElement): View {
   const track = () => {
     const t = player.track
     const i = $<HTMLImageElement>('img', art); i.hidden = !t?.album.cover; if (!i.hidden) i.src = cover(t!.album, 640)
-    $('h1', box).textContent = t?.title ?? 'Nothing playing'
+    title = t?.title ?? 'Nothing playing'
+    const id = t?.id ?? -1, fresh = id !== last && last !== -1 && !!t
+    last = id
+    if (fresh) { titled = swept = waits = 0 }
+    if (!titled) h1.textContent = title
+    if (fresh && store.prefs.enters && moves() && !document.hidden && cv.offsetWidth) enter(i)
     $('.by span', box).textContent = t ? byline(t) : lib.all.length ? 'Pick a song, or press play for the whole list.' : ''
     given()
     // An episode's only gone through if its loudness is wanted.

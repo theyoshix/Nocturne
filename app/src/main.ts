@@ -4,7 +4,7 @@ import '@fontsource/saira-semi-condensed/600.css'
 import '@fontsource/tektur/600.css'
 import '@fontsource/tektur/700.css'
 import './styles.css'
-import { queueList, stopping } from './actions'
+import { listMenu, queueList, stopping } from './actions'
 import { away, unpackBag } from './away'
 import { backend, type Given, type Shape } from './backend'
 import { desk } from './desk'
@@ -14,7 +14,8 @@ import { frameItems } from './experiments/frames'
 import { frame, setName } from './frame'
 import { float } from './float'
 import { flip, nextPreset, toggleEq } from './eqedit'
-import { ACTS, pressed } from './keys'
+import { everywhere, stationHit } from './everywhere'
+import { ACTS, keyOf, pressed, sayKeys } from './keys'
 import { column, ignoreWords, lib, type SortKey } from './library'
 import { luna } from './lunaris'
 import { menus, onMenu, type Do, type Item } from './menu'
@@ -29,7 +30,8 @@ import { settings } from './settings'
 import { changed, load, moves, setPrefs, store, type Prefs } from './store'
 import { changes, current, light, LOOKS, onColors, OURS, PARTS, shape, strip as bare, wear, type Changes, type LookId } from './theme'
 import { adopt, become, hold, who, worn as outfit } from './luna/who'
-import { PANES } from './panes'
+import { KINDS, PANES } from './panes'
+import { PICTURES } from './panes/pictures'
 import { slim, type Act } from './slim'
 import { pour, slime } from './slime'
 import { wheel } from './wheel'
@@ -78,7 +80,7 @@ luna.start(saved['ui.notes'], saved['ui.cloud'] === 'on')
 const was = from.back ? unpackBag(from.back.bag) : 'full'
 
 app.append(
-  el`<header class="top" data-tauri-drag-region><b data-tauri-drag-region>Nocturne</b><span data-tauri-drag-region></span><button class="do" data-do="settings" aria-label="Settings" title="Settings">${icon.tune}</button><button class="do" data-do="small" aria-label="Small window" title="Small window">${icon.small}</button>${backend.real && html`<button data-w="min" aria-label="Minimize">${icon.min}</button><button data-w="max" aria-label="Maximize">${icon.grow}</button><button data-w="close" aria-label="Close">${icon.close}</button>`}</header>`,
+  el`<header class="top" data-tauri-drag-region><b data-tauri-drag-region>Nocturne</b><span data-tauri-drag-region></span><button class="do" data-do="find" aria-label="Search" title="Search">${icon.find}</button><button class="do" data-do="settings" aria-label="Settings" title="Settings">${icon.tune}</button><button class="do" data-do="small" aria-label="Small window" title="Small window">${icon.small}</button>${backend.real && html`<button data-w="min" aria-label="Minimize">${icon.min}</button><button data-w="max" aria-label="Maximize">${icon.grow}</button><button data-w="close" aria-label="Close">${icon.close}</button>`}</header>`,
   el`<main></main>`,
 )
 const main = $('main'), stage = frame(main), set = settings(app, from), hall = theater(app, (on) => { stage.rest(on); drift() })
@@ -201,7 +203,23 @@ apply.creep = drift
 onColors(drift); drift()
 
 // ---- what the keys do, here and anywhere
-const find = () => { front(); if (!$$('.mp:not([hidden]) input[type=search]').length) { stage.arrange('Browser'); return void setTimeout(find, 80) } ($('.mp:not([hidden]) input[type=search]') as HTMLInputElement | null)?.select() }, mine = (f: (t: NonNullable<typeof player.track>) => void) => () => { if (player.mine) f(player.mine) }
+/** Songs have to be on screen to be shown there. */
+const listed = () => { front(); if (!(['songs', 'ridge', 'booklet'] as const).some((k) => stage.has(k))) stage.arrange('Browser') }
+const find = () => { front(); if (!$$('.mp:not([hidden]) input[type=search]').length) stage.arrange('Browser'); setTimeout(() => ($('.mp:not([hidden]) input[type=search]') as HTMLInputElement | null)?.select(), 80) }
+/** What a key can do is listed as an action, not again as the setting for its key. */
+const keyed = { has: (name: string) => Object.values(ACTS).some((a) => a.name === name) }
+const search = everywhere({ show: listed, groups: [
+  { name: 'Playlists', most: 4, all: () => lib.lists.map((l) => ({ name: l.name, sub: many(lib.songs(l).length, 'song'), icon: 'queue', does: ['Show', () => { listed(); lib.only('list', l) }], also: ['Play', () => player.play(lib.songs(l))], menu: () => listMenu(l) })) },
+  { name: 'Stations', most: 3, all: () => player.kept.map(stationHit) },
+  { name: 'Podcasts', most: 3, all: () => pods.shows.map((s) => ({ name: s.name, sub: s.by, icon: 'pods', ...(s.cover && { img: backend.cover(s.cover, 128) }), does: ['Show', () => { pods.bring(); pods.see(s) }] })) },
+  { name: 'Arrangements', most: 3, all: () => stage.sets.map((k) => ({ name: setName(k), icon: 'lay', does: ['Open', () => { front(); stage.arrange(k) }] })) },
+  { name: 'Panes', most: 3, all: () => KINDS.filter((k) => !stage.has(k)).map((k) => ({ name: PANES[k].name, words: PICTURES[k].also, icon: 'lay', does: ['Add', () => { front(); stage.add(k) }] })) },
+  { name: 'Looks', most: 3, all: () => Object.entries(LOOKS).map(([k, l]) => ({ name: l.name, icon: 'look', does: ['Wear', () => dress(k as LookId)] })) },
+  { name: 'Settings', most: 5, all: () => [...set.pages.map((p) => ({ name: p.name, sub: 'Settings', icon: p.icon, does: ['Open', () => set.open(p.id)] satisfies [string, () => void] })), ...set.list().filter((r) => !keyed.has(r.name) || r.page !== 'keys').map((r) => ({ name: r.name, sub: r.in, words: r.also, icon: r.icon, does: ['Open', () => set.open(r.page, r.name)] satisfies [string, () => void] }))] },
+  { name: 'Actions', most: 4, all: () => Object.entries(ACTS).filter(([k, a]) => a.group !== 'Theater' && !['find', 'talk'].includes(k)).map(([k, a]) => ({ name: a.name, words: a.group, icon: 'keys', note: keyOf(k) && sayKeys(keyOf(k)).join(' '), does: ['Do it', () => a.run()] })) },
+] })
+$('[data-do=find]').onclick = () => void watch(search)
+const mine = (f: (t: NonNullable<typeof player.track>) => void) => () => { if (player.mine) f(player.mine) }
 const act = (group: string, l: Record<string, [name: string, key: string, run: () => void]>, when?: () => boolean) => { for (const [id, [name, key, run]] of Object.entries(l)) ACTS[id] = { name, group, key, run, when } }
 act('Playing', {
   toggle: ['Play or pause', 'Space', () => player.toggle()], next: ['Next song', 'Ctrl+ArrowRight', () => player.go(1)], prev: ['Previous song', 'Ctrl+ArrowLeft', () => player.go(-1)],
@@ -217,7 +235,7 @@ act('Voice', { talk: ['Hold to talk', 'KeyV', () => {}] })
 act('Volume', { louder: ['Volume up', 'Ctrl+ArrowUp', () => hall.volume(1)], quieter: ['Volume down', 'Ctrl+ArrowDown', () => hall.volume(-1)], mute: ['Mute', 'KeyM', () => player.mute()] })
 act('Equalizer', { eq: ['Equalizer on or off', '', toggleEq], eqNext: ['Next preset', '', () => nextPreset(1)], eqPrev: ['Previous preset', '', () => nextPreset(-1)], eqFlip: ['Compare A and B', '', flip] })
 act('Current song', { love: ['Heart', 'KeyL', () => (player.live ? void radio.heart(player.live.s) : mine((t) => lib.love([t], !t.love))())], ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`rate${n}`, [many(n, 'star'), `Ctrl+Digit${n}`, mine((t) => lib.rate([t], n))]])), want: ['Add to want list', 'KeyW', () => { const w = wants.on(); if (w) void wants.flip(w); else if (player.live && !player.live.name) tell('This station hasn’t said what’s on.', false); else if (player.track && !player.pod) tell('You have this one.', false) }], tags: ['Edit tags', 'KeyE', mine((t) => editTags([t]))], rate0: ['Clear rating', 'Ctrl+Digit0', mine((t) => lib.rate([t], 0))] })
-act('Nocturne', { find: ['Search', 'Ctrl+KeyF', find], wheel: ['Wheel', 'KeyQ', () => spin.show()], hall: ['Theater', 'KeyF', () => void watch(hall.toggle)], sing: ['Karaoke', 'KeyK', () => void watch(hall.karaoke)], settings: ['Settings', 'Ctrl+Comma', () => set.open()], full: ['Full window', '', () => resize('full')], slim: ['Small window', 'KeyS', small], swap: ['Swap Slim and Mini', '', other], through: ['Clickthrough', '', lets] })
+act('Nocturne', { find: ['Search', 'Ctrl+KeyF', () => void watch(search)], filter: ['Search songs', 'Slash', find], wheel: ['Wheel', 'KeyQ', () => spin.show()], hall: ['Theater', 'KeyF', () => void watch(hall.toggle)], sing: ['Karaoke', 'KeyK', () => void watch(hall.karaoke)], settings: ['Settings', 'Ctrl+Comma', () => set.open()], full: ['Full window', '', () => resize('full')], slim: ['Small window', 'KeyS', small], swap: ['Swap Slim and Mini', '', other], through: ['Clickthrough', '', lets] })
 // Up and down pick songs everywhere else.
 act('Theater', { hallUp: ['Volume up', 'ArrowUp', () => hall.volume(1)], hallDown: ['Volume down', 'ArrowDown', () => hall.volume(-1)], hallNext: ['Next scene', 'PageDown', () => hall.turn(1)], hallPrev: ['Previous scene', 'PageUp', () => hall.turn(-1)], hallFull: ['Full screen', 'F11', () => hall.fill()] }, () => hall.open)
 talking()
@@ -231,7 +249,7 @@ addEventListener('keydown', (e) => {
   // The arrows have a use in lists, sliders and drawings of their own. The song's own line isn't one of those: there they do what they do everywhere.
   if (plain && e.key.startsWith('Arrow') && (e.defaultPrevented || (t.matches('input[type=range]') && t.ariaLabel !== 'Position in song'))) return
   if ((typing && plain) || (plain && (e.key === ' ' || e.key === 'Enter') && t.closest('button'))) return
-  if (pressed(e) || (plain && e.key === '/' && (find(), true))) e.preventDefault()
+  if (pressed(e)) e.preventDefault()
 })
 
 /** Files and folders dropped on the window, or opened with Nocturne from Explorer. */

@@ -16,6 +16,11 @@ export function ignoreWords(typed: string) { const l = typed.split(/[,\s]+/).fil
 const word = (s: string) => s.replace(front, '')
 const letter = (s: string) => { const c = (word(s)[0] ?? '#').normalize('NFD')[0].toUpperCase(); return /\p{L}/u.test(c) ? c : '#' }
 export const genreOf = (t: Track) => t.genre || 'No genre'
+/** How a name's compared when searching: small letters, no accents, plain quotes. */
+export const plainly = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’]/g, "'").toLowerCase()
+const said = new WeakMap<Track, string>()
+/** Everything a song can be found by. Songs are new objects whenever they've changed, so it's worked out once. */
+export const wordsOf = (t: Track) => { let s = said.get(t); if (s === undefined) said.set(t, (s = plainly(`${t.title}\n${t.artist}\n${t.album.title}\n${t.album.artist}\n${t.genre}\n${t.year || t.album.year || ''}`))); return s }
 /** What nobody knows about something that isn't a song in the library, such as a station or an episode. */
 export const BLANK = { no: 0, disc: 0, duration: 0, genre: '', year: 0, bpm: 0, plays: 0, played: 0, added: 0, format: '', rate: 0, bits: 0, kbps: 0, rating: 0, love: false, skips: 0, level: true, month: 0, key: -1, energy: 0, range: 0, flaw: 0, edge: 0 }
 
@@ -146,9 +151,9 @@ class Library {
   picked() { return ORDER.filter((k) => this.pick[k] !== undefined).map((k) => { const v = this.pick[k]!; return { k, v, say: k === 'album' ? (v as Album).title : k === 'list' ? (v as List).name : k === 'bpm' ? (v ? `${v} bpm` : 'No tempo') : k === 'year' ? (!v ? 'No year' : this.span > 1 ? `${v} to ${Number(v) + this.span - 1}` : String(v)) : String(v) } }) }
 
   build() {
-    const s = this.sort, flip = this.down ? -1 : 1, words = this.q.toLowerCase().split(/\s+/).filter(Boolean)
+    const s = this.sort, flip = this.down ? -1 : 1, words = plainly(this.q).split(/\s+/).filter(Boolean)
     let list = this.pool()
-    if (words.length) list = list.filter((t) => { const all = `${t.title}\n${t.artist}\n${t.album.title}\n${t.album.artist}`.toLowerCase(); return words.every((w) => all.includes(w)) })
+    if (words.length) list = list.filter((t) => { const all = wordsOf(t); return words.every((w) => all.includes(w)) })
     if (this.ordered) { const on = new Set(list); this.items = this.songs(this.ordered).filter((t) => on.has(t)); this.bins = this.items.length ? [{ b: '', i: 0, n: this.items.length, text: '', full: '' }] : []; this.place = new Map(this.items.map((t, i) => [t, i] as const).reverse()); for (const f of this.subs) f(); return }
     // Albums know their order already, so most of the sorting is comparing numbers.
     const at = new Map(this.albums.map((a, i) => [a, i])), key = new Map(s.k === 'album' ? [] : list.map((t) => [t, s.get(t)]))

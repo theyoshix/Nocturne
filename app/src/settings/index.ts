@@ -101,5 +101,7 @@ export function settings(root: HTMLElement, state: { folders: string[]; version:
   backend.on('given', (g: Given) => { if (g.folders) void backend.folders().then((l) => { state.folders = win.folders = l; refresh() }, () => {}) })
   addEventListener('resize', refresh)
   addEventListener('focus', () => { if (box.open && page.id === 'sound') void backend.devices().then((l) => { win.devices = l; refresh() }, () => {}) })
-  return { addFolder, open }
+  /** Every setting there is now, for searching from outside. */
+  const list = () => all.flatMap((p) => p.cards.flatMap((c) => c.rows.filter((r) => r.when?.() !== false).map((r) => ({ page: p.id, in: p.name, icon: p.icon, name: r.name, also: `${r.also ?? ''} ${c.title}` }))))
+  return { addFolder, open, list, pages: all.map((p) => ({ id: p.id, name: p.name, icon: p.icon })) }
 }

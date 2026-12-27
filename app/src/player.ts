@@ -365,6 +365,7 @@ class Player {
   cut(l: Track[]) {
     if (!l.length) return
     if (!this.queue[this.i]) return this.play(l)
+    this.note(true)
     const at = this.i + 1
     this.queue = [...this.queue.slice(0, at), ...l, ...this.queue.slice(at)]; this.source = this.source.concat(l)
     this.jumpTo(at)

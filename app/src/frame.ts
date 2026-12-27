@@ -293,6 +293,8 @@ export function frame(root: HTMLElement) {
     sets: Object.keys(SETS), arrange: (name?: string) => glide(() => arrange(name)),
     /** What the right-click menus offer: something more to look at, or everything laid out another way. */
     tail: (): Item[] => [{ say: 'Add pane…', run: () => choose() }, { say: 'Arrangement', more: () => [...Object.keys(SETS).map((k): Item => ({ say: setName(k), on: k === set, run: () => glide(() => arrange(k)) })), ...(own[slot()] ? ['-' as const, { say: `Reset ${setName(set)}`, run: () => glide(() => arrange(set, true)) }] : [])] }],
+    /** Puts one more pane on screen. */
+    add: (k: Kind) => glide(() => add(k)),
     /** Paints what's behind the panes again. */
     paper() { if (!resting) backdrop(back) },
     /** Whether something's on screen. */
