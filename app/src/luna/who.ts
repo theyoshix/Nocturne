@@ -53,10 +53,12 @@ const seated = (m: Mascot) => {
   const at = (f: unknown) => (typeof f === 'string' ? { small: backend.mascot(m.id, f), smallFile: f } : undefined)
   return { ...(at(m.sitting) ?? { small: null, smallFile: '' }), outfits: { socks: at(m.outfits?.socks), bare: at(m.outfits?.bare) } }
 }
+/** Whether it's late enough for what's worn at night, by the PC's clock. sitting.rs goes by the same hours. */
+const late = () => { const h = new Date().getHours(); return h >= 21 || h < 7 }
 /** What's worn right now. */
-export const worn = () => { const h = new Date().getHours(); return store.prefs.outfit === 'auto' ? (h >= 21 || h < 7 ? 'bare' : 'socks') : store.prefs.outfit }
+export const worn = () => (store.prefs.outfit === 'auto' ? (late() ? 'bare' : 'socks') : store.prefs.outfit)
 /** How somebody sits where it doesn't rain: which parts, and whether the umbrella's put away. Without other clothes it's only that. */
-export const dressed = (m: { small: string | null; smallFile: string; outfits: Outfits }) => { const w = worn(), dry = w !== 'boots', { small, smallFile } = (w !== 'boots' && m.outfits[w]) || m; return { small, smallFile, dry } }
+export const dressed = (m: { small: string | null; smallFile: string; outfits: Outfits }, w = worn()) => { const dry = w !== 'boots', { small, smallFile } = (w !== 'boots' && m.outfits[w]) || m; return { small, smallFile, dry } }
 
 /** Before anything's drawn: puts the one that's chosen in place. */
 export function adopt(all: Mascot[]) {
@@ -77,14 +79,15 @@ export function adopt(all: Mascot[]) {
 /** How the one that's here holds on, or null if they don't. */
 export const pose = () => who.poses.find((p) => p.file === store.prefs.pose) ?? who.poses[0] ?? null
 /** Has them hold on to the slim window or sit on it, or on whatever window they've been put on. They can only be in one place.
- *  Somebody else who's out sits next to them. */
+ *  Somebody else who's out sits next to them. On windows they look at the clock themselves, since they're out while the page is gone. */
 export const hold = (slim: boolean, glide: boolean) => {
   const p = pose(), too = pal(), free = store.prefs.roams && !!who.small, on = slim && store.prefs.peek && !free, sits = p?.file === SIT
   backend.peek(on && !!p && !sits, glide, who.id, sits ? '' : (p?.file ?? ''))
   const where = free ? 'free' : on && sits ? 'slim' : ''
-  const a = dressed(who), b = too && dressed(too)
-  backend.sit(0, where, store.prefs.sitSize, who.id, a.smallFile, a.dry)
-  backend.sit(1, b ? where : '', store.prefs.sitSize, too?.id ?? '', b?.smallFile ?? '', !!b?.dry)
+  const auto = store.prefs.outfit === 'auto', day = auto ? 'socks' : worn(), night = (m: typeof who | typeof too) => (auto && m ? dressed(m, 'bare').smallFile : null)
+  const a = dressed(who, day), b = too && dressed(too, day)
+  backend.sit(0, where, store.prefs.sitSize, who.id, a.smallFile, night(who), a.dry)
+  backend.sit(1, b ? where : '', store.prefs.sitSize, too?.id ?? '', b?.smallFile ?? '', night(too), !!b?.dry)
 }
 
 /** Changes over to another one, with their looks and background. Lunaris brings back what you had before. */

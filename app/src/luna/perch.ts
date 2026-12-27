@@ -29,7 +29,7 @@ export function perch(area: HTMLElement, second = false) {
   cv.width = WIDE; cv.height = HIGH; box.append(cv, hold); area.append(box)
   const pen = cv.getContext('2d')!
   let pic = pen.createImageData(WIDE, HIGH), dry = false
-  let put: Sheet | null = null, asked = '', low = false, ledges: Ledge[] = [], on: Ledge | null = null, timer = 0, was = '', still = 0, glad = 0, held = false, kneels = false, tucked = false, rests = 0, hopping: Animation | null = null
+  let put: Sheet | null = null, asked = '', low = false, ledges: Ledge[] = [], on: Ledge | null = null, timer = 0, was = '', still = 0, glad = 0, held = false, kneels = false, nap = false, rests = 0, hopping: Animation | null = null, /** Whether their knees are up because of a click, or down though they're asleep. Null is as it comes. */ tucked: boolean | null = null
 
   const move = mover()
   const draw = (l: Look) => { const now = Object.values(l).join(); if (!put || now === was) return; was = now; pic.data.set(put(l)); pen.putImageData(pic, 0, 0) }
@@ -42,8 +42,11 @@ export function perch(area: HTMLElement, second = false) {
     const calm = !moves(), out = still && t - still > 8000, l = calm ? { ...CALM } : sitting(t / 1000, false, second)
     if (low || dry) l.down = true
     if (out) Object.assign(l, { down: true, head: ASLEEP, legs: 7 })
-    // A click has them pull their knees up, and another one lets their legs dangle again. The mouse still comes first.
-    if (tucked && put.poses && l.legs !== 7) l.legs = 5
+    // A click has them pull their knees up, and another one lets their legs dangle again. Asleep they're up already, so then it's the other way
+    // around, for as long as the nap lasts. The mouse still comes first.
+    nap = l.legs === 7
+    if (!nap && tucked === false) tucked = null
+    if (tucked !== null && put.poses) l.legs = tucked ? 5 : 0
     if (kneels) l.legs = 6
     if (t < glad) { l.head = HAPPY; if (put.toes && !put.poses) l.legs = Math.floor((glad - t) / 180) % 2 ? 3 : 0 }
     const next = move(l, t, put, !calm)
@@ -90,7 +93,7 @@ export function perch(area: HTMLElement, second = false) {
       at = { x: clamp(from.x + dx, -WIDE * d * 0.4, o.width - WIDE * d * 0.6), y: clamp(from.y + dy, -20, o.height - 60) }; go(at)
     }, () => {
       box.classList.remove('held'); held = false
-      if (!moved) { tucked = !tucked; kneels = false; clearTimeout(rests); glad = performance.now() + 2000; beat(); return }
+      if (!moved) { const up = !(tucked ?? nap); tucked = up === nap ? null : up; kneels = false; clearTimeout(rests); glad = performance.now() + 2000; beat(); return }
       // The closest edge to where they're let go. Dropped inside a pane, that's most likely the one that's meant.
       const sat = { x: at.x + (HAND / 2) * d, y: at.y + SEAT * d }
       const far = (p: Ledge) => { const side = Math.max(p.x - sat.x, 0, sat.x - p.x - p.w), up = Math.abs(p.y - sat.y); return side * 2 + (side === 0 && sat.y > p.y && sat.y < p.y + p.h ? up * 0.4 : up) }

@@ -4,6 +4,9 @@
 //! it needs goes back to Windows the moment karaoke is switched off. The helper starts where the song has got to, stays ahead of it, and
 //! writes the singing it finds to a file for each song, which is there at once the next time. The player reads it from there (`Choir::sung`),
 //! and until there's something to read, `voice` does what it can.
+//!
+//! Lunaris sings along on stage, and for that it's enough to know when somebody's singing, how loud, and how far their mouth's open: one byte
+//! for every 40 ms (`lips`). The helper goes through a song once while she's on stage, leaves again, and nothing it heard is kept but that.
 use super::{decode::Source, format::{Rate, remix}};
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex, num_complex::Complex};
 use rten::{Model, ModelOptions, OpRegistry, RunOptions, ThreadPool, op_types as ops};
@@ -36,6 +39,31 @@ const OVER: usize = GOOD / 8;
 const STEP: usize = GOOD - OVER;
 /// What comes out is this much too quiet.
 const LIFT: f32 = 1.009;
+/// Frames to a byte of `lips`. There's a whole number of those in a piece.
+const SLOT: usize = 1760;
+/// Nobody's listened to this bit yet.
+const UNHEARD: u8 = 0xff;
+
+/// How the mouth of whoever's singing goes: in every byte five bits for how loud they are, in steps of 1.75 dB, and three for how open the
+/// vowel is. An open one is strong between 550 and 1200 Hz, a closed one only below that.
+fn lips(v: &[f32]) -> Vec<u8> {
+    const W: usize = 2048;
+    let fft = RealFftPlanner::new().plan_fft_forward(W);
+    let (mut a, mut z) = (fft.make_input_vec(), fft.make_output_vec());
+    let n = v.len() / 2;
+    (0..n.div_ceil(SLOT)).map(|k| {
+        let slot = &v[k * SLOT * 2..((k + 1) * SLOT).min(n) * 2];
+        let loud = 10.0 * (slot.iter().map(|s| s * s).sum::<f32>() / slot.len().max(1) as f32 + 1e-12).log10();
+        let level = ((loud + 54.0) / 1.75).clamp(0.0, 30.0) as u8;
+        if level == 0 { return 0 }
+        let from = (k * SLOT + SLOT / 2).saturating_sub(W / 2).min(n.saturating_sub(W));
+        for (i, a) in a.iter_mut().enumerate() { *a = v.get((from + i) * 2..(from + i) * 2 + 2).map_or(0.0, |f| f[0] + f[1]) * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / W as f32).cos()) }
+        if fft.process(&mut a, &mut z).is_err() { return level << 3 }
+        let sum = |a: f32, b: f32| z[(a * W as f32 / RATE as f32) as usize..(b * W as f32 / RATE as f32) as usize].iter().map(|c| c.norm_sqr()).sum::<f32>();
+        let (low, mid, hiss) = (sum(150.0, 550.0), sum(550.0, 1200.0), sum(4000.0, 12000.0));
+        level << 3 | (mid / (low + mid + hiss * 2.0 + 1e-9) * 7.99) as u8
+    }).collect()
+}
 
 /// Finds the singing in one piece.
 struct Ear { model: Model, pool: Arc<ThreadPool>, there: Arc<dyn RealToComplex<f32>>, back: Arc<dyn ComplexToReal<f32>>, hann: Vec<f32> }
@@ -131,10 +159,10 @@ impl Reader {
 // ---- the helper
 /// A song to do: where it is, where the singing in it goes, and the second to start from.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-struct Job { song: PathBuf, out: PathBuf, at: f64 }
+struct Job { song: PathBuf, out: PathBuf, at: f64, /** Only `lips` are wanted, and these pieces are there already. */ #[serde(default)] lips: bool, #[serde(default)] have: Vec<i64> }
 /// What the helper says: these frames are ready, all of them are, or it won't work.
 #[derive(Serialize, Deserialize, Debug)]
-struct Word { out: PathBuf, from: i64, to: i64, #[serde(default)] all: bool, #[serde(default)] bad: Option<String> }
+struct Word { out: PathBuf, from: i64, to: i64, #[serde(default)] lips: Vec<u8>, #[serde(default)] all: bool, #[serde(default)] bad: Option<String> }
 
 #[derive(Default)]
 struct Track { reader: Option<Reader>, file: Option<File>, done: BTreeSet<i64>, /** The pieces' edges, until there's a neighbor to fade into. */ heads: HashMap<i64, Vec<f32>>, tails: HashMap<i64, Vec<f32>>, /** How many frames there are, once that's known. */ len: Option<i64>, over: bool }
@@ -145,8 +173,8 @@ impl Track {
         let first = |from: i64| (from..).find(|k| !self.done.contains(k)).filter(|k| n.is_none_or(|n| *k < n));
         first(((at * RATE as f64) as i64 / STEP as i64).max(0)).or_else(|| first(0))
     }
-    /// Does one piece, and says which frames that finished.
-    fn step(&mut self, ear: &Ear, j: &Job, k: i64) -> Res<(i64, i64)> {
+    /// Does one piece, and says which frames that finished, and how her mouth goes in them.
+    fn step(&mut self, ear: &Ear, j: &Job, k: i64) -> Res<(i64, i64, Vec<u8>)> {
         let (s, trim) = (k * STEP as i64, TRIM as i64);
         let (a, b) = (s - trim, s - trim + PIECE as i64);
         if self.reader.as_ref().is_none_or(|r| r.from > a.max(0) || r.end() < a - RATE as i64 * 5) { self.reader = Some(Reader::open(&j.song, a.max(0))?) }
@@ -155,8 +183,10 @@ impl Track {
         if r.over { self.len = Some(r.end()) }
         let end = (s + STEP as i64).min(self.len.unwrap_or(i64::MAX));
         self.done.insert(k);
-        if end <= s { return Ok((s, s)) }
+        if end <= s { return Ok((s, s, vec![])) }
         let mut v = ear.hear(&x)?;
+        let l = lips(&v[..(end - s) as usize * 2]);
+        if j.lips { return Ok((s, end, l)) }
         let tail = v.split_off(STEP * 2);
         if let Some(t) = self.tails.remove(&(k - 1)) { blend(&t, &mut v[..OVER * 2]) } else if k > 0 { self.heads.insert(k, v[..OVER * 2].to_vec()); }
         self.write(&j.out, s, &v[..(end - s) as usize * 2])?;
@@ -166,7 +196,7 @@ impl Track {
             let n = (self.len.unwrap_or(i64::MAX) - s - STEP as i64).clamp(0, OVER as i64) as usize;
             self.write(&j.out, s + STEP as i64, &h[..n * 2])?;
         } else if !self.done.contains(&(k + 1)) { self.tails.insert(k, tail); }
-        Ok((s, end))
+        Ok((s, end, l))
     }
     fn write(&mut self, p: &Path, at: i64, v: &[f32]) -> Res<()> {
         let f = match &mut self.file { Some(f) => f, None => { let mut f = OpenOptions::new().write(true).create(true).truncate(true).open(p).map_err(say)?; f.write_all(MARK).and_then(|_| f.write_all(&[0; 8])).map_err(say)?; self.file.insert(f) } };
@@ -204,7 +234,7 @@ pub fn helper() -> bool {
         if let Some(j) = asked.0.lock().unwrap_or_else(|e| e.into_inner()).take() { jobs = j }
         // One file open for each song that's wanted, and none for the others.
         for (p, t) in &mut tracks { if !jobs.iter().any(|j: &Job| &j.out == p) { t.reader = None } }
-        let next = jobs.iter().find_map(|j| Some((j.clone(), tracks.entry(j.out.clone()).or_default().next(j.at)?)));
+        let next = jobs.iter().find_map(|j| Some((j.clone(), tracks.entry(j.out.clone()).or_insert_with(|| Track { done: j.have.iter().copied().collect(), ..Default::default() }).next(j.at)?)));
         let Some((j, k)) = next else {
             let g = asked.0.lock().unwrap_or_else(|e| e.into_inner());
             drop(asked.1.wait_while(g, |j| j.is_none()).unwrap_or_else(|e| e.into_inner()));
@@ -212,11 +242,11 @@ pub fn helper() -> bool {
         };
         let t = tracks.entry(j.out.clone()).or_default();
         match t.step(&ear, &j, k) {
-            Ok((from, to)) => {
-                if to > from { speak(Word { out: j.out.clone(), from, to, all: false, bad: None }) }
-                if t.len.is_some() && t.next(0.0).is_none() { let bad = t.finish().err(); speak(Word { out: j.out, from: 0, to: 0, all: bad.is_none(), bad }) }
+            Ok((from, to, lips)) => {
+                if to > from { speak(Word { out: j.out.clone(), from, to, lips, all: false, bad: None }) }
+                if t.len.is_some() && t.next(0.0).is_none() { let bad = t.finish().err(); speak(Word { out: j.out, from: 0, to: 0, lips: vec![], all: bad.is_none(), bad }) }
             }
-            Err(e) => { t.over = true; speak(Word { out: j.out, from: 0, to: 0, all: false, bad: Some(e) }) }
+            Err(e) => { t.over = true; speak(Word { out: j.out, from: 0, to: 0, lips: vec![], all: false, bad: Some(e) }) }
         }
     }
 }
@@ -224,12 +254,15 @@ pub fn helper() -> bool {
 // ---- the player's side
 /// How much room songs may take up on the drive. The ones that haven't been sung for longest go first.
 const ROOM: u64 = 1 << 30;
+/// The same for `lips`, which take about 6 KB a song.
+const LIPS: u64 = 50 << 20;
+const LIPMARK: &[u8; 8] = b"NOCLIP01";
 /// How many samples either side are looked at to find what's between two of them, and how finely.
 const SIDE: usize = 16;
 const FINE: usize = 512;
 
 #[derive(Default)]
-struct Book { helper: Option<(Child, ChildStdin)>, turn: u64, fell: u32, on: bool, asked: Vec<Job>, /** Frames that are ready, in order and apart. */ ready: HashMap<PathBuf, Vec<(i64, i64)>>, open: Option<(PathBuf, File)> }
+struct Book { helper: Option<(Child, ChildStdin)>, turn: u64, fell: u32, on: bool, asked: Vec<Job>, /** Frames that are ready, in order and apart. */ ready: HashMap<PathBuf, Vec<(i64, i64)>>, open: Option<(PathBuf, File)>, /** What's known so far of songs that aren't finished. */ lips: HashMap<PathBuf, Vec<u8>>, /** Songs that couldn't be read. */ mute: BTreeSet<PathBuf> }
 pub struct Choir { dir: PathBuf, exe: PathBuf, book: Arc<Mutex<Book>> }
 fn lock(b: &Mutex<Book>) -> MutexGuard<'_, Book> { b.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -242,16 +275,18 @@ impl Choir {
     }
     pub fn model(&self) -> PathBuf { self.dir.join("Kim_Vocal_2.onnx") }
     pub fn able(&self) -> bool { fs::metadata(self.model()).is_ok_and(|m| m.len() == SIZE) }
-    fn songs(&self) -> Vec<(PathBuf, u64, SystemTime)> {
-        fs::read_dir(&self.dir).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "vox")).filter_map(|e| { let m = e.metadata().ok()?; Some((e.path(), m.len(), m.modified().ok()?)) }).collect()
+    fn songs(&self) -> Vec<(PathBuf, u64, SystemTime)> { self.kept("vox") }
+    fn kept(&self, what: &str) -> Vec<(PathBuf, u64, SystemTime)> {
+        fs::read_dir(&self.dir).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == what)).filter_map(|e| { let m = e.metadata().ok()?; Some((e.path(), m.len(), m.modified().ok()?)) }).collect()
     }
     /// How many bytes the songs take up.
-    pub fn size(&self) -> u64 { self.songs().iter().map(|s| s.1).sum() }
+    pub fn size(&self) -> u64 { self.songs().iter().chain(&self.kept("lip")).map(|s| s.1).sum() }
     /// Forgets every song, and the model too if that's wanted.
     pub fn clear(&self, model: bool) {
         let was = lock(&self.book).on;
         self.on(false);
-        for (p, ..) in self.songs() { let _ = fs::remove_file(p); }
+        for (p, ..) in self.songs().into_iter().chain(self.kept("lip")) { let _ = fs::remove_file(p); }
+        lock(&self.book).lips.clear();
         if model { let _ = fs::remove_file(self.model()); }
         self.on(was);
     }
@@ -283,12 +318,12 @@ impl Choir {
     /// Gets songs ready, in this order, each from this second on. Finished ones cost nothing, and don't wake the helper.
     pub fn ask(&self, l: &[(PathBuf, f64)]) {
         if !self.able() { return }
-        let jobs: Vec<Job> = l.iter().filter_map(|(p, at)| Some(Job { song: p.clone(), out: self.file(p)?, at: *at })).collect();
+        let jobs: Vec<Job> = l.iter().filter_map(|(p, at)| Some(Job { song: p.clone(), out: self.file(p)?, at: *at, lips: false, have: vec![] })).collect();
         let mut b = lock(&self.book);
         if !b.on || b.fell > 2 { return }
         for j in &jobs { if whole(&j.out) { b.ready.insert(j.out.clone(), vec![(0, i64::MAX)]); if let Ok(f) = OpenOptions::new().write(true).open(&j.out) { let _ = f.set_modified(SystemTime::now()); } } }
         let todo: Vec<Job> = jobs.iter().filter(|j| b.ready.get(&j.out).is_none_or(|r| r != &[(0, i64::MAX)])).cloned().collect();
-        self.tidy(&jobs);
+        self.tidy(self.songs(), ROOM, &jobs);
         if todo.is_empty() && b.helper.is_none() || todo == b.asked && b.helper.is_some() { return }
         if b.helper.is_none() && let Err(e) = self.wake(&mut b) { b.fell += 1; eprintln!("karaoke: {e}"); return }
         if let (Some((_, i)), Ok(s)) = (&mut b.helper, serde_json::to_string(&todo)) { let _ = writeln!(i, "{s}").and_then(|_| i.flush()); }
@@ -308,7 +343,19 @@ impl Choir {
                 let Ok(w) = serde_json::from_str::<Word>(&l) else { continue };
                 let mut b = lock(&book);
                 if b.turn != turn { return }
-                if let Some(e) = w.bad { eprintln!("karaoke: {e}"); continue }
+                let file = w.out.with_extension("lip");
+                if let Some(e) = w.bad { eprintln!("karaoke: {e}"); b.mute.insert(file); if !b.on { rest(&mut b); return } continue }
+                if !w.lips.is_empty() {
+                    let (l, at) = (b.lips.entry(file.clone()).or_default(), w.from as usize / SLOT);
+                    if l.len() < at + w.lips.len() { l.resize(at + w.lips.len(), UNHEARD) }
+                    l[at..at + w.lips.len()].copy_from_slice(&w.lips);
+                }
+                if w.all && let Some(l) = b.lips.get(&file) && !l.contains(&UNHEARD) && fs::write(&file, [LIPMARK, l.as_slice()].concat()).is_ok() { b.lips.remove(&file); }
+                if w.out == file {
+                    // That's all she needed, so the helper can go, unless somebody's turned karaoke on.
+                    if w.all && !b.on { rest(&mut b); return }
+                    continue
+                }
                 let r = b.ready.entry(w.out).or_default();
                 if w.all { *r = vec![(0, i64::MAX)] } else { add(r, (w.from, w.to)) }
             }
@@ -318,12 +365,42 @@ impl Choir {
         });
         Ok(())
     }
-    fn tidy(&self, keep: &[Job]) {
-        let mut l = self.songs();
+    fn tidy(&self, mut l: Vec<(PathBuf, u64, SystemTime)>, room: u64, keep: &[Job]) {
         let mut all: u64 = l.iter().map(|s| s.1).sum();
         l.sort_by_key(|s| s.2);
-        for (p, n, _) in l { if all <= ROOM { break } if !keep.iter().any(|j| j.out == p) && fs::remove_file(&p).is_ok() { all -= n } }
+        for (p, n, _) in l { if all <= room { break } if !keep.iter().any(|j| j.out == p) && fs::remove_file(&p).is_ok() { all -= n } }
     }
+
+    /// How the singer's mouth goes in a song (see `lips`), as far as that's known, and whether that's all there'll be. If it isn't known the
+    /// helper finds out, starting from this second. Asked again and again until it's all there.
+    pub fn lips(&self, song: &Path, at: f64) -> (Vec<u8>, bool) {
+        let Some(vox) = self.file(song) else { return (vec![], true) };
+        let out = vox.with_extension("lip");
+        if let Ok(b) = fs::read(&out) && b.starts_with(LIPMARK) { if let Ok(f) = OpenOptions::new().write(true).open(&out) { let _ = f.set_modified(SystemTime::now()); } return (b[8..].to_vec(), true) }
+        // Karaoke's been through this one before.
+        if whole(&vox) && let Ok(b) = fs::read(&vox) {
+            let l: Vec<u8> = b[HEAD as usize..].chunks(STEP * 4).flat_map(|c| lips(&c.chunks_exact(2).map(|r| i16::from_le_bytes([r[0], r[1]]) as f32 / 32768.0).collect::<Vec<_>>())).collect();
+            let _ = fs::write(&out, [LIPMARK, l.as_slice()].concat());
+            return (l, true)
+        }
+        if !self.able() { return (vec![], true) }
+        let mut b = lock(&self.book);
+        let l = b.lips.get(&out).cloned().unwrap_or_default();
+        if b.mute.contains(&out) || b.fell > 2 { return (l, true) }
+        // While karaoke's on the helper's at it anyway.
+        if b.on { return (l, false) }
+        let known = |s: f64| l.get((s.max(0.0) * RATE as f64) as usize / SLOT).is_some_and(|x| *x != UNHEARD);
+        if b.helper.is_some() && b.asked.first().is_some_and(|j| j.out == out && (known(at) || (j.at - at).abs() < 10.0)) { return (l, false) }
+        let have = l.chunks(STEP / SLOT).enumerate().filter(|(_, c)| !c.contains(&UNHEARD)).map(|(k, _)| k as i64).collect();
+        let jobs = vec![Job { song: song.into(), out, at, lips: true, have }];
+        self.tidy(self.kept("lip"), LIPS, &jobs);
+        if b.helper.is_none() && let Err(e) = self.wake(&mut b) { b.fell += 1; eprintln!("karaoke: {e}"); return (l, false) }
+        if let (Some((_, i)), Ok(s)) = (&mut b.helper, serde_json::to_string(&jobs)) { let _ = writeln!(i, "{s}").and_then(|_| i.flush()); }
+        b.asked = jobs;
+        (l, false)
+    }
+    /// She's left the stage. What's known of a song by then is kept for when she's back.
+    pub fn hush(&self) { let mut b = lock(&self.book); if !b.on { rest(&mut b) } }
 
     /// The singing in `n` frames of a song from `at` seconds on, for sound at `rate`, as left and right. None if it isn't known yet.
     pub fn sung(&self, file: &Path, at: f64, n: usize, rate: u32) -> Option<Vec<f32>> {
@@ -387,6 +464,9 @@ pub fn agent() -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     ureq::Agent::config_builder().https_only(true).timeout_global(Some(Duration::from_secs(1800))).timeout_connect(Some(Duration::from_secs(10))).user_agent(concat!("Nocturne/", env!("CARGO_PKG_VERSION"))).tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build()).build().into()
 }
+
+/// Sends the helper away.
+fn rest(b: &mut Book) { b.turn += 1; b.asked.clear(); if let Some((mut c, _)) = b.helper.take() { let _ = c.kill(); let _ = c.wait(); } }
 
 /// Adds a stretch to the ones that are ready, joining what touches.
 fn add(l: &mut Vec<(i64, i64)>, x: (i64, i64)) {

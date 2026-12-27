@@ -1,7 +1,7 @@
 // The Theater: one picture that moves with the music, over the whole screen, and karaoke on top of any of them if you like. What's behind it
 // rests meanwhile. It draws sixty times a second at most, only while there's something to see, and not at all once the music's stopped.
 import './theater.css'
-import { nextRepeat } from '../mix'
+import { loudness, nextRepeat } from '../mix'
 import { backend } from '../backend'
 import { $, clamp, el, icon, tell, time } from '../dom'
 import { onMenu, openMenu, type Item } from '../menu'
@@ -23,6 +23,8 @@ export interface Scene {
   /** The song, the size of the window or the colors have changed. */
   fresh(what: 'song' | 'size' | 'skin'): void
   off(): void
+  /** It was in a pane, and now it's in the Theater. */
+  enter?(): void
   /** What rolling the mouse wheel does, if it isn't the volume. */
   wheel?(by: number): void
   /** What it adds to the right-click menu. */
@@ -37,11 +39,12 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
       <div class="tri"><button aria-label="Previous">${icon.prev}</button><button class="pp"></button><button aria-label="Next">${icon.next}</button></div>
       <div class="what"><b></b><span></span></div><time></time>
       <label class="voc" hidden><span>Vocals</span><input type="range" min="0" max="100" aria-label="Vocals"><output></output></label>
+      <div class="snd"><button>${icon.sound}</button><input type="range" min="0" max="100" aria-label="Volume"><output></output></div>
       <button class="mic" aria-pressed="false" title="Karaoke">${icon.pods}<span>Karaoke</span></button>
       <button class="pick" aria-haspopup="menu">${icon.look}<span></span></button>
       <button class="shut" aria-label="Close" title="Close">${icon.close}</button></footer></section>`
   root.append(box)
-  const view = $('.view', box), cap = $('.cap', box), pos = $<HTMLInputElement>('.pos', box), [prev, pp, next] = $('.tri', box).children as unknown as HTMLElement[], voc = $('.voc', box), slide = $<HTMLInputElement>('input', voc), mic = $('.mic', box), pick = $('.pick', box), foot = $('footer', box), what = $('.what', box)
+  const view = $('.view', box), cap = $('.cap', box), pos = $<HTMLInputElement>('.pos', box), [prev, pp, next] = $('.tri', box).children as unknown as HTMLElement[], voc = $('.voc', box), slide = $<HTMLInputElement>('input', voc), mic = $('.mic', box), pick = $('.pick', box), foot = $('footer', box), what = $('.what', box), sound = loudness($<HTMLButtonElement>('.snd button', box), $<HTMLInputElement>('.snd input', box), $('.snd output', box))
   const sing = karaoke(box)
   let open = false, full = true, leaving = false, singing = false, scene: Scene | null = null, turn = 0, raf = 0, last = 0, still = 0, idle = 0, loud = 0, flat = false, awake = false, mood = moods()
 
@@ -112,7 +115,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
     if ($('span', what).textContent !== line) $('span', what).textContent = line
     if (player.on !== awake) backend.awake((awake = player.on))
     if (player.on || still < 3) wake()
-    voc.classList.toggle('dead', flat || !able())
+    voc.classList.toggle('dead', flat || !able()); sound()
   }
   const track = () => {
     if (!open) return
@@ -126,24 +129,35 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   onColors(() => { fresh('skin'); wake() })
   new ResizeObserver(() => { if (open) { fresh('size'); sing.size(); now(); wake() } }).observe(box)
 
+  /** The bar says how loud it is for a moment. */
+  const volume = (by: number) => { player.volume(clamp(player.level + by * store.prefs.step, 0, 100)); if (!open) return; clearTimeout(loud); loud = window.setTimeout(() => { loud = 0; tick() }, 1200); tick() }
+  const fill = () => { if (open && !leaving) backend.full((full = !full)) }
+  /** The next scene in the list, or the one before. */
+  const go = (by: number) => { if (!open) return; const l = sceneIds(), i = l.indexOf(sceneOr(store.prefs.hall, 'cover')); choose(l[(i + by + l.length) % l.length]) }
   prev.onclick = () => player.go(-1); pp.onclick = () => player.toggle(); next.onclick = () => player.go(1)
   pos.oninput = () => { player.seek((Number(pos.value) / 1000) * (player.track?.duration ?? 0)); tick() }
   mic.onclick = () => mike(!singing)
-  const scenes = (): Item[] => sceneIds().map((id) => ({ say: SCENES[id].name, on: id === store.prefs.hall, run: () => choose(id) }))
+  const scenes = (): Item[] => sceneIds().map((id, i) => ({ say: SCENES[id].name, note: i < 9 ? String(i + 1) : undefined, on: id === store.prefs.hall, run: () => choose(id) }))
   pick.onclick = () => openMenu({ items: scenes() }, pick)
   view.ondblclick = () => leave()
   $('.shut', box).onclick = () => leave()
   box.addEventListener('wheel', (e) => {
     if ((e.target as Element).closest('.sheet')) return
-    if (scene?.wheel && !singing) { scene.wheel(Math.sign(e.deltaY)); return wake() }
-    player.volume(clamp(player.level - Math.sign(e.deltaY) * store.prefs.step, 0, 100)); stir()
-    clearTimeout(loud); loud = window.setTimeout(() => { loud = 0; tick() }, 1200); tick()
+    if (scene?.wheel && !singing && !(e.target as Element).closest('.snd')) { scene.wheel(Math.sign(e.deltaY)); return wake() }
+    volume(-Math.sign(e.deltaY)); stir()
   }, { passive: true })
   onMenu(box, () => ({ items: [
-    ...scenes(), '-', ...(scene?.menu?.() ?? []), { say: 'Karaoke', note: 'K', on: singing, run: () => mike(!singing) }, { say: 'Full screen', on: full, run: () => backend.full((full = !full)) }, '-',
+    ...scenes(), '-', ...(scene?.menu?.() ?? []), { say: 'Karaoke', note: 'K', on: singing, run: () => mike(!singing) }, { say: 'Full screen', note: 'F11', on: full, run: fill }, '-',
     { say: player.on ? 'Pause' : 'Play', note: 'Space', run: () => player.toggle() }, { say: hops()[1], note: 'Ctrl →', run: () => player.go(1) }, { say: hops()[0], note: 'Ctrl ←', run: () => player.go(-1) },
     { say: `Repeat: ${{ off: 'off', all: 'the list', one: 'this song' }[player.repeat]}`, run: nextRepeat }, '-', { say: 'Close', note: 'Esc', run: () => leave() },
   ] }))
+  addEventListener('keydown', (e) => {
+    if (!open || document.querySelector('dialog[open], .menu')) return
+    // Whatever a key does, the bar comes up to show it.
+    if (e.key !== 'Escape') stir()
+    const n = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && !e.repeat && /^Digit[1-9]$/.test(e.code) ? sceneIds()[Number(e.code.slice(5)) - 1] : undefined
+    if (n && n !== store.prefs.hall) choose(n)
+  })
   addEventListener('keydown', (e) => { if (open && e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open], .menu, .veil:not([hidden])')) { e.preventDefault(); leave() } })
 
   function show(mic = false) {
@@ -174,6 +188,6 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
     if (full) backend.full(false)
     backend.awake(false)
   }
-  return { show, close, get open() { return open }, get singing() { return singing }, /** What its two keys do. */ toggle: () => (open ? leave() : show()), karaoke: () => (open ? mike(!singing) : show(true)) }
+  return { show, close, volume, fill, turn: go, get open() { return open }, get singing() { return singing }, /** What its two keys do. */ toggle: () => (open ? leave() : show()), karaoke: () => (open ? mike(!singing) : show(true)) }
 }
 export type Theater = ReturnType<typeof theater>

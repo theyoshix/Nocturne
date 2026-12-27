@@ -10,7 +10,7 @@ let left: Left | null = null
 const clear = () => { if (left) { clearTimeout(left.gone); left.scene.off(); left = null } }
 const shared = (id: string, get: () => Promise<Make>) => async (into: HTMLElement, stage: Stage): Promise<Scene> => {
   let it: Omit<Left, 'gone'>
-  if (left?.id === id) { clearTimeout(left.gone); it = left; left = null; into.append(it.box) }
+  if (left?.id === id) { clearTimeout(left.gone); it = left; left = null; into.append(it.box); if (into.closest('.hall')) it.scene.enter?.() }
   else {
     const make = await get(), box = el`<div class="vis-in"></div>`
     // Whoever has it now is asked, and not whoever had it made.
@@ -26,6 +26,7 @@ const shared = (id: string, get: () => Promise<Make>) => async (into: HTMLElemen
 export const SCENES = {
   cover: { name: 'Cover', make: shared('cover', async () => (await import('../theater/cover')).cover) },
   strip: { name: 'The Strip', make: shared('strip', async () => (await import('../theater/strip')).strip) },
+  stage: { name: 'On stage', make: shared('stage', async () => (await import('../theater/stage')).stage) },
   voxel: { name: 'Voxel', make: shared('voxel', async () => (await import('../theater/voxel')).voxel) },
   holo: { name: 'Holograms', make: shared('holo', async () => (await import('../theater/holo')).holo) },
   spectrum: { name: 'Spectrum', make: shared('spectrum', async () => (await import('./spectrum')).spectrum) },
@@ -34,7 +35,7 @@ export const SCENES = {
   slime: { name: 'Slime', make: shared('slime', async () => (await import('../slime/scene')).slime) },
 }
 export type SceneId = keyof typeof SCENES
-/** Slime is only for a mascot that's made of it. */
-export const sceneIds = () => (Object.keys(SCENES) as SceneId[]).filter((id) => id !== 'slime' || who.slime)
+/** Slime is only for a mascot that's made of it, and the stage for one that can sit on it. */
+export const sceneIds = () => (Object.keys(SCENES) as SceneId[]).filter((id) => (id !== 'slime' || who.slime) && (id !== 'stage' || !!who.small))
 /** The one that's asked for, or another if it isn't there. */
 export const sceneOr = (id: SceneId, or: SceneId) => (sceneIds().includes(id) ? id : or)

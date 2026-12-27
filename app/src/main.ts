@@ -108,7 +108,7 @@ changed.add((kind, k) => { if (kind === 'prefs' && (k === 'peek' || k === 'pose'
 if (store.prefs.roams) hold(false, false)
 // Boots off, socks off: by itself that goes by the time of day.
 let wears = outfit()
-setInterval(() => { if (wears !== outfit()) { wears = outfit(); for (const f of changed) f('prefs', 'outfit') } }, 300000)
+setInterval(() => { if (wears !== outfit()) { wears = outfit(); for (const f of changed) f('prefs', 'outfit') } }, 60000)
 const lets = () => setPrefs({ through: !store.prefs.through })
 const outside = (): (Do | '-')[] => [
   { say: player.on ? 'Pause' : 'Play', run: () => player.toggle() }, { say: hops()[1], run: () => player.go(1) }, { say: hops()[0], run: () => player.go(-1) }, '-',
@@ -201,10 +201,11 @@ onColors(drift); drift()
 
 // ---- what the keys do, here and anywhere
 const find = () => { if (hall.open) front(); ($('.mp:not([hidden]) input[type=search]') as HTMLInputElement | null)?.select() }, mine = (f: (t: NonNullable<typeof player.track>) => void) => () => { if (player.mine) f(player.mine) }
-const act = (group: string, l: Record<string, [name: string, key: string, run: () => void]>) => { for (const [id, [name, key, run]] of Object.entries(l)) ACTS[id] = { name, group, key, run } }
+const act = (group: string, l: Record<string, [name: string, key: string, run: () => void]>, when?: () => boolean) => { for (const [id, [name, key, run]] of Object.entries(l)) ACTS[id] = { name, group, key, run, when } }
 act('Playing', {
   toggle: ['Play or pause', 'Space', () => player.toggle()], next: ['Next song', 'Ctrl+ArrowRight', () => player.go(1)], prev: ['Previous song', 'Ctrl+ArrowLeft', () => player.go(-1)],
-  ahead: ['Seek forward', 'Shift+ArrowRight', () => player.seek(player.t + P().skip)], back: ['Seek back', 'Shift+ArrowLeft', () => player.seek(player.t - P().skip)],
+  ahead: ['Seek forward', 'ArrowRight', () => player.seek(player.t + P().skip)], back: ['Seek back', 'ArrowLeft', () => player.seek(player.t - P().skip)],
+  far: ['Seek forward 30 s', 'Shift+ArrowRight', () => player.seek(player.t + 30)], farBack: ['Seek back 30 s', 'Shift+ArrowLeft', () => player.seek(player.t - 30)],
   radio: ['Toggle radio', 'KeyR', () => { if (!radio.swap()) { front(); stage.arrange('Radio') } }],
   lunaris: [who.name, 'KeyT', () => { front(); if (!stage.has('lunaris')) stage.arrange('Lunaris'); setTimeout(() => $('.mp:not([hidden]) .lu textarea')?.focus(), 60) }],
   history: ['History', 'KeyH', () => { front(); if (!stage.has('history')) stage.arrange('History') }],
@@ -212,10 +213,12 @@ act('Playing', {
   shuffle: ['Shuffle', '', () => player.setShuffle(!player.shuffle)], repeat: ['Repeat', '', nextRepeat], last: ['Stop after this song', '', () => player.stopAfter(!player.last)],
 })
 act('Voice', { talk: ['Hold to talk', 'KeyV', () => {}] })
-act('Volume', { louder: ['Volume up', 'Ctrl+ArrowUp', () => player.volume(player.level + P().step)], quieter: ['Volume down', 'Ctrl+ArrowDown', () => player.volume(player.level - P().step)], mute: ['Mute', 'KeyM', () => player.mute()] })
+act('Volume', { louder: ['Volume up', 'Ctrl+ArrowUp', () => hall.volume(1)], quieter: ['Volume down', 'Ctrl+ArrowDown', () => hall.volume(-1)], mute: ['Mute', 'KeyM', () => player.mute()] })
 act('Equalizer', { eq: ['Equalizer on or off', '', toggleEq], eqNext: ['Next preset', '', () => nextPreset(1)], eqPrev: ['Previous preset', '', () => nextPreset(-1)], eqFlip: ['Compare A and B', '', flip] })
 act('Current song', { love: ['Heart', 'KeyL', () => (player.live ? void radio.heart(player.live.s) : mine((t) => lib.love([t], !t.love))())], ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`rate${n}`, [many(n, 'star'), `Ctrl+Digit${n}`, mine((t) => lib.rate([t], n))]])), want: ['Add to want list', 'KeyW', () => { const w = wants.on(); if (w) void wants.flip(w); else if (player.live && !player.live.name) tell('This station hasn’t said what’s on.', false); else if (player.track && !player.pod) tell('You have this one.', false) }], tags: ['Edit tags', 'KeyE', mine((t) => editTags([t]))], rate0: ['Clear rating', 'Ctrl+Digit0', mine((t) => lib.rate([t], 0))] })
 act('Nocturne', { find: ['Search', 'Ctrl+KeyF', find], wheel: ['Wheel', 'KeyQ', () => spin.show()], hall: ['Theater', 'KeyF', () => void watch(hall.toggle)], sing: ['Karaoke', 'KeyK', () => void watch(hall.karaoke)], settings: ['Settings', 'Ctrl+Comma', () => set.open()], full: ['Full window', '', () => resize('full')], slim: ['Small window', 'KeyS', small], swap: ['Swap Slim and Mini', '', other], through: ['Clickthrough', '', lets] })
+// Up and down pick songs everywhere else.
+act('Theater', { hallUp: ['Volume up', 'ArrowUp', () => hall.volume(1)], hallDown: ['Volume down', 'ArrowDown', () => hall.volume(-1)], hallNext: ['Next scene', 'PageDown', () => hall.turn(1)], hallPrev: ['Previous scene', 'PageUp', () => hall.turn(-1)], hallFull: ['Full screen', 'F11', () => hall.fill()] }, () => hall.open)
 talking()
 backend.on('press', (what) => (order(what) ? undefined : what === 'play' ? !player.on && player.toggle() : what === 'pause' ? player.on && player.toggle() : ACTS[what]?.run()))
 addEventListener('keydown', (e) => {
@@ -223,6 +226,8 @@ addEventListener('keydown', (e) => {
   if (spin.open || document.querySelector('dialog[open]')) return
   const typing = t.closest('input:not([type=range]), select, textarea'), plain = !e.ctrlKey && !e.altKey && !e.metaKey
   // Buttons have their own use for these, and so does a place to type for everything but Ctrl and Alt.
+  // The arrows have a use in lists, sliders and drawings of their own. The song's own line isn't one of those: there they do what they do everywhere.
+  if (plain && e.key.startsWith('Arrow') && (e.defaultPrevented || (t.matches('input[type=range]') && t.ariaLabel !== 'Position in song'))) return
   if ((typing && plain) || (plain && (e.key === ' ' || e.key === 'Enter') && t.closest('button'))) return
   if (pressed(e) || (plain && e.key === '/' && (find(), true))) e.preventDefault()
 })

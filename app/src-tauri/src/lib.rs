@@ -540,6 +540,14 @@ fn sing(app: State<App>, on: bool, left: f32) {
 /// Whether the model that finds the singing properly is here, how big it is, and how many bytes finished songs take up.
 #[tauri::command(async)]
 fn singer(app: State<App>) -> (bool, u64, u64) { app.engine.sh.choir.get().map_or((false, 0, 0), |c| (c.able(), choir::SIZE, c.size())) }
+/// How the singer's mouth goes in a song: whether that's all of it, and then a byte for every 1760th of 44100 Hz. `choir` says what's in them.
+#[tauri::command(async)]
+fn lips(app: State<App>, id: i64, at: f64) -> Res<tauri::ipc::Response> {
+    let (l, all) = app.engine.sh.choir.get().ok_or("Karaoke isn’t ready.")?.lips(&app.lib.path(id)?, at);
+    Ok(tauri::ipc::Response::new([vec![all as u8], l].concat()))
+}
+#[tauri::command(async)]
+fn hush_lips(app: State<App>) { if let Some(c) = app.engine.sh.choir.get() { c.hush() } }
 /// Downloads it. Only one at a time, and `drop_singer` stops it.
 #[tauri::command(async)]
 fn get_singer(h: AppHandle, app: State<App>) -> Res<()> {
@@ -669,11 +677,14 @@ fn peek(app: State<App>, w: WebviewWindow, on: bool, glide: bool, id: String, fi
 fn room(w: WebviewWindow) -> f32 { w.hwnd().map_or(1.0, |h| bright::room(HWND(h.0 as _))) }
 
 /// The small ones who sit on windows, of whom there can be two: `slim` on the slim one, `free` wherever she's put, and anything else is nowhere.
+/// `night` is what's worn at night instead, if that goes by the time.
 #[tauri::command]
-fn sit(app: State<App>, w: WebviewWindow, n: usize, place: String, size: u8, id: String, file: String, dry: bool) -> Res<()> {
+#[allow(clippy::too_many_arguments)]
+fn sit(app: State<App>, w: WebviewWindow, n: usize, place: String, size: u8, id: String, file: String, night: Option<String>, dry: bool) -> Res<()> {
     let place = match &*place { "slim" => Some(sitting::Place::Slim), "free" => Some(sitting::Place::Free), _ => None };
-    let art = if place.is_none() { None } else if id.is_empty() { Some(sitting::outfit(&file)) } else { Some(mascots::picture(&app.lib.dir, &id, &file)?) };
-    if let Ok(h) = w.hwnd() { sitting::set(n.min(1), HWND(h.0 as _), place, size, art, dry, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }, &app.lib, &app.engine.sh) }
+    let art = |file: &str| -> Res<Option<Vec<u8>>> { Ok(if place.is_none() { None } else if id.is_empty() { Some(sitting::outfit(file)) } else { Some(mascots::picture(&app.lib.dir, &id, file)?) }) };
+    let (art, night) = (art(&file)?, match &night { Some(f) => art(f)?, None => None });
+    if let Ok(h) = w.hwnd() { sitting::set(n.min(1), HWND(h.0 as _), place, size, art, night, dry, if app.veil.on.load(Relaxed) { app.veil.now.load(Relaxed) } else { 255 }, &app.lib, &app.engine.sh) }
     Ok(())
 }
 
@@ -931,7 +942,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![room, sit, behind, sound, pulse, phones, drop_phone, invite, uninvite, from_bee, find_tags, open_album, find_cover, listen, away::leave, away::here, sing, singer, get_singer, drop_singer, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .invoke_handler(tauri::generate_handler![lips, hush_lips, room, sit, behind, sound, pulse, phones, drop_phone, invite, uninvite, from_bee, find_tags, open_album, find_cover, listen, away::leave, away::here, sing, singer, get_singer, drop_singer, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
         .build(tauri::generate_context!())
         .expect("Nocturne couldn't start")
         .run(|h, e| match e {

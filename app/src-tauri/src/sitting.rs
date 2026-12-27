@@ -6,7 +6,7 @@ use crate::{audio::{ears::Score, engine::Shared}, library::Library, peek::sheet,
 use std::{cell::RefCell, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::Relaxed}}, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
     Graphics::{Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute}, Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, DeleteDC, DeleteObject, GetMonitorInfoW, HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint, MonitorFromWindow, SelectObject}},
-    UI::{Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent}, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, WindowsAndMessaging::*}}, core::w};
+    System::SystemInformation::GetLocalTime, UI::{Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent}, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, WindowsAndMessaging::*}}, core::w};
 
 /// Made by scripts/sitting.py.
 const ART: &[u8] = include_bytes!("../../src/luna/lunaris-sitting.webp");
@@ -33,9 +33,19 @@ const LOOK: u32 = WM_APP + 1;
 const SOLID: u32 = WM_APP + 2;
 #[cfg(debug_assertions)]
 const DROP: u32 = WM_APP + 9;
+#[cfg(debug_assertions)]
+const PRETEND: u32 = WM_APP + 10;
 const TIMER: usize = 1;
 const CALM: usize = 2;
 const MOVE: usize = 3;
+const DRESS: usize = 4;
+/// How often she looks at the clock, for what she wears by the time of day.
+const CLOCK: u32 = if cfg!(debug_assertions) { 1000 } else { 60_000 };
+/// For tests: the hour it's meant to be, or -1 for what it really is.
+static HOUR: AtomicIsize = AtomicIsize::new(-1);
+/// Whether it's late enough for what's worn at night, by the PC's clock. The page goes by the same hours: see `late` in src/luna/who.ts.
+fn late() -> bool { let h = HOUR.load(Relaxed); night(if h < 0 { unsafe { GetLocalTime() }.wHour as isize } else { h }) }
+fn night(h: isize) -> bool { !(7..21).contains(&h) }
 
 // ---- how she sits
 /// Which of the parts are showing, and how many dots her head's down. `legs` are still, or one of them kicks. 3 and 4 are the same kicks where
@@ -218,7 +228,7 @@ pub enum Place { /** On the slim window, and clicks go through her. */ Slim, /**
 #[derive(Clone, Copy)]
 struct Along { right: bool, by: f64 }
 struct Sit {
-    n: usize, /** There's no room for the umbrella. */ low: bool, /** Dressed for indoors, so it's put away. */ dry: bool, /** Somebody touched her feet. */ shy: Option<Instant>, /** A click had her pull her knees up, and another one lets her legs dangle again. */ tucked: bool, way: Way, since: Instant, me: HWND, art_is: Option<Vec<u8>>, art: Art, dot: usize, size: u8, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8,
+    n: usize, /** There's no room for the umbrella. */ low: bool, /** Dressed for indoors, so it's put away. */ dry: bool, /** Somebody touched her feet. */ shy: Option<Instant>, /** Whether her knees are up because of a click, or down though she's asleep. None is as it comes. */ tucked: Option<bool>, way: Way, since: Instant, me: HWND, /** What she wears by day and at night, if that goes by the time. */ wardrobe: Option<[Vec<u8>; 2]>, art_is: Option<Vec<u8>>, art: Art, dot: usize, size: u8, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8,
     place: Place, /** Nocturne's own window, the one she's been put on, and the one she's on for now. */ home: HWND, seat: HWND, on: HWND, along: Along,
     look: Look, solid: u8, shown: bool, at: (i32, i32), hop: Option<((i32, i32), Instant)>, held: Option<(POINT, (i32, i32), bool)>, glad: Option<Instant>,
     hooks: Vec<HWINEVENTHOOK>, hooked: HWND, /** What's in front of her on the slim window, from its top left corner: left, top, right and bottom. */ front: Vec<[i32; 4]>,
@@ -229,8 +239,10 @@ pub static OPEN: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 /// Has her sit down somewhere, or leave. `n` is which of the two it is. Only on the main thread.
 #[allow(clippy::too_many_arguments)]
-pub fn set(n: usize, home: HWND, place: Option<Place>, size: u8, art: Option<Vec<u8>>, dry: bool, solid: u8, lib: &Arc<Library>, sh: &Arc<Shared>) {
+pub fn set(n: usize, home: HWND, place: Option<Place>, size: u8, art: Option<Vec<u8>>, at_night: Option<Vec<u8>>, dry: bool, solid: u8, lib: &Arc<Library>, sh: &Arc<Shared>) {
     let Some(place) = place else { TURN[n].fetch_add(1, Relaxed); drop(HER.with_borrow_mut(|h| h[n].take())); return };
+    let wardrobe = art.clone().zip(at_night).map(|(day, night)| [day, night]);
+    let art = match &wardrobe { Some([_, night]) if late() => Some(night.clone()), _ => art };
     if HER.with_borrow(|h| h[n].as_ref().is_some_and(|h| h.place != place)) { drop(HER.with_borrow_mut(|h| h[n].take())) }
     // Other clothes, or somebody else: they stay where they are.
     if HER.with_borrow_mut(|h| h[n].as_mut().is_some_and(|h| h.art_is != art && !h.wear(art.clone()))) { drop(HER.with_borrow_mut(|h| h[n].take())) }
@@ -240,7 +252,7 @@ pub fn set(n: usize, home: HWND, place: Option<Place>, size: u8, art: Option<Vec
         HER.with_borrow_mut(|h| h[n] = Some(s));
     }
     with(|s| if s.n == n {
-        s.home = home; s.size = size;
+        s.home = home; s.size = size; s.wardrobe = wardrobe.clone();
         if s.dry != dry { s.dry = dry; s.paint() }
         if place == Place::Slim || !real(s.seat) { s.seat = home }
         s.settle();
@@ -279,9 +291,10 @@ impl Sit {
         CLASS.get_or_init(|| unsafe { RegisterClassW(&WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(hears), hCursor: LoadCursorW(None, IDC_HAND).unwrap_or_default(), lpszClassName: w!("NocturneSitting"), ..Default::default() }) });
         let through = if place == Place::Slim { WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
         let me = unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | through, w!("NocturneSitting"), w!("Nocturne"), WS_POPUP, 0, 0, 1, 1, None, None, None, None) }.unwrap_or_default();
-        let s = Sit { n, low: false, dry: false, shy: None, tucked: false, way: Way::default(), since: Instant::now(), me, art_is, art, dot, size, dc, bmp, old, bits, place, home, seat: home, on: HWND::default(), along: Along { right: false, by: 0.0 }, look: Look { sway: 2, legs: 0, down: false, head: AWAKE, nod: 0 },
+        let s = Sit { n, low: false, dry: false, shy: None, tucked: None, way: Way::default(), since: Instant::now(), me, wardrobe: None, art_is, art, dot, size, dc, bmp, old, bits, place, home, seat: home, on: HWND::default(), along: Along { right: false, by: 0.0 }, look: Look { sway: 2, legs: 0, down: false, head: AWAKE, nod: 0 },
             solid: if place == Place::Slim { solid } else { 255 }, shown: false, at: (0, 0), hop: None, held: None, glad: None, hooks: vec![], hooked: HWND::default(), front: vec![] };
         if me.is_invalid() { return None }
+        unsafe { SetTimer(Some(me), DRESS, CLOCK, None) };
         ME[n].store(me.0 as isize, Relaxed); FADES[n].store(place == Place::Slim, Relaxed);
         Some(s)
     }
@@ -371,6 +384,14 @@ impl Sit {
         self.paint();
         true
     }
+    /// Changes when it's time to. The page may be gone by then.
+    fn change(&mut self) {
+        let Some(w) = &self.wardrobe else { return };
+        let now = &w[late() as usize];
+        if self.held.is_some() || self.art_is.as_ref() == Some(now) { return }
+        let now = now.clone();
+        if self.wear(Some(now)) { self.settle() }
+    }
     fn wear(&mut self, art_is: Option<Vec<u8>>) -> bool {
         let Some(art) = Art::new(art_is.as_deref().unwrap_or(ART)) else { return false };
         let Some(new) = sheet(art.w * self.dot, art.h * self.dot) else { return false };
@@ -380,13 +401,17 @@ impl Sit {
         if self.hop.is_none() && self.held.is_none() { self.go(self.at) }
         true
     }
+    /// Knees up if they're down, and down if they're up, which they are too while she's asleep.
+    fn tuck(&mut self) { let nap = self.look.legs == 7; let up = !self.tucked.unwrap_or(nap); self.tucked = (up != nap).then_some(up) }
     fn paint(&mut self) {
         if !self.shown { return }
         let mut l = self.look;
         // She likes being clicked on.
         if self.glad.is_some_and(|g| g.elapsed().as_secs_f32() < 2.0) { l.head = HAPPY }
         if self.shy.is_some_and(|g| g.elapsed().as_secs_f32() < 1.4) { l.legs = 5 }
-        if self.tucked && self.art.rise.is_some() && l.legs != 7 { l.legs = 5 }
+        // A nap in another pose lasts as long as the nap.
+        if l.legs != 7 && self.tucked == Some(false) { self.tucked = None }
+        if let Some(up) = self.tucked && self.art.rise.is_some() { l.legs = if up { 5 } else { 0 } }
         // The buttons are out, and she makes room for them.
         if !self.front.is_empty() && self.art.rise.is_some() { l.legs = 6 }
         if self.art.moves { let ms = self.way.go(&mut l, self.since.elapsed().as_secs_f64() * 1000.0); if ms > 0.0 { unsafe { SetTimer(Some(self.me), MOVE, ms.ceil() as u32, None) }; } }
@@ -424,7 +449,7 @@ impl Sit {
         let _ = unsafe { ReleaseCapture() };
         if !moved {
             let now = Some(Instant::now());
-            self.tucked = !self.tucked;
+            self.tuck();
             if self.art.toes && self.art.rise.is_none() && p.y - at.1 > (SEAT + 8) * self.dot as i32 { self.shy = now }
             self.glad = now; self.paint();
             unsafe { SetTimer(Some(self.me), CALM, 1420, None) };
@@ -463,14 +488,17 @@ unsafe extern "system" fn hears(me: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRE
         // For tests, which have no mouse: lets go of her there.
         #[cfg(debug_assertions)]
         DROP => with(&|s| { s.at = (wp.0 as i32, lp.0 as i32); s.go(s.at); s.held = Some((POINT::default(), s.at, true)); s.drop_at() }),
+        #[cfg(debug_assertions)]
+        PRETEND => HOUR.store(wp.0 as isize, Relaxed),
         // She's been clicked on, and that's over: first her feet, and then her smile.
         WM_TIMER if wp.0 == CALM => with(&|s| { if s.glad.is_none_or(|g| g.elapsed().as_secs_f32() >= 2.0) { let _ = unsafe { KillTimer(Some(me), CALM) }; } s.paint() }),
         WM_TIMER if wp.0 == MOVE => { let _ = unsafe { KillTimer(Some(me), MOVE) }; with(&Sit::paint) }
+        WM_TIMER if wp.0 == DRESS => with(&Sit::change),
         WM_TIMER => with(&Sit::step),
         WM_LBUTTONDOWN => with(&Sit::grab),
         WM_MOUSEMOVE => with(&Sit::drag),
         WM_LBUTTONUP => with(&Sit::drop_at),
-        WM_LBUTTONDBLCLK => { with(&|s| { s.tucked = !s.tucked; s.paint() }); if let Some(f) = OPEN.get() { f() } }
+        WM_LBUTTONDBLCLK => { with(&|s| { s.tuck(); s.paint() }); if let Some(f) = OPEN.get() { f() } }
         // Something took the mouse away while she was held.
         WM_CAPTURECHANGED => with(&|s| if s.held.is_some_and(|h| h.2) { s.drop_at() } else { s.held = None }),
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
@@ -491,6 +519,8 @@ unsafe extern "system" fn news(_: HWINEVENTHOOK, event: u32, h: HWND, object: i3
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn night_is_from_nine_to_seven() { assert_eq!([0, 6, 7, 12, 20, 21, 23].map(night), [true, true, false, false, false, true, true]) }
     #[test]
     fn she_gets_there_step_by_step() {
         let (mut w, still) = (Way::default(), Look { sway: 2, legs: 0, down: true, head: AWAKE, nod: 0 });

@@ -1,7 +1,7 @@
 // Everything a key can do. Each has a key for when Nocturne's in front, and can have another that works in any program.
 import { setOptions, setPrefs, store } from './store'
 
-export interface Act { name: string; group: string; /** Its key, unless you've chosen another. */ key: string; run(): void }
+export interface Act { name: string; group: string; /** Its key, unless you've chosen another. */ key: string; run(): void; /** When its key is for this. Otherwise it's left for whatever else wants it. */ when?(): boolean }
 export const ACTS: Record<string, Act> = {}
 export const keyOf = (id: string) => store.prefs.keys[id] ?? ACTS[id]?.key ?? ''
 
@@ -17,7 +17,7 @@ export const sayKeys = (c: string) => c.split('+').map(sayKey)
 
 /** Does what a key is for. Says whether it was for anything. */
 export function pressed(e: KeyboardEvent): boolean {
-  const c = combo(e), id = Object.keys(ACTS).find((k) => keyOf(k) === c)
+  const c = combo(e), id = Object.keys(ACTS).find((k) => keyOf(k) === c && ACTS[k].when?.() !== false)
   // The wheel and the voice listen for their own keys, because they can be held.
   if (!id || id === 'wheel' || id === 'talk') return false
   ACTS[id].run()

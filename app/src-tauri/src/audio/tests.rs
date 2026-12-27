@@ -962,6 +962,29 @@ fn a_real_song_with_the_model() {
     assert!(c.helping().is_none());
 }
 
+/// How her mouth goes in a real song, from the middle on and interrupted once, and that the helper leaves by itself.
+#[test]
+#[ignore]
+fn lips_of_a_real_song() {
+    let get = |k: &str| PathBuf::from(std::env::var(k).unwrap());
+    let (song, c) = (get("NOCTURNE_SONG"), super::choir::Choir::new(get("NOCTURNE_CHOIR"), get("NOCTURNE_EXE")));
+    let b = std::time::Instant::now();
+    let (mut first, mut cut, mut had) = (false, false, 0);
+    let l = loop {
+        let (l, all) = c.lips(&song, 30.0);
+        if all { break l }
+        if !first && !l.is_empty() { first = true; println!("helper {:?}, first piece after {:.1} s", c.helping(), b.elapsed().as_secs_f32()) }
+        let n = l.iter().filter(|x| **x != 0xff).count();
+        if n > had + 1000 { had = n; println!("{n} after {:.1} s", b.elapsed().as_secs_f32()) }
+        if !cut && l.iter().filter(|x| **x != 0xff).count() > 1000 { cut = true; c.hush(); assert!(c.helping().is_none()) }
+        assert!(b.elapsed().as_secs() < 240);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    println!("all of it after {:.1} s, {} bytes for {:.1} s", b.elapsed().as_secs_f32(), l.len(), l.len() as f32 * 1760.0 / 44100.0);
+    assert!(c.helping().is_none() && c.lips(&song, 0.0) == (l.clone(), true));
+    std::fs::write(get("NOCTURNE_OUT"), l).unwrap();
+}
+
 /// The player and the real helper together: on, a jump, and off.
 #[test]
 #[ignore]

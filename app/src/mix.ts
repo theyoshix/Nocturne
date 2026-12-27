@@ -1,4 +1,4 @@
-// Shuffle, repeat and volume, together. Now playing has them, in the full window and in the small one.
+// Shuffle, repeat and volume, together. Now playing has them, in the full window and in the small one. The Theater has only the volume.
 import { stopping } from './actions'
 import { $, el, icon } from './dom'
 import { onMenu, type Item } from './menu'
@@ -8,26 +8,37 @@ import { setPrefs, store } from './store'
 export const nextRepeat = () => player.setRepeat(player.repeat === 'off' ? 'all' : player.repeat === 'all' ? 'one' : 'off')
 const P = () => store.prefs
 
-export function mixer(): HTMLElement {
-  const box = el`<div class="mix"><button class="ib" data-m="shuffle" aria-label="Shuffle" title="Shuffle">${icon.shuffle}</button><button class="ib" data-m="repeat">${icon.repeat}<small>1</small></button><button class="ib" data-m="mute" title="Mute">${icon.sound}</button><input type="range" min="0" max="100" aria-label="Volume" title="Volume"><output></output></div>`
-  const shuffle = $('[data-m=shuffle]', box), rep = $('[data-m=repeat]', box), mute = $('[data-m=mute]', box), vol = $<HTMLInputElement>('input', box), says = $('output', box)
-  shuffle.onclick = () => player.setShuffle(!player.shuffle)
-  rep.onclick = nextRepeat
+/** Makes a button, a slider and a number the volume. What comes back shows how loud it is, and only touches the page if that's changed. */
+export function loudness(mute: HTMLButtonElement, vol: HTMLInputElement, says: HTMLElement) {
   mute.onclick = () => player.mute()
   vol.oninput = () => player.volume(Number(vol.value))
   let was = ''
+  return () => {
+    const g = player.guest?.g.name ?? '', at = player.level, low = player.dip !== null && !g, to = low ? store.options.duck_to : 1, key = `${at}${g}${player.dial}${player.dip}${to}`
+    if (key === was) return
+    was = key
+    mute.classList.toggle('none', !at); mute.ariaLabel = mute.title = at ? 'Mute' : 'Sound back on'
+    if (vol.value !== String(at)) vol.value = String(at)
+    // While someone's talking the bar shows how loud it really is, and the handle where it goes back to.
+    vol.style.setProperty('--at-vol', `${at * to}%`)
+    says.textContent = String(at)
+    vol.disabled = mute.disabled = !player.dial; vol.title = low ? `Lowered while people talk${player.dip ? ` on ${player.dip}` : ''}` : !player.dial ? `${g} has its own volume` : g ? `${g}’s volume` : 'Volume'
+  }
+}
+
+export function mixer(): HTMLElement {
+  const box = el`<div class="mix"><button class="ib" data-m="shuffle" aria-label="Shuffle" title="Shuffle">${icon.shuffle}</button><button class="ib" data-m="repeat">${icon.repeat}<small>1</small></button><button class="ib" data-m="mute" title="Mute">${icon.sound}</button><input type="range" min="0" max="100" aria-label="Volume" title="Volume"><output></output></div>`
+  const shuffle = $('[data-m=shuffle]', box), rep = $('[data-m=repeat]', box), loud = loudness($<HTMLButtonElement>('[data-m=mute]', box), $<HTMLInputElement>('input', box), $('output', box))
+  shuffle.onclick = () => player.setShuffle(!player.shuffle)
+  rep.onclick = nextRepeat
+  let was = ''
   const show = () => {
-    const g = player.guest?.g.name ?? '', at = player.level, low = player.dip !== null && !g, key = `${player.shuffle}${player.repeat}${at}${g}${player.dial}${player.dip}`
+    loud()
+    const key = `${player.shuffle}${player.repeat}`
     if (key === was) return
     was = key
     shuffle.ariaPressed = String(player.shuffle); rep.ariaPressed = String(player.repeat !== 'off'); rep.classList.toggle('one', player.repeat === 'one')
     rep.title = rep.ariaLabel = { off: 'Repeat: off', all: 'Repeat: the whole list', one: 'Repeat: this song' }[player.repeat]
-    mute.classList.toggle('none', !at); mute.ariaLabel = at ? 'Mute' : 'Sound back on'
-    if (vol.value !== String(at)) vol.value = String(at)
-    // While someone's talking the bar shows how loud it really is, and the handle where it goes back to.
-    vol.style.setProperty('--at-vol', `${at * (low ? store.options.duck_to : 1)}%`)
-    says.textContent = String(at)
-    vol.disabled = (mute as HTMLButtonElement).disabled = !player.dial; vol.title = low ? `Lowered while people talk${player.dip ? ` on ${player.dip}` : ''}` : !player.dial ? `${g} has its own volume` : g ? `${g}’s volume` : 'Volume'
   }
   player.subs.add(show)
   show()

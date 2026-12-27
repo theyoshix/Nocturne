@@ -128,7 +128,7 @@ export function pretend(): Backend {
     ...brain,
     // Every seventh song is mono.
     sing(on) { tell('flat', on && !air && !pod && q[i] % 7 === 0) }, full() {}, awake() {},
-    singer: async () => [model, 66759214, model ? 214e6 : 0], async getSinger() { for (let i = 0; i <= 20; i++) { tell('singer', [i / 20 * 66759214, 66759214]); await new Promise((r) => setTimeout(r, 150)) } model = true }, async dropSinger(m) { if (m) model = false },
+    lips: async () => new Uint8Array([1]), hushLips() {}, singer: async () => [model, 66759214, model ? 214e6 : 0], async getSinger() { for (let i = 0; i <= 20; i++) { tell('singer', [i / 20 * 66759214, 66759214]); await new Promise((r) => setTimeout(r, 150)) } model = true }, async dropSinger(m) { if (m) model = false },
     // Sixteen beats of quiet, then it kicks in, twice in a song.
     pulse: async () => null, score: async (id) => {
       await wait()

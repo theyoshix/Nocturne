@@ -173,9 +173,17 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
   what's a window, a neon tube, a sign, a billboard or sky, so all of those can be lit by the music.
   Its weather follows the song: drizzle and mist where it's quiet, a downpour where it's loud, the moon in a quiet stretch or a long one without
   singing, and lightning on a drop
+  On stage: Lunaris sings in front of a wall of lamps with the cover on it, in one of two outfits. The picture is drawn as small as her own dots
+  and enlarged by whole pixels, so it costs next to nothing at any size. She sings along with the singer: with karaoke's vocal model, a helper
+  goes through each song once while she's on stage, and keeps a byte for every 40 ms of how loud and how open the singing is. That's about 6 KB
+  a song, 50 MB at most, and no sound. Until it's done or without the model, her mouth follows lyrics with times, or else the part of the sound
+  that voices are in. `src/theater/lips.ts` reads it. Whoever else is here sits on the amp. `src/theater/idol.ts` moves her, `scripts/idol.py` cuts her
+  pictures into the parts for that, and `scripts/idol-export.py` makes large cutouts, animations and emojis of her
   Voxel: the art in 4,096 columns, with the song lying around the front. Holograms: a solid for every kind of music, with the art wrapped around it
 - Nothing large may flash more than three times in a second, because that can bring on a seizure. No scene flickers, and in very fast music
   `calm` in `mood.ts` has every scene's light sink slowly between the beats.
+- Keys: left and right seek, up and down are the volume, Page Up and Page Down or 1 to 9 pick a scene, and F11 is the full screen. An act in
+  `src/keys.ts` can say `when` its key is for it. The rest of the time that key is left for whatever else wants it
 - They're written for WebGL as it is, without a library. It draws 60 times a second at most, and not at all once the music's stopped. At 4K
   The Strip takes an RTX 4090 half a millisecond per picture. `sharp` in `gl.ts` measures that, and draws less sharply on slower cards
 
@@ -316,6 +324,6 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 - Sending DSD to a DAC as it is (DoP). It needs a DAC that takes it, to test with
 - APE files from before version 3.95, APE files holding floating-point sound, and copy-protected WMA files won't play
 - AAC songs in M4A files can have a tiny gap between them
-- From MusicBee: finding tags and covers online, sorting files into folders, ASIO, VST and Winamp plugins, playing songs faster or slower,
+- From MusicBee: sorting files into folders, ASIO, VST and Winamp plugins, playing songs faster or slower,
   spreading stereo over 5.1, ripping CDs, syncing devices, scrobbling to Last.fm or ListenBrainz
 - Nocturne isn't offered under "Open with" in Explorer by itself yet. Files handed to it do play
