@@ -5,7 +5,7 @@ import { $, clamp, el, html, icon, long, many, time } from './dom'
 import { cover, lib, total, type Album } from './library'
 import { after, onMenu } from './menu'
 import { player } from './player'
-import { moves, store } from './store'
+import { moves } from './store'
 import { shine } from './theme'
 
 const STEP = 46, EASE = 'cubic-bezier(.2, 0, .1, 1)'
@@ -14,7 +14,7 @@ let due = 0
 /** For a click on an album, before it's picked: the pane may be drawn again then. A second click plays it, so this waits to see if there is one. */
 export function lift(a: Album, tile: HTMLElement, clicks = 1) {
   clearTimeout(due)
-  if (!store.prefs.holo || clicks > 1 || !a.tracks.length) return
+  if (clicks > 1 || !a.tracks.length) return
   const r = ($('img', tile) ?? tile).getBoundingClientRect()
   due = window.setTimeout(() => { if (lib.pick.album === a && !document.querySelector('dialog[open]')) open(a, r) }, 260)
 }

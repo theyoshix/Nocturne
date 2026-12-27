@@ -2,7 +2,7 @@
 //! file is made in memory, read back and compared, written beside the old one, listened to, and only then takes its place, all at once.
 //! What changed is kept, so undoing puts back the very same file, byte for byte.
 use crate::{cue, asf, audio::decode::Source, covers, library::{Library, now, say}, podcasts::EPISODE};
-use lofty::{ape::{ApeItem, ApeTag}, config::{ParseOptions, WriteOptions}, file::{AudioFile, FileType, TaggedFile, TaggedFileExt}, picture::{MimeType, Picture, PictureType}, probe::Probe, tag::{ItemKey, ItemValue, Tag, TagExt, TagType}};
+use lofty::{ape::{ApeItem, ApeTag}, config::{ParseOptions, WriteOptions}, file::{AudioFile, FileType, TaggedFile, TaggedFileExt}, mp4::{Atom, AtomData, AtomIdent, Ilst}, picture::{MimeType, Picture, PictureType}, probe::Probe, tag::{ItemKey, ItemValue, Tag, TagExt, TagType}};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::{Cursor, Write}, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicUsize, Ordering::Relaxed}}};
@@ -274,8 +274,7 @@ impl Library {
             let Ok(p) = p.as_ref().filter_ok(|_| id < EPISODE) else { s.stuck = Some("only songs have tags to change".into()); return s };
             s.file = cue::file(p).file_name().and_then(|n| n.to_str()).unwrap_or("").into();
             if cue::split(p).1.is_some() {
-                let r = self.db().query_row("SELECT t.title,t.artist,a.title,a.artist,t.genre,t.year,t.no,t.disc FROM tracks t JOIN albums a ON a.id=t.album WHERE t.id=?", [id], |r| Ok([r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, i64>(5)?.to_string(), r.get::<_, i64>(6)?.to_string(), r.get::<_, i64>(7)?.to_string()]));
-                if let Ok(l) = r { s.words = ["title", "artist", "album", "albumArtist", "genre", "year", "no", "disc"].iter().zip(l).filter(|x| !x.1.is_empty() && x.1 != "0").map(|(k, v)| (k.to_string(), v)).collect() }
+                s.words = self.about_song(id).unwrap_or_default();
                 s.stuck = Some(PARTLY.into());
                 return s
             }
@@ -351,6 +350,50 @@ impl Library {
         lost.sort();
         self.again(&ok)?;
         Ok(Done { saved: ok.len(), lost })
+    }
+
+    /// Gives a copy of a song in another format what the song itself says, and its cover. The song's file is only read.
+    /// `ends` is how much silence an .m4a has at either end, the way iTunes says it.
+    pub(crate) fn carry(&self, id: i64, from: &Path, to: &Path, ends: Option<String>) -> Res<()> {
+        let (file, part) = cue::split(from);
+        let (k, ty) = (kind(&file), kind(to));
+        // A song without readable tags still has what the library knows of it.
+        let seen = careful(|| glance(&file, &k)).ok();
+        let mut words = seen.as_ref().filter(|_| part.is_none()).map(|s| s.words.clone()).unwrap_or_default();
+        for (n, v) in self.about_song(id)? { if part.is_some() || matches!(n.as_str(), "title" | "artist" | "album") { words.entry(n).or_insert(v); } }
+        // The cover you picked comes first, then the one inside, then the one in its folder.
+        let own: Option<String> = self.db().query_row("SELECT a.own FROM tracks t JOIN albums a ON a.id=t.album WHERE t.id=?", [id], |r| r.get(0)).map_err(say)?;
+        let inside = if own.is_some() { None } else { seen.and_then(|s| s.pics.into_iter().next()) };
+        let art = inside.or_else(|| fs::read(self.covers.join(format!("{}-{}.jpg", self.real_cover(id)?.cover, covers::SIZES[1]))).ok()).unwrap_or_default();
+        let old = fs::read(to).map_err(gone)?;
+        // Loudness, lyrics and whatever else has a name in both formats goes along.
+        let rest = if part.is_some() || k == "wma" { None } else { careful(|| { let mut f = std::io::BufReader::new(fs::File::open(&file).map_err(gone)?); let t = Probe::with_file_type(&mut f, FileType::from_ext(&k).ok_or("")?).options(ParseOptions::new()).read().map_err(say)?; Ok(t.primary_tag().or(t.first_tag()).cloned()) }).ok().flatten() };
+        let new = careful(|| {
+            let mut f = parse(&old, &ty)?;
+            let main = f.primary_tag_type();
+            let mut t = rest.unwrap_or_else(|| Tag::new(main));
+            t.re_map(main);
+            for k in [ItemKey::EncoderSoftware, ItemKey::EncoderSettings, ItemKey::EncodedBy] { t.remove_key(k) }
+            while t.picture_count() > 0 { t.remove_picture(0); }
+            for (name, keys) in FIELDS { put(&mut t, name, keys, words.get(name).map_or("", |s| s.as_str())) }
+            if !art.is_empty() { t.push_picture(Picture::unchecked(art.clone()).pic_type(PictureType::CoverFront).mime_type(mime(&art)).build()) }
+            f.clear();
+            let mut out = Cursor::new(old.clone());
+            if ty == "m4a" {
+                let mut t: Ilst = t.into();
+                if let Some(e) = &ends { t.insert(Atom::new(AtomIdent::Freeform { mean: "com.apple.iTunes".into(), name: "iTunSMPB".into() }, AtomData::UTF8(e.clone()))) }
+                t.save_to(&mut out, WriteOptions::new()).map_err(say)?;
+            } else { t.save_to(&mut out, WriteOptions::new()).map_err(say)? }
+            Ok(out.into_inner())
+        })?;
+        let (was, is) = (see(&old, &ty)?, see(&new, &ty)?);
+        if (was.seconds - is.seconds).abs() > 0.1 || was.rate != is.rate { return Err("its tags couldn’t be written".into()) }
+        fs::write(to, new).map_err(gone)
+    }
+    /// What the library knows of a song, by the same names.
+    fn about_song(&self, id: i64) -> Res<Words> {
+        let l = self.db().query_row("SELECT t.title,t.artist,a.title,a.artist,t.genre,t.year,t.no,t.disc FROM tracks t JOIN albums a ON a.id=t.album WHERE t.id=?", [id], |r| Ok([r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, i64>(5)?.to_string(), r.get::<_, i64>(6)?.to_string(), r.get::<_, i64>(7)?.to_string()])).map_err(say)?;
+        Ok(["title", "artist", "album", "albumArtist", "genre", "year", "no", "disc"].iter().zip(l).filter(|x| !x.1.is_empty() && x.1 != "0").map(|(k, v)| (k.to_string(), v)).collect())
     }
 
     pub fn last_edit(&self) -> Res<Option<Last>> {

@@ -4,6 +4,7 @@
 mod ape;
 mod common;
 mod dsd;
+mod m4a;
 mod wavpack;
 mod wma;
 pub use {common::codecs, wma::media};
@@ -40,20 +41,23 @@ impl Source {
         };
         let Info { rate, ch, bits } = d.info();
         if rate == 0 || ch == 0 { return Err("there's no sound in it".into()) }
-        let d = match part { Some((from, to)) => Box::new(Part::new(d, from, to)?), None => d };
+        // What's only there to fill up its first and last block isn't music.
+        let trim = matches!(kind.as_str(), "m4a" | "m4b" | "mp4").then(|| m4a::ends(&far(path), rate)).flatten();
+        let d = match trim { Some((from, n)) => Box::new(Part::new(d, from, Some(n))?), None => d };
+        let frame = |n: u64| (n * rate as u64 + 37) / 75;
+        let d = match part { Some((from, to)) => Box::new(Part::new(d, frame(from), (to > from).then(|| frame(to) - frame(from)))?), None => d };
         Ok(Source { d, rate, ch, bits })
     }
     pub fn next(&mut self) -> Result<Option<Vec<f32>>, String> { careful(|| self.d.next()) }
     pub fn seek(&mut self, seconds: f64) -> Result<(), String> { careful(|| self.d.seek(seconds)) }
 }
 
-/// One song out of a file that holds several. It starts and stops on the very sample, so the next one can follow it without a seam.
+/// Only some of a file: one song out of several, or all of it but the padding. It starts and stops on the very sample, so the next one can follow it without a seam.
 struct Part { d: Box<dyn Decode>, info: Info, from: u64, /** How many frames it is, unless it goes on to the end. */ len: Option<u64>, at: u64, /** Frames to throw away first. */ skip: u64 }
 impl Part {
-    fn new(d: Box<dyn Decode>, from: u64, to: u64) -> Result<Part, String> {
+    fn new(d: Box<dyn Decode>, from: u64, len: Option<u64>) -> Result<Part, String> {
         let info = d.info();
-        let frame = |n: u64| (n * info.rate as u64 + 37) / 75;
-        let mut p = Part { d, info, from: frame(from), len: (to > from).then(|| frame(to) - frame(from)), at: 0, skip: 0 };
+        let mut p = Part { d, info, from, len, at: 0, skip: 0 };
         if p.from > 0 { p.seek(0.0)? }
         Ok(p)
     }

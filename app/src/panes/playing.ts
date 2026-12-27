@@ -143,7 +143,7 @@ export function play(box: HTMLElement): View {
     last = id
     if (fresh) { titled = swept = waits = 0 }
     if (!titled) h1.textContent = title
-    if (fresh && store.prefs.enters && moves() && !document.hidden && cv.offsetWidth) enter(i)
+    if (fresh && moves() && !document.hidden && cv.offsetWidth) enter(i)
     $('.by span', box).textContent = t ? byline(t) : lib.all.length ? 'Pick a song, or press play for the whole list.' : ''
     given()
     // An episode's only gone through if its loudness is wanted.

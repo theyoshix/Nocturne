@@ -98,6 +98,8 @@ const MOVE: usize = 3;
 const DRESS: usize = 4;
 const DOZE: usize = 5;
 const HOVER: usize = 6;
+/// Whether she's still in front of the window she's on.
+const ABOVE: usize = 8;
 /// The rest of Lunaris's faces, made by scripts/faces.py: how large each of them is, and where they go among the usual 144 dots.
 const FACES: &[u8] = include_bytes!("../../src/luna/lunaris-faces.webp");
 const FACE: (usize, usize, usize, usize) = (28, 24, 92, 62);
@@ -807,6 +809,7 @@ unsafe extern "system" fn hears(me: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_TIMER if wp.0 == HOVER => with(&Sit::hovers),
         WM_TIMER if wp.0 == DOZE => { let _ = unsafe { KillTimer(Some(me), DOZE) }; with(&Sit::paint) }
         WM_TIMER if wp.0 == MOVE => { let _ = unsafe { KillTimer(Some(me), MOVE) }; with(&Sit::paint) }
+        WM_TIMER if wp.0 == ABOVE => { let _ = unsafe { KillTimer(Some(me), ABOVE) }; with(&|s| if s.held.is_none() && s.shown && real(s.on) { s.stack() }) }
         WM_TIMER if wp.0 == DRESS => with(&Sit::change),
         WM_TIMER => with(&Sit::step),
         WM_LBUTTONDOWN => with(&Sit::grab),
@@ -822,11 +825,15 @@ unsafe extern "system" fn hears(me: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRE
 }
 /// Something happened to a window.
 unsafe extern "system" fn news(_: HWINEVENTHOOK, event: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
+    // Windows were raised or lowered, which may well come after the news of who's in front. Behind her window, she'd have no feet.
+    if event == EVENT_OBJECT_REORDER { return with(|s| if s.held.is_none() && s.shown && real(s.on) { s.stack() }) }
     if object != OBJID_WINDOW.0 { return }
     with(|s| {
         // It's said a moment before the window's really gone.
         if event == EVENT_OBJECT_DESTROY { if h == s.home { s.home = HWND::default() } if h == s.seat { s.seat = s.home } }
         if event == EVENT_SYSTEM_FOREGROUND || h == s.on || h == s.seat { s.settle() }
+        // And once more when that's settled down, in case nobody says so.
+        if event == EVENT_SYSTEM_FOREGROUND { unsafe { SetTimer(Some(s.me), ABOVE, 250, None) }; }
     });
 }
 
@@ -845,6 +852,31 @@ mod tests {
             for s in l { assert!((ACTS + s[0] as usize) * HIGH * a.w < a.px.len() && s[1] > 0 && s[2] < 4 && s[3] < 3, "{s:?}") }
         } }
         assert!(steps(0, 2).len() == steps(0, 1).len() + steps(1, 2).len() - 2);
+    }
+    /// Nothing's shown for this: windows have an order even when they can't be seen.
+    #[test]
+    fn her_feet_stay_in_front() {
+        unsafe {
+            let bar = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!("bar"), WS_POPUP, 0, 0, 0, 0, None, None, None, None).unwrap();
+            let mut s = Sit::new(0, bar, Place::Slim, 0, None, 255).unwrap();
+            let me = s.me;
+            (s.on, s.shown) = (bar, true);
+            s.hook();
+            s.stack();
+            HER.with_borrow_mut(|h| h[0] = Some(s));
+            let above = || { let mut h = bar; loop { h = GetWindow(h, GW_HWNDPREV).unwrap_or_default(); if h == me { return true } if h.is_invalid() { return false } } };
+            assert!(above());
+            let id = bar.0 as isize;
+            let raise = move || { let _ = SetWindowPos(HWND(id as _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); };
+            raise();
+            assert!(!above());
+            let mut m = MSG::default();
+            for _ in 0..50 { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } if above() { break } std::thread::sleep(std::time::Duration::from_millis(5)); }
+            let ok = above();
+            drop(HER.with_borrow_mut(|h| h[0].take()));
+            let _ = DestroyWindow(bar);
+            assert!(ok, "she stayed behind it");
+        }
     }
     #[test]
     fn she_dreams() {

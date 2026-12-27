@@ -186,6 +186,8 @@ export function pretend(): Backend {
     async lookThrough(paths) { await load(900, 612e6); return { albums: paths.map((_, k) => parcel(k)), folders: query.has('empty') ? [] : query.has('folders') ? ['D:\\Music', 'E:\\Archive\\Lossless'] : ['D:\\Music'], folder: query.has('empty') ? '' : 'D:\\Music', left: paths.length > 1 ? 3 : 0, bad: paths.length > 1 ? [['Half a download.zip', 'it’s damaged, or only part of it was downloaded']] : [] } },
     async fileAway(o) { await load(1400, 612e6); if (o[0].to.includes('full')) throw `there isn’t enough room in ${o[0].folder}`; wanted = wanted.map((w) => (w.id === 1 ? { ...w, got: 41 } : w)); tell('got', wanted.filter((w) => w.id === 1)); return tracks.filter((t) => t.album === 2).map((t) => t.id) },
     stopFiling() { halt = true },
+    async convert(o) { try { await load(1600, 1) } catch { return { made: Math.floor(o.ids.length / 2), had: 0, lost: [], stopped: true } } return query.has('lost') ? { made: o.ids.length - 1, had: 0, lost: [[byId.get(o.ids[0])!.title, 'its file is gone']], stopped: false } : { made: o.ids.length, had: 0, lost: [], stopped: false } },
+    pickOut: async () => 'E:\\Phone\\Music', async showOut() {},
     guest: async () => shown(), guestOpen: async () => {}, creep(k) { console.info('creep', k) },
     async guestVolume(_, v) { if (v !== undefined) mixer = v; return visitor ? mixer : null },
     talkers: async () => [['discord', 'Discord', true], ['chrome', 'Google Chrome', false], ['pathofexile', 'Path of Exile', false]],

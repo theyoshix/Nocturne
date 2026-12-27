@@ -148,3 +148,24 @@ fn getting_back_from_a_difference() {
     }
     assert!(rebuild(&[0, 1, 2], &old).is_none());
 }
+
+/// What iTunes says about the silence at either end isn't in the list of things that can be changed, and has to outlive a change all the same.
+#[test]
+fn the_ends_of_an_m4a_stay_known() {
+    use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst};
+    let d = crate::tests_dir().join(format!("nocturne-ends-{}", std::process::id()));
+    fs::create_dir_all(d.join("m")).unwrap();
+    let p = d.join("m/a.m4a");
+    fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests-data/aac.m4a"), &p).unwrap();
+    assert_eq!(all(&p).len(), 132300 * 2);
+    let mut t = Ilst::new();
+    t.insert(Atom::new(AtomIdent::Freeform { mean: "com.apple.iTunes".into(), name: "iTunSMPB".into() }, AtomData::UTF8(format!(" 00000000 00000400 00000434 {:016X}", 132000))));
+    t.save_to_path(&p, WriteOptions::new()).unwrap();
+    assert_eq!(all(&p).len(), 132000 * 2);
+    let lib = Library::open(&d.join("data")).unwrap();
+    lib.add_folder(d.join("m").to_str().unwrap()).unwrap();
+    lib.scan(|_, _| {}).unwrap();
+    let r = lib.write_tags(&[Edit { id: lib.find(&p).unwrap(), set: words(&[("title", "New")]), cover: None }], |_| {}).unwrap();
+    assert_eq!((r.saved, all(&p).len()), (1, 132000 * 2));
+    let _ = fs::remove_dir_all(&d);
+}

@@ -7,6 +7,7 @@ mod brainz;
 mod bright;
 mod companion;
 mod covers;
+mod convert;
 mod cue;
 mod desk;
 mod feeds;
@@ -430,6 +431,19 @@ fn file_away(h: AppHandle, app: State<App>, orders: Vec<Order>) -> Res<Vec<i64>>
     found(&h);
     nudge(&app.study);
     Ok(l.iter().flat_map(|p| app.lib.all_in(p)).collect())
+}
+/// Opens the folder that copies went to.
+#[tauri::command(async)]
+fn show_out(folder: PathBuf) -> Res<()> {
+    if !folder.is_absolute() || !folder.is_dir() { return Err("that folder isn’t there anymore".into()) }
+    std::process::Command::new("explorer").arg(folder).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+/// Makes copies of songs in another format. `unpacking` says how far it is, as only one of the two is ever open.
+#[tauri::command(async)]
+fn convert(h: AppHandle, app: State<App>, order: convert::Order) -> Res<convert::Made> {
+    app.stop.store(false, Relaxed);
+    let last = Mutex::new(Instant::now());
+    app.lib.convert(&order, &|n, of| { let mut l = last.lock().unwrap_or_else(|e| e.into_inner()); if n >= of || l.elapsed().as_millis() > 80 { *l = Instant::now(); let _ = h.emit("unpacking", (n, of)); } }, &app.stop)
 }
 /// How a song goes from moment to moment, for pictures that move with it.
 #[tauri::command(async)]
@@ -945,7 +959,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![lips, hush_lips, room, sit, behind, sound, pulse, phones, drop_phone, invite, uninvite, from_bee, find_tags, open_album, find_cover, listen, away::leave, away::here, sing, singer, get_singer, drop_singer, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .invoke_handler(tauri::generate_handler![convert, show_out, lips, hush_lips, room, sit, behind, sound, pulse, phones, drop_phone, invite, uninvite, from_bee, find_tags, open_album, find_cover, listen, away::leave, away::here, sing, singer, get_singer, drop_singer, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
         .build(tauri::generate_context!())
         .expect("Nocturne couldn't start")
         .run(|h, e| match e {

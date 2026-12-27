@@ -1,0 +1,9 @@
+/* Converting songs: see convert.ts. It's dressed by .smart, like the window for new music. */
+.smart.convert { width: min(640px, 94vw); padding-bottom: 0; gap: 0; overflow: hidden;
+  header { align-items: center; h2 { flex: none; font: 600 20px/1.2 var(--shape-display); } p { flex: 1; min-width: 0; padding: 0 8px; opacity: .85; &.bad { padding: 5px 10px; border-radius: 5px; opacity: 1; background: var(--warn); color: var(--on-warn); } } button:disabled { opacity: .5; } .yes { box-shadow: inset 0 0 0 1.5px var(--on-accent); } }
+  .run { flex: none; height: 4px; margin: 0 -20px; background: var(--sunk); visibility: hidden; &.on { visibility: visible; } i { display: block; height: 100%; background: var(--accent); transform-origin: 0 0; scale: 0 1; } }
+  .body { flex: none; display: grid; gap: 14px; padding: 18px 0 20px; transition: opacity .15s; &[inert] { opacity: .55; } > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; align-items: center; > b { font-weight: 600; font-size: 17px; } } .off { opacity: .4; } }
+  .seg { display: flex; gap: 3px; padding: 3px; background: var(--sunk); border-radius: 8px; button { flex: 1 0 0; height: 34px; padding: 0 6px; text-align: center; font-weight: 500; white-space: nowrap; background: none; box-shadow: none; border-radius: 6px; &:hover { background: var(--hover); box-shadow: none; } &[aria-checked=true] { background: var(--accent); color: var(--on-accent); font-weight: 600; } } }
+  .where { width: 100%; font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lost { flex: 0 1 auto; min-height: 90px; max-height: 260px; overflow: hidden auto; margin: 0 -20px; padding: 14px 20px 18px; border-top: 1px solid var(--rule); h3 { font-size: 17px; font-weight: 600; color: var(--accent); margin-bottom: 6px; } p { font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; b { font-weight: 600; } } &[hidden] { display: none; } }
+}

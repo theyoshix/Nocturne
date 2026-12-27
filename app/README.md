@@ -43,6 +43,10 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
   pixel a minute (`creep` in `lib.rs`), and where you put it is still what's remembered
 - `src/float.ts`: how a small window turns see-through when left alone, and lets clicks through. Windows does both (`Veil` in `lib.rs`)
 - `src/mix.ts`: shuffle, repeat and volume, inside Now playing
+- `src/pointed.ts` lights up what belongs to the thing you point at in the other panes, `src/hologram.ts` lifts an album's cover and fans out its songs,
+  and `src/theme/index.ts` lets the playing cover color the panes (Settings > Look > Cover light, on to begin with)
+- `src/dome.ts` is the observatory behind Hologram: a room whose own lamps take the colors of the cover. `scripts/relight.py` makes its two files
+  from three pictures of the same room, with its lights off, the main ones on, and the others on
 - `src/experiments/`: things being tried out, off to begin with (Settings > Experiments). `frames.ts` has outlines that aren't boxes, and says how to
   take them out again
 - There's no bar along the bottom: panes, arrangements and looks are on the right-click menu, which every pane's own menu ends with
@@ -275,6 +279,7 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 ## Editing tags
 
 - `src-tauri/src/cue.rs` splits a file that holds a whole album into its songs, going by a CUE sheet beside it or in its tags. `lib.path` gives such a song as `album.flac|300-9000`, which `Source::open` understands. Use `cue::file` where the file itself is wanted
+- `src-tauri/src/convert.rs` makes copies of songs in other formats with Windows' own encoders, reads each one back to be sure of it, and gives it the song's tags and cover. `src/convert.ts` is its window
 - `src-tauri/src/tags.rs` is the only code that writes to music files, and only when Save is pressed in the tag editor (`src/tagedit.ts`)
 - A song's new file is made in memory and read back: every tag, the covers, and the sound have to be right. It's then written beside the old
   one, played in two places to compare, and swapped in with one rename, so a crash or a power cut leaves the old file or the new one, never half

@@ -2,7 +2,6 @@
 // their songs in Tonight. Nothing's drawn but the change itself.
 import { $$ } from './dom'
 import { genreOf, lib, type Album, type Track } from './library'
-import { changed, store } from './store'
 
 /** What something on screen stands for. A name or a song is lit when it's among what's pointed at. */
 export type Means = { is: 'song'; v: Track } | { is: 'album'; v: Album } | { is: 'artist' | 'genre'; v: string } | { is: 'songs'; v: () => Track[] }
@@ -40,7 +39,6 @@ const show = () => {
 let wait = 0, now: unknown = null
 /** Points at something, or at nothing. It waits a moment, so sweeping across a list doesn't light up everything on the way. */
 export function pointAt(from: Element | null, m: Means | null) {
-  if (!store.prefs.linked) m = null
   const v = m && (m.is === 'songs' ? from : m.v)
   if (v === now) return
   now = v
@@ -54,7 +52,7 @@ export function pointAt(from: Element | null, m: Means | null) {
 }
 
 document.addEventListener('pointerover', (e) => {
-  if (!store.prefs.linked || e.buttons || e.pointerType === 'touch') return
+  if (e.buttons || e.pointerType === 'touch') return
   // Some drawings say for themselves what's pointed at.
   const e1 = (e.target as Element).closest?.('[data-means]')
   pointAt(e1 ?? null, (e1 && meant.get(e1)?.()) || null)
@@ -63,4 +61,3 @@ document.documentElement.addEventListener('pointerleave', () => pointAt(null, nu
 document.addEventListener('pointerdown', () => pointAt(null, null))
 // Lists are made anew when something's picked, and what's under the mouse then is heard of again.
 lib.subs.add(() => pointAt(null, null))
-changed.add((kind, k) => { if (kind === 'prefs' && k === 'linked') pointAt(null, null) })

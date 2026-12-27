@@ -55,13 +55,13 @@ for (const p of Object.values(PARTS)) if (p[2] === 'Lunaris') p[2] = who.name
 const apply: Partial<Record<keyof Prefs, () => void>> = {
   ignore() { ignoreWords(store.prefs.ignore) }, glide() { document.body.classList.toggle('still', store.prefs.glide === 'off') },
   scene() { bare({ backdrop: store.prefs.scene, rays: !store.prefs.rays, corners: store.prefs.corners }) },
-  lit() { light(store.prefs.lit) },
+  coverLight() { light(store.prefs.coverLight) },
   // The small windows are made to measure, so only the full one grows.
   zoom() { backend.zoom(size === 'full' ? store.prefs.zoom : 1) },
 }
 apply.rays = apply.corners = apply.scene
 apply.wall = apply.wallBlur = apply.wallDim = apply.wallFit = apply.wallAt = apply.wallCrops = () => stage.paper()
-apply.ignore!(); apply.glide!(); apply.lit!()
+apply.ignore!(); apply.glide!(); apply.coverLight!()
 wear((saved['ui.look'] ?? 'hologram') as LookId, read<Changes>(saved['ui.colors'] ?? saved['ui.colours'], {}))
 slime()
 if (sessionStorage.getItem('poured')) { sessionStorage.removeItem('poured'); void pour(false) }

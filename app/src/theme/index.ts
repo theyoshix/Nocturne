@@ -32,6 +32,8 @@ export function parts(color: string): [number, number, number, number] {
   return [r, g, b, a / 255]
 }
 const hex = (rgb: number[]) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`
+/** A color as a lamp would have it: as bright as it goes, and stronger than words may be. */
+export function vivid(color: string) { const rgb = parts(color).slice(0, 3), most = Math.max(...rgb, 1); return hex(rgb.map((v) => 255 * (v / most) ** 1.7)) }
 export const toHex = (color: string) => { const [r, g, b, a] = parts(color); return { hex: hex([r, g, b]), alpha: a } }
 
 /** A token's finished color, for drawing with. */
@@ -63,12 +65,11 @@ const shone = new Map<string, string>()
 /** A cover's color as a small dot on a pane. It can be fainter than words, but it has to be seen. */
 export function shine(c: string): string { let v = shone.get(c); if (!v) { v = c ? readable(c, look, 3.4) : ink('accent'); shone.set(c, v) } return v }
 
-/** EXPERIMENT: Cover light. The playing cover's colors stand in for the look's own, except in looks that take them from the cover anyway.
- *  To take it out again: `lit`, `light`, `LIT` and `glows` here, `lit` in store.ts, main.ts and settings/pages.ts, and `.cast` in styles.css. */
+/** Cover light. The playing cover's colors stand in for the look's own, except in looks that take them from the cover anyway. */
 let lit = false
 const mixed = (t: string, percent: number, own: string) => `color-mix(in srgb, var(--${t}) ${percent}%, ${own})`
 /** What goes back to being worked out from the main colors, where a look has chosen something else. */
-const LIT: Part[] = ['selected-a', 'selected-b', 'on-selected', 'hill', 'hill-line', 'hill-now', 'wave-left', 'block', 'block-now', 'moon-dark', 'moon-glow', 'lyric-now', 'room-wall', 'room-sky', 'room-dusk', 'room-floor']
+const LIT: Part[] = ['selected-a', 'selected-b', 'on-selected', 'hill', 'hill-line', 'hill-now', 'wave-left', 'block', 'block-now', 'moon-dark', 'moon-glow', 'lyric-now', 'room-wall', 'room-sky', 'room-dusk', 'room-floor', 'lamp', 'lamp-low']
 const glows = (id: LookId) => lit && !!album[0] && !takes(id)
 function glowing(t: Token, own: string, l: Look): string {
   if (t === 'accent') return 'var(--album-a)'

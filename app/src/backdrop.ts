@@ -1,5 +1,6 @@
 // What's behind the panes. Painted once per look, picture or song, never animated.
 import { wall, type Part } from './crop'
+import { dome, leaveDome } from './dome'
 import { el } from './dom'
 import { cover } from './library'
 import { player } from './player'
@@ -54,6 +55,9 @@ function picture(box: HTMLElement, src: string, softer: number, part: Part = { x
 
 export function backdrop(box: HTMLElement) {
   const kind = shape().backdrop, album = player.track?.album
+  // Whatever else was on its way isn't wanted anymore.
+  if (kind === 'dome') { turn++; return void dome(box) }
+  leaveDome()
   if (kind === 'picture') return picture(box, wall(store.prefs.wall), 0, store.prefs.wallCrops[store.prefs.wall])
   if (kind === 'cover' && album?.cover) return picture(box, cover(album, 640), 0.15)
   turn++

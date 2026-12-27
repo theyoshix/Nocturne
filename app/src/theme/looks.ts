@@ -13,10 +13,19 @@ export interface Look {
 
 const plain: Shape = { corner: '9px', cut: 'round', edge: '1.5px', small: '6px', smallCut: 'round', display: "'Saira Semi Condensed'", backdrop: 'room', rays: true }
 
+/** Hologram as it first was, with an empty room and panes that are nearly solid. Nobody can pick it, but looks that come with a mascot get what
+ *  they don't choose from here, and it's a good one to start a new look from. */
+const FIRST: Look = {
+  name: 'First Hologram', dark: true, shape: plain,
+  key: { back: '#03080d', panel: '#061c29e0', head: '#0d3a50', sunk: '#04141ed9', text: '#eafbff', dim: '#b3d2df', accent: '#8fe6ff', 'accent-deep': '#43c6ee', 'on-accent': '#062230', spark: '#ff9a5c', edge: '#bfeeffc0', rule: '#8fe6ff2b' },
+  part: { hill: '#0c3a51', 'hill-foot': '#071a26', menu: '#061722', 'room-dark': '#07141f', 'room-wall': '#15506c', 'room-sky': '#12405c', 'room-dusk': '#7dbcd0', 'room-floor': '#2a647c' },
+}
+
 export const LOOKS = {
+  // Its room has lamps that take the colors of the cover: see src/dome.ts. The panes let it through.
   hologram: {
-    name: 'Hologram', dark: true, shape: plain,
-    key: { back: '#03080d', panel: '#061c29e0', head: '#0d3a50', sunk: '#04141ed9', text: '#eafbff', dim: '#b3d2df', accent: '#8fe6ff', 'accent-deep': '#43c6ee', 'on-accent': '#062230', spark: '#ff9a5c', edge: '#bfeeffc0', rule: '#8fe6ff2b' },
+    name: 'Hologram', dark: true, shape: { ...plain, backdrop: 'dome' },
+    key: { back: '#03080d', panel: '#061722b8', head: '#0d3a50d0', sunk: '#04141ed9', text: '#eafbff', dim: '#b3d2df', accent: '#8fe6ff', 'accent-deep': '#43c6ee', 'on-accent': '#062230', spark: '#ff9a5c', edge: '#bfeeffc0', rule: '#8fe6ff2b' },
     part: { hill: '#0c3a51', 'hill-foot': '#071a26', menu: '#061722', 'room-dark': '#07141f', 'room-wall': '#15506c', 'room-sky': '#12405c', 'room-dusk': '#7dbcd0', 'room-floor': '#2a647c' },
   },
   night: {
@@ -46,9 +55,9 @@ export type LookId = keyof typeof LOOKS
 /** Those that come with Nocturne. Others are added by a mascot. */
 export const OURS = new Set<string>(Object.keys(LOOKS))
 
-/** A mascot's look. Colors are plain ones, and it goes without any it doesn't choose: those come from Hologram or Daylight. */
+/** A mascot's look. Colors are plain ones, and it goes without any it doesn't choose: those come from the first Hologram or Daylight. */
 export function addLook(id: string, l: { dark?: boolean; corners?: string; picture?: boolean | string; drip?: boolean; oled?: boolean; colors?: Record<string, string> }, name: string, wall?: string) {
-  const dark = l.dark !== false, from: Look = dark ? LOOKS.hologram : LOOKS.daylight, own = Object.fromEntries(Object.entries(l.colors ?? {}).filter(([, v]) => /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)))
+  const dark = l.dark !== false, from: Look = dark ? FIRST : LOOKS.daylight, own = Object.fromEntries(Object.entries(l.colors ?? {}).filter(([, v]) => /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)))
   const pick = (names: object) => Object.fromEntries(Object.entries(own).filter(([k]) => k in names))
   ;(LOOKS as Record<string, Look>)[id] = { name, dark, key: { ...from.key, ...pick(KEYS) }, part: pick(PARTS), shape: { ...plain, ...(CORNERS[l.corners as keyof typeof CORNERS] ?? {}), backdrop: l.picture ? 'picture' : 'haze', rays: false, drip: l.drip === true, drift: l.oled === true, wall } }
 }

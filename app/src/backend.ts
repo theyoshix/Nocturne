@@ -37,6 +37,10 @@ export interface Want { id: number; title: string; artist: string; album: string
 /** An album that could be added. `to` is where it'd go in your music folder, and `had` says what your own copy of a song is, if it's no worse. */
 export interface Arrival { title: string; artist: string; year: number; cover: string; palette: [string, string, string] | null; to: string; format: string; size: number; songs: { title: string; artist: string; no: number; secs: number; had: string }[] }
 /** What's in what was dropped. `left` is how many files aren't music, and `bad` what couldn't be read, and why. */
+/** What songs can be converted to. */
+export type Format = 'flac' | 'wav' | 'mp3' | 'aac'
+/** `had` were there already, and `lost` is what couldn't be made, and why. */
+export interface Made { made: number; had: number; lost: [string, string][]; stopped: boolean }
 export interface Parcel { albums: Arrival[]; folders: string[]; folder: string; left: number; bad: [string, string][] }
 export interface Now { title: string; artist: string; album: string; cover: string; on: boolean; at: number; length: number }
 /** What's been heard. Days are said like 2026-12-24. A listen's `track` is the song, if you have it, and `source` is where it came from: empty for your own music, or a station's or a program's name. */
@@ -201,6 +205,10 @@ export interface Backend {
   fileAway(orders: { folder: string; to: string; songs: number[] }[]): Promise<number[]>
   /** Calls off whichever of those two is going on. */
   stopFiling(): void
+  /** Makes copies in another format. `unpacking` says how far it is, and `stopFiling` calls it off. */
+  convert(o: { ids: number[]; to: Format; kbps: number; folder: string }): Promise<Made>
+  /** Asks for a folder to put them in, and shows it. */
+  pickOut(): Promise<string | null>; showOut(folder: string): Promise<void>
   /** What another program is playing, up to this moment, and pressing one of its buttons for you. */
   guest(): Promise<Guest | null>
   guestDo(what: 'play' | 'pause' | 'next' | 'prev' | 'seek', at?: number): Promise<void>
@@ -352,6 +360,7 @@ async function tauri(): Promise<Backend> {
     save: (key, value) => send('save', { key, value }), leave: (plan) => send('leave', { plan }), here: () => invoke('here'),
     options: (set) => invoke('options', { set }), phones: () => invoke('phones'), dropPhone: (id) => invoke('drop_phone', { id }), invite: () => invoke('invite'), uninvite: () => send('uninvite'), listen: (on) => send('listen', { on }), now: (now) => send('now', { now }), progress: (part, on) => send('progress', { part, on }), zoom: (k) => send('zoom', { k }),
     shelf: () => invoke('shelf'), folders: () => invoke('folders'),
+    convert: (order) => invoke('convert', { order }), pickOut: () => open({ directory: true, title: 'Choose a folder for the copies' }), showOut: (folder) => invoke('show_out', { folder }),
     async addFolder() { const path = await open({ directory: true, title: 'Choose a folder with music in it' }); return path ? invoke('add_folder', { path }) : null },
     dropFolder: (path) => invoke('drop_folder', { path }),
     rescan: (all = false) => send('rescan', { all }), measure: (on) => send('measure', { on }),

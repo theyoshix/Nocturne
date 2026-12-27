@@ -94,7 +94,7 @@ impl Common {
         let opus = params.codec == CODEC_ID_OPUS;
         let delay = if opus { t.delay.unwrap_or(0) as i64 } else { 0 };
         let mp3 = (params.codec == CODEC_ID_MP3).then(|| (t.num_frames.map_or(i64::MAX - MORE, |n| n as i64), params.clone()));
-        let mut s = Common { mp3, fit: None, opus, lead: delay, track: t.id, base: t.time_base, bits: params.bits_per_sample, format, decoder, rate: 0, ch: 0, spec: (0, 0), ready: None, aim: None, skip: 0, past: false };
+        let mut s = Common { mp3, fit: None, opus, lead: delay, track: t.id, base: t.time_base, bits: params.bits_per_sample.or_else(|| (params.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_ALAC).then(|| params.extra_data.as_ref()?.get(5).map(|&b| b as u32)).flatten().filter(|b| (16..=32).contains(b))), format, decoder, rate: 0, ch: 0, spec: (0, 0), ready: None, aim: None, skip: 0, past: false };
         if opus { s.aim = Some(i64::MIN) }
         s.ready = s.decode()?;
         if s.ready.is_none() {
