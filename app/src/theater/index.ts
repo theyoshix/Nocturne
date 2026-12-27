@@ -4,13 +4,14 @@ import './theater.css'
 import { loudness, nextRepeat } from '../mix'
 import { backend } from '../backend'
 import { $, clamp, el, icon, tell, time } from '../dom'
-import { onMenu, openMenu, type Item } from '../menu'
+import { onMenu, type Item } from '../menu'
 import { hops, player } from '../player'
 import { signal } from '../panes/radio'
 import { singer } from '../singer'
 import { store, setPrefs } from '../store'
 import { onColors } from '../theme'
 import { SCENES, sceneIds, sceneOr, type SceneId } from '../visual'
+import { gallery } from '../visual/gallery'
 import { karaoke } from './karaoke'
 import { moods, type Mood } from './mood'
 
@@ -41,17 +42,17 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
       <label class="voc" hidden><span>Vocals</span><input type="range" min="0" max="100" aria-label="Vocals"><output></output></label>
       <div class="snd"><button>${icon.sound}</button><input type="range" min="0" max="100" aria-label="Volume"><output></output></div>
       <button class="mic" aria-pressed="false" title="Karaoke">${icon.pods}<span>Karaoke</span></button>
-      <button class="pick" aria-haspopup="menu">${icon.look}<span></span></button>
+      <button class="pick" title="Visualizers" aria-expanded="false">${icon.look}<span></span></button>
       <button class="shut" aria-label="Close" title="Close">${icon.close}</button></footer></section>`
   root.append(box)
   const view = $('.view', box), cap = $('.cap', box), pos = $<HTMLInputElement>('.pos', box), [prev, pp, next] = $('.tri', box).children as unknown as HTMLElement[], voc = $('.voc', box), slide = $<HTMLInputElement>('input', voc), mic = $('.mic', box), pick = $('.pick', box), foot = $('footer', box), what = $('.what', box), sound = loudness($<HTMLButtonElement>('.snd button', box), $<HTMLInputElement>('.snd input', box), $('.snd output', box))
   const sing = karaoke(box)
-  let open = false, full = true, leaving = false, singing = false, scene: Scene | null = null, turn = 0, raf = 0, last = 0, still = 0, idle = 0, loud = 0, flat = false, awake = false, mood = moods()
+  let open = false, full = true, leaving = false, singing = false, scene: Scene | null = null, turn = 0, raf = 0, last = 0, still = 0, idle = 0, loud = 0, flat = false, awake = false, mood = moods(), /** The gallery's in front of it. */ hushed = false
 
   // ---- drawing
   const loop = (now: number) => {
     raf = 0
-    if (!open || document.hidden) return
+    if (!open || document.hidden || hushed) return
     const dt = (now - last) / 1000
     if (dt < Math.max(0.0125, scene?.every ?? 0)) return ask()
     last = now
@@ -63,9 +64,9 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
     if (still < 3) ask()
   }
   /** Right away, for when there'd be nothing to see until the next one: a canvas that's just been made, or has changed size, is empty. */
-  const now = () => { if (open && scene) { scene.draw(mood(0.001, singing), 0.001); if (singing) sing.draw() } }
+  const now = () => { if (open && scene && !hushed) { scene.draw(mood(0.001, singing), 0.001); if (singing) sing.draw() } }
   const ask = () => { raf ||= requestAnimationFrame(loop) }
-  const wake = () => { if (!open) return; still = 0; if (!raf) { last = performance.now() - 17; ask() } }
+  const wake = () => { if (!open || hushed) return; still = 0; if (!raf) { last = performance.now() - 17; ask() } }
   document.addEventListener('visibilitychange', wake)
 
   const tools: Stage = { wake, lost: () => setTimeout(() => open && void put(sceneOr(store.prefs.hall, 'cover')), 600) }
@@ -77,7 +78,12 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
     try { const s = await SCENES[id].make(view, tools); if (me !== turn || !open) return s.off(); scene = s; fresh('size'); fresh('song'); fresh('skin'); now(); wake() }
     catch (e) { if (me === turn) { console.error(e); tell(`${SCENES[id].name} won’t run here: ${e instanceof Error ? e.message : e}.`); if (id !== 'cover') choose('cover') } }
   }
-  const choose = (id: SceneId) => { setPrefs({ hall: id }); void put(id) }
+  const set = (id: SceneId) => { setPrefs({ hall: id }); return put(id) }
+  const choose = (id: SceneId) => { shelf.stop(); void set(id) }
+  const shelf = gallery(box, view, { now: () => sceneOr(store.prefs.hall, 'cover'), pick: set, hush(quiet) { hushed = quiet; if (!quiet && open) { fresh('size'); if (singing) sing.size(); now(); wake() } },
+    open: (is) => { pick.setAttribute('aria-expanded', String(is)); if (open) stir() },
+    // With the mouse nothing's left chosen in the bar, because it'd stay up for that.
+    back: () => { if (document.activeElement?.matches(':focus-visible')) pick.focus({ preventScroll: true }) } })
 
   // ---- karaoke
   /** Other programs' sound never comes through here, and an episode is all voice. */
@@ -96,7 +102,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   backend.on('flat', (on) => { flat = on; voc.title = on ? 'This song is mono, so its vocals can’t be told apart' : ''; if (open) send(false) })
 
   // ---- the bar, which leaves when the mouse does
-  const stir = () => { clearTimeout(idle); box.classList.remove('idle'); idle = window.setTimeout(() => { if (open && !foot.matches(':hover, :focus-within')) box.classList.add('idle') }, 2600) }
+  const stir = () => { clearTimeout(idle); box.classList.remove('idle'); idle = window.setTimeout(() => { if (open && !shelf.open && !foot.matches(':hover, :focus-within')) box.classList.add('idle') }, 2600) }
   box.addEventListener('pointermove', (e) => { if (e.movementX || e.movementY) stir() })
   box.addEventListener('pointerdown', stir)
   // Not a menu that's just opened over it, though.
@@ -138,11 +144,11 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   pos.oninput = () => { player.seek((Number(pos.value) / 1000) * (player.track?.duration ?? 0)); tick() }
   mic.onclick = () => mike(!singing)
   const scenes = (): Item[] => sceneIds().map((id, i) => ({ say: SCENES[id].name, note: i < 9 ? String(i + 1) : undefined, on: id === store.prefs.hall, run: () => choose(id) }))
-  pick.onclick = () => openMenu({ items: scenes() }, pick)
+  pick.onclick = () => shelf.toggle(); foot.addEventListener('pointerenter', shelf.ready, { once: true })
   view.ondblclick = () => leave()
   $('.shut', box).onclick = () => leave()
   box.addEventListener('wheel', (e) => {
-    if ((e.target as Element).closest('.sheet')) return
+    if ((e.target as Element).closest('.sheet, .gal')) return
     if (scene?.wheel && !singing && !(e.target as Element).closest('.snd')) { scene.wheel(Math.sign(e.deltaY)); return wake() }
     volume(-Math.sign(e.deltaY)); stir()
   }, { passive: true })
@@ -158,7 +164,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
     const n = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && !e.repeat && /^Digit[1-9]$/.test(e.code) ? sceneIds()[Number(e.code.slice(5)) - 1] : undefined
     if (n && n !== store.prefs.hall) choose(n)
   })
-  addEventListener('keydown', (e) => { if (open && e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open], .menu, .veil:not([hidden])')) { e.preventDefault(); leave() } })
+  addEventListener('keydown', (e) => { if (open && e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open], .menu, .veil:not([hidden])')) { e.preventDefault(); if (shelf.open) shelf.toggle(); else leave() } })
 
   function show(mic = false) {
     if (!open) {
@@ -180,7 +186,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   }
   function close() {
     if (!open) return
-    leaving = false
+    leaving = false; shelf.stop()
     if (singing) mike(false)
     open = false; turn++; cancelAnimationFrame(raf); raf = 0; clearTimeout(idle)
     scene?.off(); scene = null; view.replaceChildren()

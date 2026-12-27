@@ -22,6 +22,11 @@
   &.idle footer { opacity: 0; translate: -50% 16px; pointer-events: none; } &.idle footer:focus-within { opacity: 1; translate: -50% 0; pointer-events: auto; }
   @media (width < 900px) { footer { .mic span, .pick span, time, .snd output { display: none; } } } @media (width < 620px) { footer { .voc span { display: none; } .voc input { width: 70px; } .snd input { display: none; } } }
 
+  /* Every scene to pick from, with the bar still there to use. */
+  .gal { header { padding: clamp(14px, 2.4vh, 34px) clamp(20px, 2.4vw, 60px) 6px; b { font-size: clamp(19px, 1.5vw, 32px); } .ib { width: 42px; height: 38px; } }
+    .tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(220px, 21vw)), 1fr)); gap: clamp(12px, 1.3vw, 30px); padding: 8px clamp(20px, 2.4vw, 60px) 120px; align-content: safe center; } .tile { border-radius: 8px; span { padding: 34px 16px 12px; font-size: clamp(16px, 1.25vw, 28px); } } }
+  &.picking { footer { z-index: 3; } .cap, .sing { opacity: 0; pointer-events: none; } .view { background: var(--stage); } }
+
   /* ---- karaoke */
   .sing { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(90% 62% at 50% 46%, var(--stage-shade), transparent); }
   .reel { position: absolute; inset: 0; font: 600 clamp(30px, min(6.6vw, 11.5vh), 136px)/1.12 'Saira Semi Condensed', sans-serif; }

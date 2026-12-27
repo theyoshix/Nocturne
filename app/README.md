@@ -189,6 +189,8 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 
 ## Visualizers
 
+- The pane and the Theater open a gallery of them (`src/visual/gallery.ts`). Each has a picture in `src/visual/previews`, 960 × 540, named after
+  the scene, so a new scene needs one too
 - Spectrum, Scope and Tunnel draw the sound itself. They're scenes too, in `src/visual`, and `src/panes/visual.ts` shows any scene in a pane.
   Going from one to the other, the same picture moves over and goes on
 - The window asks for the `sound` command with every picture: how loud each pitch is, then 2,048 moments of left and right. The engine keeps the
