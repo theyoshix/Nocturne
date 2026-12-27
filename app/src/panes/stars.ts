@@ -5,6 +5,7 @@ import { $, clamp, el, fit, follow, icon, long, many, tell } from '../dom'
 import { keyName, lib, total, type Track } from '../library'
 import { onMenu } from '../menu'
 import { player } from '../player'
+import { aim, aims, pointAt } from '../pointed'
 import { ink, shine } from '../theme'
 import { unheard } from './browse'
 import type { View } from './view'
@@ -70,6 +71,14 @@ export function stars(box: HTMLElement): View {
     const [c, w, h] = fit(over), now = player.mine && all.find((s) => s.t === player.mine)
     if (!all.length) return
     c.lineJoin = c.lineCap = 'round'
+    // What's pointed at in another pane shines, and the rest of the sky steps back.
+    const lit1 = aim && aim.from !== box ? all.filter((s) => aim!.songs.has(s.t)) : []
+    box.classList.toggle('aims', !!lit1.length)
+    if (lit1.length) {
+      const grow = clamp(z ** 0.45 * clamp(Math.sqrt(600 / lit1.length), 0.45, 1.25), 0.45, 3)
+      if (aim!.albums.size === 1 && lit1.length > 1 && lit1.length < 60) { c.strokeStyle = ink('line'); c.lineWidth = 1.4; c.beginPath(); [...lit1].sort((a, b) => a.t.disc - b.t.disc || a.t.no - b.t.no).forEach((s, i) => (i ? c.lineTo(X(s.x), Y(s.y)) : c.moveTo(X(s.x), Y(s.y)))); c.stroke() }
+      for (const s of lit1) { const x = X(s.x), y = Y(s.y); c.fillStyle = shine(s.t.album.palette[0]); c.globalAlpha = 0.24; c.beginPath(); c.arc(x, y, s.r * grow * 4, 0, 7); c.fill(); c.globalAlpha = 1; c.beginPath(); c.arc(x, y, s.r * grow * 1.7, 0, 7); c.fill() }
+    }
     if (at) {
       // An album's a constellation.
       const l = all.filter((s) => s.t.album === at!.t.album).sort((a, b) => a.t.disc - b.t.disc || a.t.no - b.t.no)
@@ -103,7 +112,7 @@ export function stars(box: HTMLElement): View {
   $('.in', box).onclick = () => zoom(1.7); $('.out', box).onclick = () => zoom(1 / 1.7)
   sky.addEventListener('wheel', (e) => { if (e.ctrlKey) return; e.preventDefault(); zoom(e.deltaY < 0 ? 1.25 : 0.8, e.offsetX, e.offsetY) }, { passive: false })
   pen.onclick = () => (pen.ariaPressed = String(pen.ariaPressed !== 'true'))
-  sky.onpointermove = (e) => { if (e.buttons) return; const s = reach(e.offsetX, e.offsetY, 18); if (s !== at) { at = s; sky.style.cursor = s ? 'pointer' : ''; soon(top) } }
+  sky.onpointermove = (e) => { if (e.buttons) return; const s = reach(e.offsetX, e.offsetY, 18); if (s !== at) { at = s; sky.style.cursor = s ? 'pointer' : ''; pointAt(sky, s && { is: 'song', v: s.t }); soon(top) } }
   sky.onpointerleave = () => { if (at) { at = null; soon(top) } }
   sky.onpointerdown = (e) => {
     if (e.button) return
@@ -159,6 +168,7 @@ export function stars(box: HTMLElement): View {
     else return
     e.preventDefault(); e.stopPropagation()
   }
+  aims.add(() => { if (cv.offsetWidth) soon(top) })
   const fresh = () => { chart(); draw() }
   return { fresh, learned: fresh, marks: fresh, track: top, size: draw, skin: draw }
 }

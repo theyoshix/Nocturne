@@ -46,7 +46,7 @@ export interface Prefs {
   /** Corners other than the look's own. */
   corners: 'look' | Corners
   /** An experiment: see experiments/frames.ts. */
-  frame: Frame; apart: boolean; /** Another: the playing cover lights the room, see theme/index.ts. */ lit: boolean; /** And another: a new song arrives in Now playing with a little show. */ enters: boolean
+  frame: Frame; apart: boolean; /** Another: the playing cover lights the room, see theme/index.ts. */ lit: boolean; /** And another: a new song arrives in Now playing with a little show. */ enters: boolean; /** And two more: pointing at something lights it up in the other panes, see pointed.ts, and albums open as a hologram, see hologram.ts. */ linked: boolean; holo: boolean
   /** The small window: which one, whether it goes see-through when left alone, after how long and how far, and whether the mouse goes through it. */
   tiny: 'slim' | 'mini'; fade: boolean; fadeAfter: number; fadeTo: number; through: boolean
   /** The line being sung in the slim one, and moving about by a pixel for OLED screens. */
@@ -86,7 +86,7 @@ export const PREFS: Prefs = {
   click: 'play', taps: 1, start: 'pause', shuffle: 'songs', favor: 'none', spread: true, dj: 'off', curve: 'ear', step: 5, skip: 10, ignore: 'the, a, an', presets: [],
   eqSpan: 12, eqLock: false, eqLive: true, eqOther: null, eqSlot: 'A', eqEach: false, eqBy: {}, scene: 'look', walls: [], wall: '', wallBlur: 0, wallDim: 30, wallFit: 'fill', wallAt: 'center', wallCrops: {}, inks: [],
   podSpeed: 1, podBack: 15, podAhead: 30, podAfter: 'stop', podTidy: false, podLook: false,
-  stageFit: 'auto', stageWore: {}, late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], zoom: 1, rays: true, drip: true, glide: 'on', corners: 'look', frame: 'off', apart: false, lit: false, enters: false, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, peek: false, pose: '', roams: false, sitSize: 1, stripSits: true, outfit: 'auto', perch: false, perchOn: 'play', perchAt: 0.58, pal: '-', palOn: 'play', palAt: 0.36, mascot: '', before: { look: 'hologram', scene: 'look' }, hall: 'cover', hallFlat: false, vocals: 0, singer: false, hdr: true, hdrMost: 0.7, vis: 'spectrum', visRing: false, visStereo: false, visCover: false, taskbar: true, keys: {},
+  stageFit: 'auto', stageWore: {}, late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], zoom: 1, rays: true, drip: true, glide: 'on', corners: 'look', frame: 'off', apart: false, lit: false, enters: false, linked: false, holo: false, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, peek: false, pose: '', roams: false, sitSize: 1, stripSits: true, outfit: 'auto', perch: false, perchOn: 'play', perchAt: 0.58, pal: '-', palOn: 'play', palAt: 0.36, mascot: '', before: { look: 'hologram', scene: 'look' }, hall: 'cover', hallFlat: false, vocals: 0, singer: false, hdr: true, hdrMost: 0.7, vis: 'spectrum', visRing: false, visStereo: false, visCover: false, taskbar: true, keys: {},
   luna: { from: 'here', here: '', other: '', way: 'openai', models: {}, can: { search: 'on', lists: 'ask', queue: 'ask', play: 'ask' }, review: true, remember: false },
   arts: [], art: '', artCrops: {}, artMoves: 'talk',
 }

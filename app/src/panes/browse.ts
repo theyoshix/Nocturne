@@ -2,8 +2,10 @@
 import { albumMenu, groupMenu, pickMenu } from '../actions'
 import { $, $$, clamp, el, fit, html, many, rows } from '../dom'
 import { beat, byName, cover, genreOf, lib, type Album, type Track } from '../library'
+import { lift } from '../hologram'
 import { onMenu } from '../menu'
 import { player } from '../player'
+import { means, type Means } from '../pointed'
 import { store } from '../store'
 import { ink } from '../theme'
 import type { View } from './view'
@@ -21,7 +23,7 @@ function names(box: HTMLElement, kind: 'genre' | 'artist' | 'album', pick: (x: N
       const x = l[i], a = typeof x.v === 'object' ? x.v : null
       const b = el`<button class="ln" style="--at-n:${x.v ? x.n / most : 0}">${a && html`<img alt="" src="${cover(a)}">`}<b>${x.say}</b><span>${x.n.toLocaleString()}</span></button>`
       b.onclick = () => pick(x)
-      if (x.v) { const v = x.v; onMenu(b, () => (typeof v === 'object' ? albumMenu(v) : pickMenu(kind as 'genre' | 'artist', v, x.say, (t) => (kind === 'genre' ? genreOf(t) : t.artist) === v))) }
+      if (x.v) { const v = x.v; means(b, () => ({ is: kind, v }) as Means); onMenu(b, () => (typeof v === 'object' ? albumMenu(v) : pickMenu(kind as 'genre' | 'artist', v, x.say, (t) => (kind === 'genre' ? genreOf(t) : t.artist) === v))) }
       return b
     },
     mark(r, i) { r.ariaPressed = String(l[i].v === on) },
@@ -69,7 +71,7 @@ export function browse(box: HTMLElement): View {
     h: 120,
     make(i) {
       const r = el`<div class="sh" style="--at-across:${across}"></div>`
-      for (const x of albums.slice(i * across, (i + 1) * across)) { const b = el<HTMLButtonElement>`<button class="al" title="${[x.title, x.artist, x.year || ''].filter(Boolean).join(', ')}"><img alt="" src="${cover(x, across < 3 ? 640 : 128)}"><b>${x.title}</b></button>`; b.onclick = () => lib.set('album', x); b.ondblclick = () => player.play(x.tracks); onMenu(b, () => albumMenu(x)); r.append(b) }
+      for (const x of albums.slice(i * across, (i + 1) * across)) { const b = el<HTMLButtonElement>`<button class="al" title="${[x.title, x.artist, x.year || ''].filter(Boolean).join(', ')}"><img alt="" src="${cover(x, across < 3 ? 640 : 128)}"><b>${x.title}</b></button>`; b.onclick = (e) => { lift(x, b, e.detail); lib.set('album', x) }; b.ondblclick = () => player.play(x.tracks); means(b, () => ({ is: 'album', v: x })); onMenu(b, () => albumMenu(x)); r.append(b) }
       return r
     },
     mark(r, i) { [...r.children].forEach((b, k) => { const x = albums[i * across + k]; b.classList.toggle('now', x === player.mine?.album); b.ariaPressed = String(lib.pick.album === x) }) },
@@ -156,8 +158,9 @@ export function wall(box: HTMLElement): View {
       const say = !y ? '?' : span > 1 ? `${y}` : `’${String(y).slice(2)}`, shown = albums.length > room ? albums.slice(0, room - across) : albums
       const e = el`<div class="yr">${albums.length > shown.length && html`<small title="${many(albums.length, 'album')}">+${albums.length - shown.length}</small>`}<div></div><button class="no" aria-label="${y || 'No year'}" title="${span > 1 && y ? `${y} to ${y + span - 1}` : ''}" ${!albums.length && html`disabled`}>${say}</button></div>`
       $('.no', e).onclick = () => lib.set('year', y)
+      if (albums.length) means($('.no', e), () => ({ is: 'songs', v: () => albums.flatMap((a) => a.tracks) }))
       onMenu($('.no', e), () => groupMenu(!y ? 'No year' : span > 1 ? `${y} to ${y + span - 1}` : String(y), albums.flatMap((a) => a.tracks), () => lib.only('year', y)))
-      for (const a of shown) { const b = el`<button title="${a.title}, ${a.artist}" aria-label="Only ${a.title}"><img alt="" src="${cover(a)}"></button>`; b.onclick = () => lib.set('album', a); b.ondblclick = () => player.play(a.tracks); onMenu(b, () => albumMenu(a)); $('div', e).append(b); tiles.set(a, b) }
+      for (const a of shown) { const b = el`<button title="${a.title}, ${a.artist}" aria-label="Only ${a.title}"><img alt="" src="${cover(a)}"></button>`; b.onclick = (e) => { lift(a, b, e.detail); lib.set('album', a) }; b.ondblclick = () => player.play(a.tracks); means(b, () => ({ is: 'album', v: a })); onMenu(b, () => albumMenu(a)); $('div', e).append(b); tiles.set(a, b) }
       return { y, albums, e }
     })
     box.replaceChildren(...years.map((y) => y.e))
@@ -173,7 +176,7 @@ export const unheard = () => (lib.all.some((t) => !t.energy) ? (store.options.st
 export function tempo(box: HTMLElement): View {
   const speeds = Array.from({ length: 13 }, (_, i) => 60 + i * 10)
   box.append(el`<canvas></canvas>`, el`<div class="bins"></div>`, el`<p class="none"></p>`)
-  const cv = $<HTMLCanvasElement>('canvas', box), none = $('.none', box), bins = speeds.map((b) => { const e = el<HTMLButtonElement>`<button aria-label="${b} beats a minute"><span>${b}</span></button>`; e.onclick = () => lib.set('bpm', b); onMenu(e, () => pickMenu('bpm', b, `${b} bpm`, (t) => beat(t) === b)); return e })
+  const cv = $<HTMLCanvasElement>('canvas', box), none = $('.none', box), bins = speeds.map((b) => { const e = el<HTMLButtonElement>`<button aria-label="${b} beats a minute"><span>${b}</span></button>`; e.onclick = () => lib.set('bpm', b); means(e, () => ({ is: 'songs', v: () => lib.all.filter((t) => beat(t) === b) })); onMenu(e, () => pickMenu('bpm', b, `${b} bpm`, (t) => beat(t) === b)); return e })
   $('.bins', box).append(...bins)
   let v = speeds.map(() => 0)
   const draw = () => {

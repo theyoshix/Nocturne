@@ -4,6 +4,7 @@ import { backend } from '../backend'
 import { $, $$, clamp, el, follow, html, icon, rows } from '../dom'
 import { cover, genreOf, lib, total } from '../library'
 import { onMenu, openMenu } from '../menu'
+import { means } from '../pointed'
 import { parts, player } from '../player'
 import { pods } from '../podcasts'
 import { radio, type Past } from '../radio'
@@ -33,7 +34,7 @@ export function tonight(box: HTMLElement): View {
     const lh = Math.floor((shape!.h - 24) / lanes.length), { pps } = shape!, lane = (t: (typeof q)[0]) => { const i = lanes.indexOf(genreOf(t)); return i < 0 ? lanes.length - 1 : i }, mid = (l: number) => (l + 0.5) * lh
     box.style.setProperty('--at-lh', `${lh}px`); box.style.setProperty('--at-lanes', String(lanes.length))
     names.hidden = shape!.down
-    names.replaceChildren(...lanes.map((n) => { const b = el`<button ${(!n || n === OTHER) && html`disabled`}>${n}</button>`; b.onclick = () => lib.set('genre', n); if (n && n !== OTHER) onMenu(b, () => pickMenu('genre', n, n, (t) => genreOf(t) === n)); return b }))
+    names.replaceChildren(...lanes.map((n) => { const b = el`<button ${(!n || n === OTHER) && html`disabled`}>${n}</button>`; b.onclick = () => lib.set('genre', n); if (n && n !== OTHER) means(b, () => ({ is: 'genre', v: n })); if (n && n !== OTHER) onMenu(b, () => pickMenu('genre', n, n, (t) => genreOf(t) === n)); return b }))
     key = sign(); began = Date.now(); from0 = player.t
     let at = -total(player.queue.slice(from, player.i))
     const it = q.map((t, i) => { const o = { t, at, n: from + i, l: lane(t) }; at += t.duration; return o }), end = at * pps, STEP = 300
@@ -45,7 +46,7 @@ export function tonight(box: HTMLElement): View {
     slide.append(...it.map((o) => {
       const b = el`<button class="bk ${o.n === player.i ? 'live' : o.n < player.i && 'past'}" style="left:${(o.at * pps).toFixed(1)}px;top:${o.l * lh + 2}px;width:${Math.max(4, o.t.duration * pps - 4).toFixed(1)}px;height:${lh - 5}px" title="${o.t.title}, ${o.t.artist}" aria-label="Play ${o.t.title}"><img alt="" src="${cover(o.t.album)}"><b>${o.t.title}</b></button>`
       b.onclick = () => player.jump(o.n)
-      onMenu(b, () => queueMenu(o.n))
+      onMenu(b, () => queueMenu(o.n)); means(b, () => ({ is: 'song', v: o.t }))
       return b
     }))
     ends()
@@ -60,7 +61,7 @@ export function tonight(box: HTMLElement): View {
     slide.append(...it.map((o) => {
       const h = Math.max(4, o.t.duration * pps - 4), b = el`<button class="bk ${o.n === player.i ? 'live' : o.n < player.i && 'past'} ${h < 42 && 'low'}" style="left:${wide}px;top:${(o.at * pps).toFixed(1)}px;height:${h.toFixed(1)}px" title="${o.t.title}, ${o.t.artist}" aria-label="Play ${o.t.title}"><img alt="" src="${cover(o.t.album)}"><span><b>${o.t.title}</b><small>${clock(began + (o.at - from0) * 1000)}, ${genreOf(o.t)}</small></span></button>`
       b.onclick = () => player.jump(o.n)
-      onMenu(b, () => queueMenu(o.n))
+      onMenu(b, () => queueMenu(o.n)); means(b, () => ({ is: 'song', v: o.t }))
       return b
     }))
     ends()
@@ -95,7 +96,7 @@ export function board(box: HTMLElement): View {
       const t = song(k), r = el`<div class="dp" role="option" title="${t.title}, ${t.artist}"><u></u><img alt="" src="${cover(t.album)}"><span><b class="f">${t.title}</b><small>${t.artist}</small></span><button class="x" tabindex="-1" aria-label="Remove ${t.title} from the queue" title="Remove">${icon.close}</button></div>`
       r.onclick = (e) => { if (quiet) return; if ((e.target as Element).closest('.x')) player.remove(player.i + 1 + k); else player.jump(player.i + 1 + k) }
       r.onpointerdown = (e) => carry(e, r, k)
-      onMenu(r, () => queueMenu(player.i + 1 + k))
+      onMenu(r, () => queueMenu(player.i + 1 + k)); means(r, () => ({ is: 'song', v: t }))
       return r
     },
     mark(r, k) { r.classList.toggle('at', k === at); r.ariaSelected = String(k === at); const u = r.firstElementChild!, say = when(k); if (u.textContent !== say) u.textContent = say },

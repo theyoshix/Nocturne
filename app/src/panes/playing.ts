@@ -3,6 +3,7 @@ import { covers, marked, marks, nowMenu, stationMenu, stopping } from '../action
 import { $, el, fit, icon, time } from '../dom'
 import { cover, lib } from '../library'
 import { onMenu, openMenu, type Item } from '../menu'
+import { means } from '../pointed'
 import { ACTS } from '../keys'
 import { mixer } from '../mix'
 import { notesFor, notesOf, partsOf } from '../notes'
@@ -33,6 +34,7 @@ export function play(box: HTMLElement): View {
   const given = () => { const t = player.track; give.innerHTML = t ? marks(t).html : '' }
   pos.oninput = () => player.seek((Number(pos.value) / 1000) * (player.track?.duration ?? 0))
   art.onclick = () => { const t = player.track; if (player.live) openMenu(stationMenu(player.live.s), art); else if ((player.pod || player.guest) && t) openMenu(nowMenu(t), art); else if (t) openMenu({ items: [{ say: 'Show this album', run: () => lib.only('album', t.album) }, ...covers(t.album)] }, art) }
+  means(art, () => (player.mine ? { is: 'album', v: player.mine.album } : null))
   onMenu(box, () => (player.track ? { ...nowMenu(player.track), by: art } : null))
 
   // ---- a new song's entrance: its cover forms out of light, its title settles letter by letter, and its shape is drawn from the left. It's

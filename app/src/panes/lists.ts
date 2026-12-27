@@ -3,6 +3,7 @@ import { listMenu, newList, readList, sayList } from '../actions'
 import { $, $$, el, html, icon, many } from '../dom'
 import { cover, lib } from '../library'
 import { onMenu } from '../menu'
+import { means } from '../pointed'
 import { player } from '../player'
 import type { List } from '../smart'
 import { editSmart } from '../smartedit'
@@ -20,6 +21,7 @@ export function lists(box: HTMLElement): View {
     e.onclick = (v) => { if (v.detail < 2) lib.set('list', l) }
     e.ondblclick = () => { if (lib.pick.list !== l) lib.only('list', l); if (songs.length) player.play(songs) }
     onMenu(e, () => listMenu(l))
+    means(e, () => ({ is: 'songs', v: () => lib.songs(l) }))
     return e
   }
   let now: List[] = []

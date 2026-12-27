@@ -4,6 +4,7 @@ import { amongPicked, isPicked, pickAll, pickFrom, picking, pickedSongs, picks, 
 import { $, $$, clamp, el, fit, follow, html, icon, long, many, rows } from '../dom'
 import { COLUMNS, cover, column, lib, total, value, type SortKey } from '../library'
 import { onMenu } from '../menu'
+import { means } from '../pointed'
 import { player, shapeOf, shapeSubs, wantShapes } from '../player'
 import { changed, setPrefs, store } from '../store'
 import { ink } from '../theme'
@@ -48,6 +49,7 @@ export function songs(box: HTMLElement, ridge = false): View {
         list.paint()
       }
       r.onpointerdown = (e) => carry(e, r, i)
+      means(r, () => ({ is: 'song', v: t }))
       onMenu(r, () => { at = i; if (!isPicked(t)) unpick(); list.paint(); return trackMenu(t, () => player.play(lib.items, i), i) })
       return r
     },

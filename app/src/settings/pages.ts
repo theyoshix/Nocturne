@@ -346,7 +346,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
 
   // ---- things being tried out
   const trying: Page = {
-    id: 'trying', name: 'Experiments', icon: 'flask', say: () => (store.prefs.frame !== 'off' || store.prefs.apart || store.prefs.lit || store.prefs.enters ? [store.prefs.frame !== 'off' && FRAMES[store.prefs.frame][0], store.prefs.apart && 'Now playing accent', store.prefs.lit && 'Cover light', store.prefs.enters && 'Song entrance'].filter(Boolean).join(', ') : 'All off'), stage: () => framePictures(pref('frame')), cards: [
+    id: 'trying', name: 'Experiments', icon: 'flask', say: () => (store.prefs.frame !== 'off' || store.prefs.apart || store.prefs.lit || store.prefs.enters || store.prefs.linked || store.prefs.holo ? [store.prefs.frame !== 'off' && FRAMES[store.prefs.frame][0], store.prefs.apart && 'Now playing accent', store.prefs.lit && 'Cover light', store.prefs.enters && 'Song entrance', store.prefs.linked && 'Linked panes', store.prefs.holo && 'Holographic albums'].filter(Boolean).join(', ') : 'All off'), stage: () => framePictures(pref('frame')), cards: [
       { title: 'Frames', wide: true, rows: [
         doing('Frame style', () => FRAMES[store.prefs.frame][1], () => button('Turn off', () => setPrefs({ frame: 'off', apart: false }), () => store.prefs.frame === 'off' && !store.prefs.apart), { also: 'frame edge outline corner tab step gap broken album experiment' }),
         row('Now playing accent', 'Gives Now playing its own frame.', pref('apart'), toggle, { also: 'corner frame playing different' }),
@@ -354,6 +354,8 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       { title: 'Light', wide: true, rows: [
         row('Cover light', 'The playing cover colors the panes and the room.', pref('lit'), toggle, { also: 'album art color accent glow tint ambient experiment' }),
         row('Song entrance', 'A new song’s cover, title and waveform form in Now playing.', pref('enters'), toggle, { also: 'song change transition animation track next experiment' }),
+        row('Linked panes', 'What you point at lights up in the other panes.', pref('linked'), toggle, { also: 'hover highlight wall star map experiment' }),
+        row('Holographic albums', 'Picking an album in Browser or Wall lifts its cover and fans out its songs.', pref('holo'), toggle, { also: 'hologram cover open experiment' }),
       ] },
     ],
   }

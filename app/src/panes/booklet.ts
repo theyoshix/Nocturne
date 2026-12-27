@@ -4,6 +4,7 @@ import { amongPicked, isPicked, pickAll, pickFrom, picking, pickedSongs, picks, 
 import { $, $$, clamp, el, html, icon, time } from '../dom'
 import { COLUMNS, cover, lib, summary, value, type Album, type Track } from '../library'
 import { onMenu } from '../menu'
+import { means } from '../pointed'
 import { player } from '../player'
 import type { View } from './view'
 
@@ -25,6 +26,8 @@ export function booklet(box: HTMLElement): View {
       ${c.list.map((t, i) => html`<div class="sg" data-i="${c.from + i}"><i>${c.album ? t.no || '' : ''}</i><b>${t.title}</b><span>${c.album && (numbers || t.artist === c.album.artist) ? value(t, numbers ? lib.sort.k : 'plays') : t.artist}</span>${art > 140 && marks(t)}<span class="n">${time(t.duration)}</span><button class="plus" tabindex="-1" aria-label="Play ${t.title} next" title="Play next">${icon.add}</button></div>`)}</div></section>`
     $('.cv', e).onclick = () => player.play(lib.items, c.from)
     onMenu($('.cv', e), () => (c.album ? albumMenu(c.album) : groupMenu(c.name, c.list)))
+    if (c.album) { const v = c.album; means($('.cv', e), () => ({ is: 'album', v })) }
+    $$('.sg', e).forEach((r, i) => means(r, () => ({ is: 'song', v: c.list[i] })))
     page.append(e)
     return e
   }

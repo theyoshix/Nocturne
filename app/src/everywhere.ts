@@ -4,7 +4,7 @@ import { albumMenu, groupMenu, stationMenu, trackMenu } from './actions'
 import { backend } from './backend'
 import { $, clamp, el, html, icon, many, type PATHS } from './dom'
 import { cover, genreOf, lib, plainly, wordsOf, type Track } from './library'
-import { onMenu, type Item, type Menu } from './menu'
+import { after, onMenu, type Menu } from './menu'
 import { kind, player } from './player'
 import { moves } from './store'
 
@@ -152,8 +152,6 @@ export function everywhere(o: { groups: Group[]; /** Brings the songs on screen,
       d.animate([{}, { opacity: 0, translate: '0 -8px' }], { duration: 90, fill: 'forwards' })
       setTimeout(end, 80)
     }
-    /** Whatever's picked from a menu may open something of its own, so the box makes way first. */
-    const away = (l: Item[]): Item[] => l.map((i) => (i === '-' || 'stars' in i ? i : 'more' in i ? { ...i, more: () => away(i.more()) } : { ...i, run: () => shut(() => i.run()) }))
     const run = (h: Hit | undefined, other = false) => { const f = other ? h?.also : h?.does; if (f) shut(f[1]) }
     const mark = (i: number, look = true) => {
       rows[at]?.classList.remove('at'); rows[at]?.setAttribute('aria-selected', 'false')
@@ -173,7 +171,7 @@ export function everywhere(o: { groups: Group[]; /** Brings the songs on screen,
         r.onclick = (e) => run(h, e.shiftKey)
         // Only when the mouse itself moves, not when the list moves under it.
         r.onpointermove = () => { if (at !== i) mark(i, false) }
-        if (h.menu) onMenu(r, () => { mark(i, false); const m = h.menu!(); return { ...m, items: away(m.items) } })
+        if (h.menu) onMenu(r, () => { mark(i, false); const m = h.menu!(); return { ...m, items: after(m.items, shut) } })
         rows.push(r)
         return r
       })]), ...(l.length ? [] : [el`<p class="none">${q.value.trim() ? 'Nothing by that name.' : 'Type to search.'}</p>`]))

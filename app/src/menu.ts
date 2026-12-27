@@ -7,6 +7,8 @@ import { moves } from './store'
 export interface Do { say: string; note?: string; off?: boolean; /** The one that's chosen now. */ on?: boolean; run(): void }
 /** `more` opens another menu beside it, when it's pointed at. `stars` is a row of them, with a heart. */
 export type Item = Do | { say: string; note?: string; off?: boolean; more(): Item[] } | { stars: number; love: boolean; rate(n: number): void; heart(on: boolean): void } | '-'
+/** The same menu for something that has to make way first, because what's picked may open something of its own. */
+export const after = (l: Item[], shut: (then: () => void) => void): Item[] => l.map((i) => (i === '-' || 'stars' in i ? i : 'more' in i ? { ...i, more: () => after(i.more(), shut) } : { ...i, run: () => shut(() => i.run()) }))
 export interface Menu { title?: string; items: Item[]; /** Where to open when it wasn't the mouse that asked. */ by?: Element | null }
 type At = Element | { x: number; y: number }
 
@@ -116,7 +118,7 @@ export function menus(on: HTMLElement, tail: () => Item[]) {
     const t = e.target as Element
     e.preventDefault()
     if (isField(t)) return openMenu({ items: fieldMenu(t) }, { x: e.clientX, y: e.clientY }, e.button !== 2)
-    if (t.closest('dialog:not(.every), .menu, .veil')) return
+    if (t.closest('dialog:not(.every, .holo), .menu, .veil')) return
     for (let n: Element | null = t; n; n = n.parentElement) {
       const m = makers.get(n)?.(e)
       if (m && n !== root && n.closest('main')) m.items = [...m.items, ...(m.items.length ? ['-' as const] : []), ...tail()]
