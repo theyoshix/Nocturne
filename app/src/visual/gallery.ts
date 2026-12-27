@@ -4,7 +4,7 @@ import { $, $$, el, icon } from '../dom'
 import { moves } from '../store'
 import { SCENES, sceneIds, type SceneId } from './index'
 
-const PICTURES = Object.fromEntries(Object.entries(import.meta.glob<string>('./previews/*.webp', { eager: true, query: '?url', import: 'default' })).map(([f, src]) => [f.replace(/^.*\/|\.webp$/g, ''), src]))
+export const PICTURES: Record<string, string> = Object.fromEntries(Object.entries(import.meta.glob<string>('./previews/*.webp', { eager: true, query: '?url', import: 'default' })).map(([f, src]) => [f.replace(/^.*\/|\.webp$/g, ''), src]))
 const EASE = 'cubic-bezier(.2, 0, .1, 1)', LONG = 380
 
 /** `view` is where the scene is, `now` which one's on, and `pick` changes to another and says when that's there. `hush` stops the scene from

@@ -180,7 +180,7 @@ python scripts/mascot.py path/to/folder
 Then check, with music on:
 
 - Portrait and face: Settings > Lunaris, and their pane (T)
-- Sitting: Settings > Small window, on panes, on windows and on Slim, in all three sizes
+- Sitting: Settings > Lunaris (your character's name once they're on), on panes, on windows and on Slim, in all three sizes
 - The Strip and On stage in the Theater. There they sit; the singing and dancing are only Lunaris's
 
 If Nocturne says the file is damaged, a name in `files` has something other than lowercase letters, digits and `-` in it. A file can be 60 MB at most.

@@ -7,7 +7,7 @@ import { backend, type Model } from '../backend'
 import { $, $$, el, html, icon, many, tell } from '../dom'
 import { CLOUDS, luna, sentence, type Can, type From, type Luna, type May } from '../lunaris'
 import { button, choice, text, toggle, type Bind, type Control } from '../settings/controls'
-import type { Page, Row } from '../settings/pages'
+import type { Card, Page, Row } from '../settings/pages'
 import { moves, PREFS, setPrefs, store, type Prefs } from '../store'
 
 const oops = (e: unknown) => tell(`Couldn’t do that: ${e}.`)
@@ -34,7 +34,7 @@ const stage = (): Control => {
 
 /** Models at an address, asked for once, and what went wrong if it did. */
 const lists = new Map<string, Model[] | string>()
-export function lunarisPage(refresh: () => void): Page {
+export function lunarisPage(refresh: () => void, small: Card): Page {
   const load = async () => { const s = spot(); if (!s?.url) return; lists.set(s.url, 'Loading…'); refresh(); lists.set(s.url, await backend.aiModels(s.way, s.url).catch((e) => sentence(e))); refresh() }
   const models = (): Control => {
     const e = el`<div class="mods"></div>`
@@ -124,26 +124,25 @@ export function lunarisPage(refresh: () => void): Page {
   return {
     id: 'lunaris', name: who.name, icon: 'lunaris', say: () => (!luna.where() ? 'No model' : p().from === 'here' ? 'This PC' : luna.where()!.name), stage, cards: [
       { title: 'Mascot', wide: true, rows: [{ name: 'Mascot', note: 'Changes the name, pictures, background and colors. Add one with a .mascot file.', under: true, make: mascots, also: 'lunaris skin character companion theme add file' }] },
-      { title: 'Model', wide: true, rows: [
-        // The ones on the internet are only here once they're allowed.
-        { ...row<From>('Source', () => (luna.cloud ? '' : 'Cloud models are off, under Privacy.'), bind('from'), (b) => { const all = choice(b, [['here', 'This PC'], ['other', 'Address'], ['claude', 'Claude'], ['openai', 'OpenAI'], ['router', 'OpenRouter']]); return { e: all.e, read() { all.read(); $$('button', all.e).forEach((x, i) => (x.hidden = i > 1 && !luna.cloud)) } } }, { also: 'llm ai language model provider lm studio ollama koboldcpp claude openai openrouter server' }) },
-        row('Address', 'Such as http://192.168.1.20:1234/v1', bind('other'), (b) => text({ ...b, set: (v) => b.set(v.trim().replace(/\/+$/, ''), true) }, 'http://'), { under: true, when: () => p().from === 'other', also: 'url endpoint server' }),
-        row('Type', '', bind('way'), (b) => choice(b, [['openai', 'OpenAI-compatible'], ['claude', 'Claude']]), { when: () => p().from === 'other', also: 'api format' }),
-        { name: 'API key', note: () => (p().from === 'other' ? 'Only if the server needs one. Over plain http, it’s only sent to this PC.' : 'Kept in Windows Credential Manager and only sent to this server.'), under: true, when: away, make: key, also: 'token password secret' },
-        { name: 'Models', note: `${who.name} needs one that can use tools.`, under: true, make: models, also: 'llm ai language model choose' },
-      ] },
+      small,
       { title: 'Permissions', rows: [
         may('search', 'Search', 'Titles, artists, albums, genres, plays and ratings.', 'library look'), may('lists', 'Playlists', 'New ones, and adding to yours.', 'create'), may('queue', 'Queue', '', 'next'), may('play', 'Playback', 'Play, pause and skip.', 'control'),
         { name: 'Never allowed', note: 'Files, tags, settings, or deleting anything.', make: () => ({ e: el`<span></span>`, read() {} }), also: 'permission security' },
-      ] },
-      { title: 'Privacy', rows: [
-        row('Local models only', 'This PC and your own network.', local, toggle, { also: 'cloud online internet offline claude openai' }),
-        row('Review cloud requests', 'Shows what will be sent before it leaves.', bind('review'), toggle, { when: () => luna.cloud, also: 'confirm ask send online' }),
       ] },
       { title: 'Memory', rows: [
         row('Memory', 'Notes about your taste, for later chats. Chats aren’t saved.', bind('remember'), toggle, { also: 'remember history notes' }),
         { name: 'Notes', note: '', under: true, when: () => p().remember || luna.notes.length > 0, make: notes, also: 'remember forget' },
         { name: 'Forget everything', note: '', when: () => luna.notes.length > 0, make: () => button('Forget…', () => void sure('Forget everything?', `${many(luna.notes.length, 'note')} will be deleted.`, 'Forget').then((y) => { if (y) { luna.keep([]); refresh() } })), also: 'wipe clear delete memory' },
+      ] },
+      { title: 'Language model', wide: true, rows: [
+        row('Local models only', 'This PC and your own network.', local, toggle, { also: 'cloud online internet offline claude openai privacy' }),
+        row('Review cloud requests', 'Shows what will be sent before it leaves.', bind('review'), toggle, { when: () => luna.cloud, also: 'confirm ask send online privacy' }),
+        // The ones on the internet are only here once they're allowed.
+        { ...row<From>('Source', () => '', bind('from'), (b) => { const all = choice(b, [['here', 'This PC'], ['other', 'Address'], ['claude', 'Claude'], ['openai', 'OpenAI'], ['router', 'OpenRouter']]); return { e: all.e, read() { all.read(); $$('button', all.e).forEach((x, i) => (x.hidden = i > 1 && !luna.cloud)) } } }, { also: 'llm ai language model provider lm studio ollama koboldcpp claude openai openrouter server' }) },
+        row('Address', 'Such as http://192.168.1.20:1234/v1', bind('other'), (b) => text({ ...b, set: (v) => b.set(v.trim().replace(/\/+$/, ''), true) }, 'http://'), { under: true, when: () => p().from === 'other', also: 'url endpoint server' }),
+        row('Type', '', bind('way'), (b) => choice(b, [['openai', 'OpenAI-compatible'], ['claude', 'Claude']]), { when: () => p().from === 'other', also: 'api format' }),
+        { name: 'API key', note: () => (p().from === 'other' ? 'Only if the server needs one. Over plain http, it’s only sent to this PC.' : 'Kept in Windows Credential Manager and only sent to this server.'), under: true, when: away, make: key, also: 'token password secret' },
+        { name: 'Models', note: `${who.name} needs one that can use tools.`, under: true, make: models, also: 'llm ai language model choose' },
       ] },
       { title: 'Picture', wide: true, rows: [{ name: `${who.name}’s picture`, note: 'A transparent PNG or WebP, or a Vis Anima model.', under: true, make: pictures, also: 'art portrait avatar image face character anima model live2d' },
         row<Prefs['artMoves']>('Motion', () => (moves() ? '' : 'Animations are off, so she stays still.'), { get: () => store.prefs.artMoves, set: (v) => setPrefs({ artMoves: v }), first: PREFS.artMoves }, (b) => choice(b, [['talk', 'While talking'], ['always', 'Always'], ['off', 'Off']]), { when: () => alive(), also: 'live animate move dance gesture vis anima' })] },

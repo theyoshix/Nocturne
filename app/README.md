@@ -58,7 +58,7 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
 - `src/native.ts`: nothing of the browser's own is ever shown. Write `title` as usual and our tooltip takes it over; `<select>` is restyled;
   text boxes get our menu and suggestions; `src/theme/picker.ts` picks colors. `npm run check` fails on color inputs, datalists and alerts
 - `src/smart.ts`: smart playlists, which are rules instead of songs. The ones under "Made for you" are built in
-- `src/keys.ts`: everything a key can do, and which keys do it. Anything added to `ACTS` shows up in Settings > Shortcuts by itself
+- `src/keys.ts`: everything a key can do, and which keys do it. Anything added to `ACTS` shows up in Settings > Controls by itself
 - `src/desk.ts`: tells Windows what's playing. `src/route.ts`: what the sound goes through on its way out
 - `src/backend.ts`: everything the window asks of Rust. `src/dev/pretend.ts` stands in for it in a browser
 - Nothing draws unless something changed. Long lists only make the rows on screen
@@ -131,7 +131,7 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 - `src/luna/who.ts` is whose place it is. A `.mascot` file takes Lunaris's: name, pictures, slim-window poses, background, looks and a way of talking,
   in one file to drop on the window or add under Settings > Lunaris > Mascot. `scripts/mascot.py` makes one ([the guide](../docs/mascots.md)), and
   `src-tauri/src/mascots.rs` unpacks it into `mascots/` in the library's folder. Only pictures are unpacked, and nothing in it can run.
-- Small Lunaris wears boots in The Strip and takes them off anywhere it doesn’t rain (Outfit, in Settings > Small window). Each outfit is a picture
+- Small Lunaris wears boots in The Strip and takes them off anywhere it doesn’t rain (Outfit, in Settings > Lunaris). Each outfit is a picture
   of its own that `scripts/sitting.py` makes from a .json in `scripts/lunaris`, and `dressed` in `who.ts` picks one
 - `src/slime` is for a mascot's look that says `drip`: slime on the panes, the cover and the slim window, and a scene of it in the Theater.
 - `src/luna/art.ts` is Lunaris's picture. She comes with two: at her desk, which is the usual one and stays still, and in armor, which moves. Yours are kept in `art/` in the library's folder, framed once for her portrait and once for her face
@@ -148,7 +148,7 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 
 ## From MusicBee
 
-- `src-tauri/src/bee.rs` reads MusicBee's library file and adds its play counts, skips, stars and hearts (Settings > Library > MusicBee). The file is
+- `src-tauri/src/bee.rs` reads MusicBee's library file and adds its play counts, skips, stars and hearts (Settings > Library > Import from MusicBee). The file is
   only read. What was brought over is written down in the `bee` table, so doing it again adds only what's new, and stars given here win
 - Songs are matched by where they are, or by folder and file name if the rest has changed. Playlists come over as M3U
 
@@ -215,7 +215,7 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 ## In the tray
 
 - Twenty seconds after the window's hidden it's taken down completely (`src-tauri/src/away.rs`), which brings Nocturne from about 460 MB to 50.
-  Rust plays on by itself from the same queue. Settings > Windows > Memory saver turns this off
+  Rust plays on by itself from the same queue. Settings > System > Memory saver turns this off
 - The window's asked first (`src/away.ts`), and it stays for whatever only it can do: a sleep timer, an episode, a download, a question that's
   still open. Should Rust need it later on, it comes back without being shown
 - A minimized window asks its browser for less memory as well. `?tray` in the preview plays all of this through
@@ -231,7 +231,7 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 
 ## Voice control
 
-- Hold V, say it, let go. For a key that works in a game, set the global one under Settings > Shortcuts. `src-tauri/src/hark.rs` has every
+- Hold V, say it, let go. For a key that works in a game, set the global one under Settings > Controls. `src-tauri/src/hark.rs` has every
   phrase (`SAY`) and what goes before a name (`VERBS`); what was asked for becomes a `press`, so it works while the window's gone
 - Windows' offline recognizer (SAPI) does the listening, with a grammar of those phrases and the library's names. Nothing goes online, and
   the microphone's only open while the key's held. Names in other scripts can't be asked for

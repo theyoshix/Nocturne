@@ -138,7 +138,7 @@ for (const b of $$('[data-w]')) b.onclick = () => backend.window(b.dataset.w as 
 pods.bring = () => { front(); if (!stage.has('pods')) stage.arrange('Podcasts') }
 luna.settings = () => set.open('lunaris')
 words.karaoke = () => void watch(() => hall.show(true))
-words.settings = () => set.open('lyrics', 'Look up missing lyrics online')
+words.settings = () => set.open('lyrics', 'Online lookup')
 menus(app, () => stage.tail())
 native()
 // Right-clicking anywhere that has no menu of its own.

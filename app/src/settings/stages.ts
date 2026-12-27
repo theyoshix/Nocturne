@@ -7,12 +7,14 @@ import { cover, lib, total, type Track } from '../library'
 import { player, shapeOf, wantShapes } from '../player'
 import { pods } from '../podcasts'
 import { steps, untouched, type Step } from '../route'
-import { moves, store } from '../store'
+import { moves, setPrefs, store } from '../store'
 import { current, dress, ink, LOOKS, type LookId } from '../theme'
 import { lineNow, words } from '../words'
 import { portrait } from '../luna/sitting'
 import { dressed, pose, SIT, who, worn } from '../luna/who'
-import type { Control } from './controls'
+import { choice, type Control } from './controls'
+import { SCENES, sceneIds, sceneOr } from '../visual'
+import { PICTURES } from '../visual/gallery'
 
 /** Covers, most played first, behind the numbers. */
 export function library(): Control {
@@ -67,10 +69,10 @@ export function joining(): Control {
 /** Everything the sound goes through on its way out. What changes it is lit. */
 export function path(go: (page: string, row?: string) => void): Control {
   const e = el`<div class="s-path"><div class="steps"></div><p></p></div>`
-  const to: Record<Step['id'], [string, string?]> = { file: ['about'], sing: ['lyrics'], speed: ['podcasts', 'Speed'], level: ['sound', 'Leveling'], eq: ['eq'], volume: ['playing', 'Volume curve'], mixer: ['sound', 'Mode'], device: ['sound', 'Device'] }
+  const to: Record<Step['id'], [string, string?]> = { file: ['about'], sing: ['lyrics'], speed: ['podcasts', 'Speed'], level: ['sound', 'Leveling'], eq: ['eq'], volume: ['sound', 'Volume curve'], mixer: ['sound', 'Mode'], device: ['sound', 'Device'] }
   return { e, read() {
     const l = steps()
-    $('.steps', e).replaceChildren(...l.flatMap((s, i) => { const b = el<HTMLButtonElement>`<button class="${s.changes && 'lit'}" ${s.id === 'file' && html`disabled`}><small>${s.name}</small><b>${s.say}</b></button>`; b.onclick = () => go(...to[s.id]); return i ? [el`<i class="${l[i - 1].changes && 'lit'}"></i>`, b] : [b] }))
+    $('.steps', e).replaceChildren(...l.flatMap((s, i) => { const b = el<HTMLButtonElement>`<button class="${s.changes && 'lit'}" ${s.id === 'file' && html`disabled`}><small>${s.name}</small><b>${s.say}</b></button>`; b.onclick = () => { const { eq_on, mono, feed, balance } = store.audio; go(...(s.id === 'eq' && !eq_on && (mono || feed || balance) ? (['sound', mono ? 'Mono' : feed ? 'Crossfeed' : 'Balance'] as [string, string]) : to[s.id])) }; return i ? [el`<i class="${l[i - 1].changes && 'lit'}"></i>`, b] : [b] }))
     const does = l.filter((s) => s.changes).map((s) => (s.id === 'mixer' ? (store.audio.mode === 'shared' ? 'Windows’ mixer' : 'the device’s own format') : s.name.toLowerCase()))
     $('p', e).textContent = !player.track ? 'Play a song to see its signal path.' : untouched() ? 'Bit-perfect' : does.length ? `Changed by ${does.length > 1 ? `${does.slice(0, -1).join(', ')} and ${does.at(-1)}` : does[0]}` : 'No processing'
   } }
@@ -109,6 +111,19 @@ const BOARD: [string, number?][][] = [
   [['ControlLeft', 1.5], ['MetaLeft', 1.3], ['AltLeft', 1.3], ['Space', 5.6], ['AltRight', 1.3], ['ArrowLeft'], ['ArrowDown'], ['ArrowRight'], ['ControlRight', 1.4]],
 ]
 const CAPS: Record<string, string> = { Escape: 'Esc', Delete: 'Del', Backspace: '⌫', Tab: 'Tab', CapsLock: 'Caps', Enter: 'Enter', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', MetaLeft: 'Win', AltLeft: 'Alt', AltRight: 'Alt', Space: '' }
+/** Every visualizer, for the pane or the Theater. */
+export function scenes(): Control {
+  const e = el`<div class="s-vis"><div></div><div role="radiogroup" aria-label="Visualizer"></div></div>`, l = sceneIds()
+  let where: 'vis' | 'hall' = 'vis'
+  const place = choice<'vis' | 'hall'>({ get: () => where, set: (v) => { where = v; read() }, first: 'vis' }, [['vis', 'Pane'], ['hall', 'Theater']])
+  place.e.ariaLabel = 'Where'
+  e.firstElementChild!.replaceWith(place.e)
+  const tiles = l.map((id) => { const b = el`<button class="tile" role="radio"><img alt="" draggable="false" src="${PICTURES[id] ?? ''}"><b>${SCENES[id].name}</b></button>`; b.onclick = () => setPrefs({ [where]: id }); return b })
+  e.lastElementChild!.append(...tiles)
+  function read() { place.read(); const now = sceneOr(store.prefs[where], 'cover'); tiles.forEach((b, i) => (b.ariaChecked = String(l[i] === now))) }
+  return { e, read }
+}
+
 /** A keyboard with everything that does something lit up. */
 export function keyboard(): Control {
   const e = el`<div class="s-keys"><div aria-hidden="true">${BOARD.map((r) => html`<div>${r.map(([c, w]) => html`<span data-c="${c}" style="flex-grow:${w ?? 1}"></span>`)}</div>`)}</div><p></p></div>`, says = $('p', e)

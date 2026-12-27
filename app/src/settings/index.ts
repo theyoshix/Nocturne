@@ -31,7 +31,7 @@ export function settings(root: HTMLElement, state: { folders: string[]; version:
     live.push(() => { const s = typeof r.note === 'function' ? r.note() : (r.note ?? ''); if (note.textContent !== s) note.textContent = s; note.hidden = !s; un.hidden = !r.undo?.changed(); if (!searching()) e.hidden = r.when?.() === false; c.read() })
     return e
   }
-  const card = (c: Card, rows = c.rows) => { const e = el`<section class="card ${c.wide && 'wide'}"><h2>${c.title}</h2></section>`; if (!c.fold || searching()) { e.append(...rows.map(row)); return e }
+  const card = (c: Card, rows = c.rows) => { const e = el`<section class="card ${c.wide && 'wide'}"><h2>${c.title}</h2></section>`; if (!c.fold || searching()) { const l = rows.map(row); e.append(...l); live.push(() => (e.hidden = l.every((r) => r.hidden))); return e }
     // Its rows are only made once it's opened.
     const b = el<HTMLButtonElement>`<button class="fold" aria-expanded="false"><b>${c.title}</b><small></small></button>`, inside = el`<div hidden></div>`, say = $('small', b)
     b.onclick = () => { const on = inside.hidden; if (on && !inside.firstChild) { const n = live.length; inside.append(...rows.map(row)); for (const f of live.slice(n)) f() } inside.hidden = !on; b.ariaExpanded = String(on) }
@@ -71,7 +71,7 @@ export function settings(root: HTMLElement, state: { folders: string[]; version:
     if (name) { const at = page.cards.findIndex((c) => c.fold && c.rows.some((r) => r.name === name)); if (at >= 0) $$('.card', flow)[at]?.querySelector<HTMLElement>('.fold[aria-expanded=false]')?.click() }
     if (name) { const r = $$('.row', body).find((x) => x.dataset.name === name); r?.scrollIntoView({ block: 'center' }); r?.classList.add('here'); setTimeout(() => r?.classList.remove('here'), 1600); r?.querySelector<HTMLElement>('button:not(.un), input, select')?.focus({ preventScroll: true }) } else if (fresh) $(`[data-p="${page.id}"]`, rail).focus({ preventScroll: true })
   }
-  rail.append(...all.map((p) => { const b = el`<button role="tab" data-p="${p.id}">${icon[p.icon]}<span><b>${p.name}</b><small></small></span></button>`; b.onclick = () => open(p.id); return b }))
+  rail.append(...all.flatMap((p, i) => { const b = el`<button role="tab" data-p="${p.id}">${icon[p.icon]}<span><b>${p.name}</b><small></small></span></button>`; b.onclick = () => open(p.id); return p.group === all[i - 1]?.group ? [b] : [el`<i class="gr" role="presentation">${p.group}</i>`, b] }))
   rail.onkeydown = (e) => { const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); open(all[(all.indexOf(page) + d + all.length) % all.length].id) }
   let typing = 0
   find.oninput = () => { clearTimeout(typing); typing = window.setTimeout(() => { draw(); body.scrollTop = 0 }, 90) }
