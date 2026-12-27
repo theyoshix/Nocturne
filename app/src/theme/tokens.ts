@@ -146,8 +146,8 @@ export const PARTS = {
   ray: ['Light beams', mix(accent, 20), 'Background'],
   'ray-end': ['Light beams, far end', mix(deep, 3), 'Background'],
   ring: ['Light rings', accent, 'Background'],
-  lamp: ['Observatory, main lights', accent, 'Background'],
-  'lamp-low': ['Observatory, other lights', 'var(--accent-deep)', 'Background'],
+  lamp: ['Room lights, main', accent, 'Background'],
+  'lamp-low': ['Room lights, others', 'var(--accent-deep)', 'Background'],
 
   wheel: ['Wheel', mix(back, 95), 'Wheel'],
   'wheel-edge': ['Wheel edges', mix(text, 26), 'Wheel'],
@@ -159,7 +159,7 @@ export type Token = Key | Part
 export const TOKENS = [...Object.keys(KEYS), ...Object.keys(PARTS)] as Token[]
 
 /** What can be behind the panes. Looks have one of the first four. */
-export type Backdrop = 'room' | 'words' | 'haze' | 'plain' | 'cover' | 'picture' | 'dome'
+export type Backdrop = 'room' | 'words' | 'haze' | 'plain' | 'cover' | 'picture' | 'dome' | 'lofi'
 /** What isn't a color but still belongs to a look. */
 export interface Shape {
   /** Pane corners, clockwise from the top left. */

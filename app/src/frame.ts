@@ -40,7 +40,7 @@ export const SETS: Record<string, { tall: Plan; wide: Plan }> = {
 }
 
 export function frame(root: HTMLElement) {
-  root.append(el`<div class="back"></div>`, el`<i class="cast"></i>`, el`<canvas class="rays"></canvas>`, el`<div class="panes"></div>`)
+  root.append(el`<div class="back"></div>`, el`<i class="coverlight"></i>`, el`<canvas class="rays"></canvas>`, el`<div class="panes"></div>`)
   const back = $('.back', root), cv = $<HTMLCanvasElement>('.rays', root), area = $('.panes', root)
   const P = new Map<Kind, Pane>(), own: Record<string, Plan> = {}
   let set = 'Browser', narrow = false, top = 10, W = 0, H = 0, big: { p: Pane; r: Rect } | null = null, ready = false, resting = false

@@ -13,6 +13,8 @@ The folder has a mascot.json. It's what Nocturne reads (see Mascot in src/backen
 `sitting` names the file with the parts of them sitting down, which scripts/sitting.py makes. That one also says `"dots": true`.
 `outfits` names more of those, for where it doesn't rain: `{ "socks": "file", "bare": "file" }`. Without them the umbrella's only set down.
 
+`keepsake` names the picture of something small that sits in Hologram's room.
+
 A look that says `drip` has slime running down it. Empty edges are cut off, and a face is measured after that. `foot` cuts a bit more off the bottom, so a pose stands flat on the slim window."""
 import base64, io, json, sys
 from pathlib import Path

@@ -41,6 +41,8 @@ const LUNARIS = {
 export let who: typeof LUNARIS = LUNARIS
 /** Everyone there is. */
 export let cast: { id: string; name: string; src: string; face: Part; solid: boolean; small: string | null; smallFile: string; outfits: Outfits }[] = []
+/** What a mascot has left in the observatory: a picture, or nothing. */
+export let keepsake = ''
 /** Who else is out: somebody who can sit, and isn't already here. */
 export const pals = () => cast.filter((m) => m.id !== who.id && m.small)
 export const pal = () => pals().find((m) => m.id === store.prefs.pal) ?? null
@@ -73,7 +75,9 @@ export function adopt(all: Mascot[]) {
   const pictures = (m: Mascot) => list(m.pictures).map((p, i): Own => ({ say: say(p.name, `Picture ${i + 1}`), src: backend.mascot(m.id, p.file), face: part(p.face), least: num(p.least, 0.82) || 0.82, at: num(p.at, 0.5), key: `${m.id}.${p.file}`, solid: p.solid === true }))
   all = all.filter((m) => pictures(m).length)
   cast = [{ id: '', name: LUNARIS.name, src: desk, face: LUNARIS.own[''].face, solid: false, small, smallFile: '', outfits: LUNARIS.outfits }, ...all.map((m) => { const p = pictures(m)[0]; return { id: m.id, name: say(m.name, m.id), src: p.src, face: p.face, solid: !!p.solid, ...seated(m) } })]
-  const m = all.find((x) => x.id === store.prefs.mascot)
+  const m = all.find((x) => x.id === store.prefs.mascot), k = [m, ...all].find((x) => typeof x?.keepsake === 'string' && x.keepsake)
+  // There's one place for it, so whoever's here goes first.
+  keepsake = k ? backend.mascot(k.id, k.keepsake!) : ''
   if (!m) return
   who = {
     id: m.id, name: say(m.name, m.id), about: say(m.about, '', 2000), room: m.room ? backend.mascot(m.id, m.room) : room, slime: list(m.looks).some((l) => l.drip),

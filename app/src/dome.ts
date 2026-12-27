@@ -1,27 +1,46 @@
-// The observatory: a room behind the panes whose own lights take the colors of the cover that's playing. The picture was painted with its
+// The rooms behind the panes whose own lights take the colors of the cover that's playing. A picture's painted with its
 // lights off, and what each set of lamps adds to it is kept as gray, so any color can be poured into that. scripts/relight.py makes both.
-import dark from './scenes/observatory.webp'
-import lamps from './scenes/observatory-light.webp'
+import lofi from './scenes/lofi.webp'
+import lofiLight from './scenes/lofi-light.webp'
+import observatory from './scenes/observatory.webp'
+import observatoryLight from './scenes/observatory-light.webp'
 import { el } from './dom'
+import { keepsake } from './luna/who'
 import { moves } from './store'
-import { ink, vivid } from './theme'
+import { ink, SHADOW, vivid } from './theme'
 
 const FADE = 700, HOT = 0.5
+const ROOMS = { dome: [observatory, observatoryLight], lofi: [lofi, lofiLight] }
+export type Room = keyof typeof ROOMS
+export const isRoom = (s: string): s is Room => s in ROOMS
+/** Where a keepsake sits in the observatory, by the husky's bed: its middle, its foot, and the most it can take up. All of it's in parts of the picture. */
+const PLACE = { x: 0.2625, y: 0.89, w: 0.066, h: 0.142 }
 const load = async (src: string) => { const i = new Image(); i.src = src; await i.decode(); return i }
 
 let turn = 0, lit = ''
 /** Lights the room, if it isn't in these colors already. The room before fades out over it, and nothing's left running after that. */
-export async function dome(box: HTMLElement) {
-  const main = vivid(ink('lamp')), other = vivid(ink('lamp-low')), key = `${main} ${other}`, was = box.querySelector('.dome')
+export async function dome(box: HTMLElement, which: Room) {
+  const [dark, lamps] = ROOMS[which], gift = which === 'dome' ? keepsake : ''
+  const main = vivid(ink('lamp')), other = vivid(ink('lamp-low')), key = `${main} ${other} ${which} ${gift}`, was = box.querySelector('.dome')
   if (was && key === lit) return
   const me = ++turn
   lit = key
   // Neither picture's kept once it has been used: the finished room is all that has to stay in memory.
-  const l = await Promise.all([load(dark), load(lamps)]).catch(() => null)
+  const [l, toy] = await Promise.all([Promise.all([load(dark), load(lamps)]).catch(() => null), gift ? load(gift).catch(() => null) : null])
   if (!l || me !== turn) return
-  const [room, sheet] = l, W = room.naturalWidth, H = room.naturalHeight, cv = el<HTMLCanvasElement>`<canvas class="dome"></canvas>`, c = cv.getContext('2d')!, one = document.createElement('canvas'), o = one.getContext('2d')!
+  const [room, sheet] = l, W = room.naturalWidth, H = room.naturalHeight, cv = el<HTMLCanvasElement>`<canvas class="dome ${which}"></canvas>`, c = cv.getContext('2d')!, one = document.createElement('canvas'), o = one.getContext('2d')!
   cv.width = one.width = W; cv.height = one.height = H
   c.drawImage(room, 0, 0)
+  if (toy) {
+    const k = Math.min((PLACE.w * W) / toy.naturalWidth, (PLACE.h * H) / toy.naturalHeight), w = toy.naturalWidth * k, h = toy.naturalHeight * k, x = PLACE.x * W - w / 2, y = PLACE.y * H
+    // Its own shape, black and flat on the floor, is its shadow. Drawing it tiny and then stretching it is what makes it soft.
+    // Both are in the room before the lamps go on, so those shine on them too.
+    const t = document.createElement('canvas'), s = t.getContext('2d')!
+    t.width = 22; t.height = 9
+    s.drawImage(toy, 3, 2, 16, 5); s.globalCompositeOperation = 'source-in'; s.fillStyle = SHADOW; s.fillRect(0, 0, 22, 9)
+    c.imageSmoothingQuality = 'high'; c.globalAlpha = 0.75; c.drawImage(t, x - w * 0.18, y - h * 0.17, w * 1.36, h * 0.28); c.globalAlpha = 1
+    c.drawImage(toy, x, y - h, w, h)
+  }
   c.globalCompositeOperation = 'lighter'
   for (const [i, color] of [main, other].entries()) {
     o.globalCompositeOperation = 'copy'; o.drawImage(sheet, 0, H * i, W, H, 0, 0, W, H)

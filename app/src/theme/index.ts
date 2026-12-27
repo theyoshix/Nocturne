@@ -32,6 +32,8 @@ export function parts(color: string): [number, number, number, number] {
   return [r, g, b, a / 255]
 }
 const hex = (rgb: number[]) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`
+/** What a shadow in a picture is made of, whatever the look. */
+export const SHADOW = '#000'
 /** A color as a lamp would have it: as bright as it goes, and stronger than words may be. */
 export function vivid(color: string) { const rgb = parts(color).slice(0, 3), most = Math.max(...rgb, 1); return hex(rgb.map((v) => 255 * (v / most) ** 1.7)) }
 export const toHex = (color: string) => { const [r, g, b, a] = parts(color); return { hex: hex([r, g, b]), alpha: a } }

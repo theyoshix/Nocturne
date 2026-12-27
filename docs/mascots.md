@@ -49,9 +49,12 @@ Then `python scripts/mascot.py path/to/folder`.
 | `poses` | Pictures of them holding on to the top edge of the slim window: `[{ "file": "peek", "name": "Peeking" }]` |
 | `sitting` | The small one who sits, from part 2 |
 | `room` | The file of a background that comes with them |
+| `keepsake` | The file of something small of theirs, like a plushie. It sits by the husky's bed in Hologram's room, even while somebody else is out |
 | `looks` | Colors, from part 3 |
 
 - A see-through PNG looks best. Empty edges are cut off first, so measure `face` on what's left.
+- A keepsake is a see-through picture too, about 160 by 200 pixels, standing on its bottom edge. The room is hi-bit pixel art with its lights off, so
+  something a little dim fits in best. Its shadow and the light of the lamps are added for you.
 - For a file, `"foot": 0.03` cuts that much off the bottom, so a pose stands flat on the edge. `"most"` is its longest side in pixels, usually 1600.
 - For a picture, `"solid": true` says it has a background of its own. `least` is how narrow a piece of it still looks right, and `at` where
   that piece is, both from 0 to 1.

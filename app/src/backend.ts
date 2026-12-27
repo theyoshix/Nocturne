@@ -97,6 +97,8 @@ export interface Mascot {
   sitting?: string
   /** The same in other clothes, for where it doesn't rain. */
   outfits?: { socks?: string; bare?: string }
+  /** The file of something small of theirs, which sits by the husky's bed in the observatory for as long as they're in Nocturne. */
+  keepsake?: string
   looks?: { name?: string; dark?: boolean; corners?: string; /** The mascot's background, or the name of another file. */ picture?: boolean | string; /** Moves a hair now and then, so nothing burns in. */ oled?: boolean; /** Slime runs down it, and there's a scene of it in the Theater. */ drip?: boolean; colors: Record<string, string> }[]
 }
 export interface Start { shelf: Shelf; folders: string[]; saved: Record<string, string>; covers: string; audio: Audio; options: Options; lists: RawList[]; stations: Station[]; shows: Show[]; waiting: Episode[]; given: Given | null; version: string; data: string; mascots: Mascot[]; /** Only when the window's been away. */ back: Back | null }

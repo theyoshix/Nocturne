@@ -25,7 +25,7 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
 
 - `src/theme/tokens.ts` is the list of every color: 12 **keys** each look must choose, and the **parts**, worked out from the keys
   unless a look or the person changes them. Settings > Look is built from this file, so a new token shows up there by itself.
-- `src/theme/looks.ts` has the looks (Hologram, Night OS, Terminals, Blackout for OLED screens, Daylight). A look also has a shape: corners, edges,
+- `src/theme/looks.ts` has the looks (Hologram, LoFi, Night OS, Terminals, Blackout for OLED screens, Daylight). A look also has a shape: corners, edges,
   fonts, backdrop. `CORNERS` in `tokens.ts` lists the ways a corner can be cut; any look can wear any of them (Settings > Look).
 - CSS uses `var(--token)`. Drawings use `ink('token')`.
 - `npm run check` fails on a color written anywhere else, a token that doesn't exist, or one nothing uses. Measurements that a pane
@@ -45,7 +45,7 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
 - `src/mix.ts`: shuffle, repeat and volume, inside Now playing
 - `src/pointed.ts` lights up what belongs to the thing you point at in the other panes, `src/hologram.ts` lifts an album's cover and fans out its songs,
   and `src/theme/index.ts` lets the playing cover color the panes (Settings > Look > Cover light, on to begin with)
-- `src/dome.ts` is the observatory behind Hologram: a room whose own lamps take the colors of the cover. `scripts/relight.py` makes its two files
+- `src/dome.ts` has the rooms behind Hologram and LoFi, whose own lamps take the colors of the cover. `scripts/relight.py` makes the two files of each
   from three pictures of the same room, with its lights off, the main ones on, and the others on
 - `src/experiments/`: things being tried out, off to begin with (Settings > Experiments). `frames.ts` has outlines that aren't boxes, and says how to
   take them out again

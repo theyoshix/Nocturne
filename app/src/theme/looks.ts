@@ -28,6 +28,13 @@ export const LOOKS = {
     key: { back: '#03080d', panel: '#061722b8', head: '#0d3a50d0', sunk: '#04141ed9', text: '#eafbff', dim: '#b3d2df', accent: '#8fe6ff', 'accent-deep': '#43c6ee', 'on-accent': '#062230', spark: '#ff9a5c', edge: '#bfeeffc0', rule: '#8fe6ff2b' },
     part: { hill: '#0c3a51', 'hill-foot': '#071a26', menu: '#061722', 'room-dark': '#07141f', 'room-wall': '#15506c', 'room-sky': '#12405c', 'room-dusk': '#7dbcd0', 'room-floor': '#2a647c' },
   },
+  // Lunaris at her desk on a rainy evening: dark plum and wood, with the red of her curtains. The light strips and the desk lamp follow the cover.
+  // Without Cover light they're blue and warm, as they were painted.
+  lofi: {
+    name: 'LoFi', dark: true, shape: { ...plain, corner: '22px', cut: 'squircle', edge: '2px', small: '10px', smallCut: 'squircle', backdrop: 'lofi', rays: false },
+    key: { back: '#110a0e', panel: '#1c1117cc', head: '#4a2a24dc', sunk: '#10080cd9', text: '#fff4e8', dim: '#dcc5b8', accent: '#ff9c8c', 'accent-deep': '#c9574f', 'on-accent': '#2b0c0b', spark: '#ffc56e', edge: '#d99a7cb0', rule: '#ffb79c26' },
+    part: { menu: '#1e1218', 'strip-air': '#1c1a2e', 'strip-low': '#5a3040', 'holo-air': '#120b14', 'holo-low': '#3a1f2a', 'holo-ray': '#ffc9a0', 'selected-a': '#ffc0a8', hill: '#4a2329', 'hill-foot': '#160c11', 'room-dark': '#160d12', 'room-wall': '#4a2c2c', 'room-sky': '#2b2a44', 'room-dusk': '#c98a7c', 'room-floor': '#6b4030', lamp: '#6db9ff', 'lamp-low': '#ffc070' },
+  },
   night: {
     name: 'Night OS', dark: true, shape: { corner: '4px 20px', cut: 'bevel', edge: '3px', small: '9px', smallCut: 'bevel', display: 'Tektur', backdrop: 'words', rays: false },
     key: { back: '#06040d', panel: '#07070cf5', head: 'var(--album-a)', sunk: '#000000', text: '#ffffff', dim: '#c9c7d6', accent: 'var(--album-a)', 'accent-deep': 'var(--album-a)', 'on-accent': '#000000', spark: '#ffffff', edge: 'var(--album-a)', rule: '#ffffff24' },

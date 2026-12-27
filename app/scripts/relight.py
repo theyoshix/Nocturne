@@ -1,7 +1,8 @@
 """Makes a room whose lights Nocturne can color, from three pictures of it: with its lights off, with the main ones on, and with only the others
 on. Those are to be white, and nothing else may change. See src/dome.ts for what's done with it.
 
-    python scripts/relight.py DARK MAIN SECOND OUT      writes OUT.webp and OUT-light.webp, and OUT-look.png to have a look at
+    python scripts/relight.py DARK MAIN SECOND OUT [SPILL]
+                                                          writes OUT.webp and OUT-light.webp, and OUT-look.png to have a look at
 
 Light is what a picture has that the dark one hasn't. The light file has three gray pictures under each other: the main light, the others, and
 how white-hot the lamps themselves are."""
@@ -10,7 +11,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 W, H = 2560, 1440
-SPILL = 1.5   # how much further light reaches than it was painted
+SPILL = float(sys.argv[5]) if len(sys.argv) > 5 else 1.5   # how much further light reaches than it was painted. Less suits a small, pale room
 QUIET = 5     # differences up to this, out of 255, are only noise
 
 def read(p): return np.asarray(Image.open(p).convert('RGB').resize((W, H), Image.LANCZOS), np.float32) / 255

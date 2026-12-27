@@ -313,7 +313,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('Corners', '', pref('corners'), (b) => choice(b, [['look', 'Default'], ['round', 'Round'], ['soft', 'Soft'], ['chamfer', 'Chamfer'], ['notch', 'Notch'], ['scoop', 'Scoop'], ['ticket', 'Ticket'], ['brackets', 'Brackets']]), { under: true, also: 'corner shape edge border radius rounded bevel' }),
       ] },
       { title: 'Background', wide: true, rows: [
-        row('Scene', '', pref('scene'), (b) => choice(b, [['look', 'Default'], ['room', 'Room'], ['dome', 'Observatory'], ['words', 'Song title'], ['haze', 'Haze'], ['cover', 'Album cover'], ['picture', 'Picture'], ['plain', 'None']]), { under: true, also: 'background wallpaper backdrop image' }),
+        row('Scene', '', pref('scene'), (b) => choice(b, [['look', 'Default'], ['room', 'Room'], ['dome', 'Observatory'], ['lofi', 'LoFi'], ['words', 'Song title'], ['haze', 'Haze'], ['cover', 'Album cover'], ['picture', 'Picture'], ['plain', 'None']]), { under: true, also: 'background wallpaper backdrop image' }),
         doing('Pictures', '', wallCards, { under: true, when: () => store.prefs.scene === 'picture', also: 'background wallpaper image custom photo add' }),
         row('Dim', '', pref('wallDim'), (b) => slider(b, { min: 0, max: 90, step: 5, say: (v) => `${v}%` }), { under: true, when: pictured, also: 'background wallpaper darken brightness' }),
         row('Blur', '', pref('wallBlur'), (b) => slider(b, { min: 0, max: 100, step: 5, say: (v) => (v ? `${v}%` : 'Off') }), { under: true, when: pictured, also: 'background wallpaper soft' }),
