@@ -123,11 +123,13 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
   beside this project, or its folder in `VIS_ANIMA`, and Python with numpy and Pillow
 - `node scripts/lunaris/build.mjs player` bundles the part of Vis Anima that plays her, as `vendor/vis-anima.js`
 
+Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
+
 ## Backgrounds and colors
 
 - `src/crop.ts` crops a background. The picture is never cut: only the part that shows is remembered. `lay` shows that part in a small box
 - `src/luna/who.ts` is whose place it is. A `.mascot` file takes Lunaris's: name, pictures, slim-window poses, background, looks and a way of talking,
-  in one file to drop on the window or add under Settings > Lunaris > Mascot. `scripts/mascot.py` makes one and says what goes in it, and
+  in one file to drop on the window or add under Settings > Lunaris > Mascot. `scripts/mascot.py` makes one ([the guide](../docs/mascots.md)), and
   `src-tauri/src/mascots.rs` unpacks it into `mascots/` in the library's folder. Only pictures are unpacked, and nothing in it can run.
 - Small Lunaris wears boots in The Strip and takes them off anywhere it doesn’t rain (Outfit, in Settings > Small window). Each outfit is a picture
   of its own that `scripts/sitting.py` makes from a .json in `scripts/lunaris`, and `dressed` in `who.ts` picks one

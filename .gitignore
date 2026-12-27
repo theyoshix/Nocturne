@@ -6,3 +6,6 @@ dist
 
 # Mascot files are private: they go straight to whoever they are for.
 *.mascot
+
+# Made from the example
+/docs/example-mascot/sitting.webp

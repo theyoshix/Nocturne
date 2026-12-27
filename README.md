@@ -19,6 +19,11 @@ doesn't ask for administrator rights. It isn't code-signed, so Windows may warn 
 
 Your library stays where it is when you update or uninstall, unless you tick the box to delete it.
 
+## Your own mascot
+
+Lunaris can trade places with a character of yours, who gets a look of their own and sits on your windows. [The guide](docs/mascots.md) goes from a
+drawing to a file you drop on Nocturne, by hand or with Claude Code, and comes with an example.
+
 ## Build
 
 Needs Node 24, Rust and Tauri's [Windows requirements](https://tauri.app/start/prerequisites/).

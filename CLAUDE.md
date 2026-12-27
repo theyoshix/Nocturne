@@ -1,0 +1,29 @@
+# Nocturne
+
+A music player for Windows: Tauri 2, a Rust engine and a window in plain TypeScript. The app is in `app/`. `archive/`, `mockups/` and `src/` are what it grew
+out of, and stay as they are.
+
+- [app/README.md](app/README.md): how the code fits together, and how to build it
+- [docs/mascots.md](docs/mascots.md): making a mascot. **Read it first when someone wants their own character in Nocturne**; that needs no changes to the code
+- [docs/lunaris.md](docs/lunaris.md): how small Lunaris is drawn and animated, for changing her
+
+## Before you're done
+
+From `app`: `npm run check` (types, and no color written in by hand), and in `app/src-tauri`: `cargo test`.
+
+## Worth knowing
+
+- Colors come from `app/src/theme/tokens.ts`: `var(--token)` in CSS, `ink('token')` in drawings. Never write one in.
+- Nothing's drawn while nothing changes. No timer or animation goes on when there's nothing to see.
+- Going online is always something the person turned on. Nothing's sent anywhere by itself.
+- Small Lunaris is drawn twice, in `app/src/luna/sitting.ts` and `app/src-tauri/src/sitting.rs`. Keep them the same.
+- No browser-default controls or tooltips, and labels are short and plain.
+- American spelling.
+
+## Helping someone make a mascot
+
+1. Ask for a drawing or a description, and whether they want the small one who sits as well.
+2. Copy `docs/example-mascot`, and give it an `id` of its own.
+3. You can't draw for them unless you have a tool for that: write them the prompts from the guide, filled in for their character.
+4. After `dots.py` and `sitting.py`, **look at the picture they save** and fix the boxes until nothing's torn, missing or doubled.
+5. Pack it, and have them drop the file on Nocturne.
