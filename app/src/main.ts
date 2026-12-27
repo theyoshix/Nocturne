@@ -34,6 +34,7 @@ import { KINDS, PANES } from './panes'
 import { PICTURES } from './panes/pictures'
 import { slim, type Act } from './slim'
 import { pour, slime } from './slime'
+import { welcome } from './welcome'
 import { wheel } from './wheel'
 import { unpack } from './parcels'
 import { talking, order } from './voice'
@@ -161,15 +162,10 @@ if (store.prefs.zoom !== 1) apply.zoom!()
 desk()
 
 // ---- nothing here yet
-const hello = el`<section class="hello" hidden><h1>Where’s your music?</h1><p>Pick a folder, and Nocturne reads the songs in it. It only changes a file when you edit its tags.</p><button>Add a folder…</button><p class="scan"></p></section>`
-main.append(hello)
-$('button', hello).onclick = () => set.addFolder()
-const empty = () => { hello.hidden = lib.all.length > 0; main.classList.toggle('empty', !hello.hidden) }
-lib.fresh.add(empty)
+const hello = welcome(main, { add: () => set.addFolder(), folders: () => from.folders, wear: (k) => dress(k), arrange: (k) => void stage.arrange(k) })
 
-backend.on('scan', ([done, of]) => ($('.scan', hello).textContent = of ? `Reading ${done.toLocaleString()} of ${of.toLocaleString()}…` : 'Looking…'))
 backend.on('scanned', () => void backend.shelf().then((s) => {
-  $('.scan', hello).textContent = s.tracks.length ? '' : from.folders.length ? 'There’s nothing in that folder Nocturne can play.' : ''
+  setTimeout(hello.done)
   // Same songs as before? Then there's no reason to redraw anything.
   if (JSON.stringify(s) === JSON.stringify(from.shelf)) return
   from.shelf = s
@@ -265,7 +261,7 @@ const given = (g: Given) => {
 backend.on('given', given)
 
 await document.fonts.ready
-empty()
+hello.check()
 stage.start(saved['ui.set'], saved['ui.panes'])
 // Back from the tray, it's as big as it was, and picks up what's on by now.
 if (was !== 'full') await resize(was)

@@ -295,12 +295,15 @@ impl Library {
     pub(crate) fn keep_palette(&self, n: &str, p: &Palette) -> Res<()> { self.db().execute("INSERT OR REPLACE INTO covers VALUES(?,?,?,?)", [n, &p[0], &p[1], &p[2]]).map(drop).map_err(say) }
 
     // ---- looking through the folders
+    #[cfg(test)]
+    pub fn scan(&self, tell: impl Fn(usize, usize)) -> Res<()> { self.scan_showing(tell, |_| {}) }
     /// Reads what's new or changed. `tell` hears (done, of) as it goes. Asking again while it runs makes it go round once more.
-    pub fn scan(&self, tell: impl Fn(usize, usize)) -> Res<()> {
+    /// `show` hears each cover as it turns up, but only when there's no music here yet.
+    pub fn scan_showing(&self, tell: impl Fn(usize, usize), show: impl Fn(&str)) -> Res<()> {
         self.again.store(true, Relaxed);
         if self.busy.swap(true, Relaxed) { return Ok(()) }
         let mut out = Ok(());
-        while out.is_ok() && self.again.swap(false, Relaxed) { out = self.look(&tell) }
+        while out.is_ok() && self.again.swap(false, Relaxed) { out = self.look(&tell, &show) }
         self.busy.store(false, Relaxed);
         out
     }
@@ -308,7 +311,7 @@ impl Library {
     /// Reads every file's tags again next time, even if the file hasn't changed.
     pub fn stale(&self) -> Res<()> { self.db().execute("UPDATE tracks SET mtime=-ABS(mtime)", []).map(drop).map_err(say) }
 
-    fn look(&self, tell: &impl Fn(usize, usize)) -> Res<()> {
+    fn look(&self, tell: &impl Fn(usize, usize), show: &impl Fn(&str)) -> Res<()> {
         let folders = self.folders()?;
         let had: HashMap<String, (i64, i64, bool)> = { let db = self.db(); let mut q = db.prepare("SELECT path,mtime,size,gone FROM tracks").map_err(say)?; q.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))).map_err(say)?.collect::<Result<_, _>>().map_err(say)? };
         let (mut seen, mut todo, mut back) = (HashSet::new(), vec![], vec![]);
@@ -340,8 +343,9 @@ impl Library {
                 s.spawn(move || while let Some((p, t, size)) = todo.get(at.fetch_add(1, Relaxed)) { if tx.send(read(p, *t, *size, art)).is_err() { break } });
             }
             drop(tx);
-            let (mut wait, mut done) = (vec![], 0);
+            let (mut wait, mut done, mut shown) = (vec![], 0, HashSet::new());
             for f in rx {
+                if had.is_empty() && let Some(c) = &f.cover && !shown.contains(c) { show(c); shown.insert(c.clone()); }
                 wait.push(f);
                 done += 1;
                 if wait.len() == 100 || done == n { self.write(&mut wait)?; tell(done, n) }
@@ -731,7 +735,13 @@ mod tests {
         lib.add_folder(music.to_str().unwrap()).unwrap();
         lib.add_folder(music.join("A").to_str().unwrap()).unwrap();
         assert_eq!(lib.folders().unwrap().len(), 1);
-        lib.scan(|_, _| {}).unwrap();
+        let shown = std::cell::RefCell::new(vec![]);
+        lib.scan_showing(|_, _| {}, |c| shown.borrow_mut().push(c.to_string())).unwrap();
+        // Each cover's said once while a new collection is read, and it's there to be looked at. After that they aren't.
+        let l = shown.take();
+        assert!(!l.is_empty() && l.iter().collect::<HashSet<_>>().len() == l.len() && l.iter().all(|c| lib.shelf(0.0).unwrap().albums.iter().any(|a| &a.cover == c)));
+        lib.stale().unwrap();
+        lib.scan_showing(|_, _| {}, |_| panic!("it isn't new")).unwrap();
         let s = lib.shelf(0.0).unwrap();
         assert_eq!((s.tracks.len(), s.albums.len()), (4, 2));
         let t = s.tracks.iter().find(|t| t.title == "Glass & <b>Rain</b>").unwrap();

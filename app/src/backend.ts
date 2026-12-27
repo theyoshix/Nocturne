@@ -102,7 +102,7 @@ export interface Heard {
   song: { id: number; i: number; at: number }; at: number; ended: null; stopped: string; unplayable: [number, string]; route: Route; played: number
   /** From a station: the name of a song, when it's heard. The first number of the others says which station. */
   heard: { id: number; at: number; name: string }; signal: [number, Signal]; about: [number, About]
-  shape: [number, number[]]; scan: [number, number]; scanned: null; trouble: string; press: string; front: boolean; /** It's been in the tray for a while. Can the window go? */ leave: null; place: number; given: Given; tagging: [number, number]; measured: [number, number]
+  shape: [number, number[]]; scan: [number, number]; /** A cover that's turned up, while a new collection is read for the first time. */ found: string; scanned: null; trouble: string; press: string; front: boolean; /** It's been in the tray for a while. Can the window go? */ leave: null; place: number; given: Given; tagging: [number, number]; measured: [number, number]
   /** How a download's going, and how many shows have been asked for new episodes, out of how many. */
   fetch: Fetch; looked: [number, number]
   /** Another program started, stopped or moved on to another song. */

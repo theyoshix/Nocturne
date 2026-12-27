@@ -52,6 +52,15 @@ export const PICTURES: Record<Kind, Picture> = {
   wants: { group: 'Yours', also: 'wishlist missing songs to get', draw: () => box(6, 6, 34, 11, 'edge', 2) + path('M12 11.5H18M15 8.5V14.5', 'line accent') + say(21, 10, 14, 'text') + each(4, (i) => { const y = 24 + i * 18.5; return box(5, y, 150, 16, 'sunk', 2) + path(`M14 ${y + 12}l-4.6-4.6a2.7 2.7 0 0 1 4.6-2.7a2.7 2.7 0 0 1 4.6 2.7Z`, i === 0 ? 'fill love' : 'line dim') + say(26, y + 4, 46 + odd(i) * 34, 'text', 3.5) + say(26, y + 10.4, 30 + odd(i, 2) * 18, 'dim', 2.5) }) },
   lunaris: { group: 'Yours', also: 'mascot assistant chat ai companion', draw: () => { const o = Object.values(who.own)[0]; return box(0, 0, 66, 100, 'sunk', 0) + (o ? face(o.src, o.face) : '') + each(3, (i) => { const me = i === 1, w = [70, 48, 78][i], y = [8, 36, 56][i], h = [22, 14, 30][i], x = me ? 154 - w : 74; return box(x, y, w, h, me ? 'accent' : 'soft lit', 4) + each([2, 1, 3][i], (k) => say(x + 6, y + 5.5 + k * 8, w - 12 - odd(k + i) * 22, me ? 'ink' : 'text')) }) + box(74, 90, 80, 7, 'edge', 2) } },
 }
+/** A whole arrangement, drawn small. Each pane keeps the top left of its picture, except the player, which is far too flat for its own. */
+export function plan(p: Partial<Record<Kind, readonly number[]>>) {
+  const W = 320, H = 180, all = Object.entries(p) as [Kind, readonly number[]][]
+  return new Markup(`<svg class="mini plan" viewBox="0 0 ${W} ${H}" aria-hidden="true">${all.map(([k, [l, t, r, b]]) => {
+    const x = l * W + 2, y = t * H + 2, w = (r - l) * W - 4, h = (b - t) * H - 4
+    const inside = k === 'play' ? pic(2, 4, 4, h - 8) + say(h + 2, 5, 60, 'text', 5) + say(h + 2, 13, 36, 'accent') + each(46, (i) => { const v = 2 + 9 * odd(i, 3) * (0.5 + 0.5 * Math.sin(i / 4)); return box(h + 2 + i * ((w - h - 8) / 46), h - 8 - v / 2, 2.4, v, i < 14 ? 'text' : 'accent') }) + dot(w - 40, 9, 5, 'hoop') : `<svg y="6" width="${n2(w)}" height="${n2(h - 6)}" viewBox="0 0 160 100" preserveAspectRatio="xMinY${k === 'wall' || k === 'tempo' ? 'Max' : 'Min'} slice">${PICTURES[k].draw()}</svg>`
+    return `<svg x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(h)}"><rect width="100%" height="100%" rx="3" class="pn"/>${k === 'play' ? '' : `<rect width="100%" height="6" class="hd"/>`}${inside}</svg>`
+  }).join('')}</svg>`)
+}
 /** Their face, and a bit around it. */
 function face(src: string, f: { x: number; y: number; w: number; h: number }) {
   return html`<foreignObject x="0" y="0" width="66" height="100"><i class="face" style="background-image:url('${src}');background-size:${n2(78 / f.w)}% auto;background-position:${n2(clampPart((f.x + f.w / 2 - f.w / 1.56) / (1 - f.w / 0.78)))}% ${n2(Math.max(0, f.y) * 100)}%"></i></foreignObject>`.html

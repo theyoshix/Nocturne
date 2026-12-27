@@ -156,7 +156,9 @@ fn scan(h: &AppHandle) {
     let h = h.clone();
     std::thread::spawn(move || {
         let lib = h.state::<App>().lib.clone();
-        let r = lib.scan(|done, of| { let _ = h.emit("scan", (done, of)); });
+        // A window can only take in so many covers at once.
+        let last = std::cell::Cell::new(None::<Instant>);
+        let r = lib.scan_showing(|done, of| { let _ = h.emit("scan", (done, of)); }, |c| if last.get().is_none_or(|t| t.elapsed().as_millis() >= 45) { last.set(Some(Instant::now())); let _ = h.emit("found", c); });
         if let Err(e) = r { let _ = h.emit("trouble", format!("Couldn't finish looking through your music: {e}")); }
         found(&h);
         let _ = h.emit("scanned", ());

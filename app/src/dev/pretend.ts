@@ -174,7 +174,7 @@ export function pretend(): Backend {
     phones: async () => structuredClone(phones), async dropPhone(id) { phones = phones.filter((p) => p.id !== id) }, uninvite() { clearTimeout(pairing) },
     async invite() { pairing = window.setTimeout(() => { const at = Date.now() / 1000; phones.push({ id: at, name: 'Android phone', at, seen: at }); tell('paired', null) }, 9000); return { url: 'http://192.168.1.20:4774/#0123456789abcdef0123456789abcdef', at: '192.168.1.20:4774', secs: 300 } },
     save(k, v) { const all = JSON.parse(localStorage.getItem('nocturne') ?? '{}'); all[`ui.${k}`] = v; localStorage.setItem('nocturne', JSON.stringify(all)) },
-    shelf: async () => structuredClone(shelf), addFolder: async () => (query.has('empty') ? ['D:\\Music'] : null), dropFolder: async () => [], rescan: () => tell('scanned', null),
+    shelf: async () => structuredClone(shelf), addFolder: async () => { if (!query.has('empty') || shelf.tracks.length) return null; let n = 0; tell('scan', [0, 0]); const go = window.setInterval(() => { const a = albums[n++]; if (a) { tell('found', a.cover); if (n % 8 === 0) tell('scan', [Math.round((n / albums.length) * tracks.length), tracks.length]) } else { clearInterval(go); Object.assign(shelf, { tracks, albums }); tell('scanned', null) } }, 45); return ['D:\\Music'] }, dropFolder: async () => [], rescan: () => tell('scanned', null),
     pickCover: async (id) => ({ ...albums[id - 1], cover: `${r(0, 359)}-${r(0, 99)}`, own: true }), dropCover: async (id) => albums[id - 1],
     lyrics: async (id) => known(id),
     async findLyrics(id) { await wait(); if (query.has('offline')) throw 'couldn’t reach LRCLIB'; found.set(id, id % 10 ? some('web') : none('missing')); return known(id) },
