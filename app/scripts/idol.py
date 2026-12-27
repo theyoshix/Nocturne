@@ -10,7 +10,9 @@ flicker. Every outfit has to be in the same pose, because the faces are drawn he
 
 The parts are below each other: her tail, all of her above the waist but the arm that waves, that arm, the microphone, eyes shut, eyes smiling,
 mouth shut, mouth half open, her legs, her skirt, both of them jumping, above the waist with her hand to the left, to the right and with her arm
-up, and her legs and skirt when she lands."""
+up, her legs and skirt when she lands, and her legs three more times to dance with: -10 with her foot down, -11 kicking and -12 with the other one
+out. -9 is a landing with her feet together, which is used instead of -7. Those four only give her legs: her skirt stays the one she has.
+In candy -9 is a curtsy, and to dance with there's -12 with her foot down, -10 with her heel out, -13 pointing her toes and -14 on the way there."""
 import sys
 from pathlib import Path
 import numpy as np
@@ -20,7 +22,7 @@ HERE = Path(__file__).resolve().parent.parent
 FROM = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / 'art/Lunaris Pixel'
 DOTS, BOX, NECK, WAIST = 256, (58, 8, 210, 250), 66, 112
 # The tail that's in one piece is used for both. In candy it's 20 dots higher, behind her hand.
-OUTFITS = {'star': {'letter': 'A', 'wave': True, 'tail': (0, 0)}, 'candy': {'letter': 'B', 'wave': False, 'tail': (1, -20)}}
+OUTFITS = {'star': {'letter': 'A', 'wave': True, 'tail': (0, 0), 'steps': (10, 11, 12)}, 'candy': {'letter': 'B', 'wave': False, 'tail': (1, -20), 'steps': (12, 10, 13, 14, 9)}}
 SKIN, LINE, RED, TONGUE = (221, 139, 90), (84, 34, 36), (150, 48, 52), (216, 100, 92)
 
 
@@ -126,6 +128,62 @@ def hem(a, deep):
     return np.array([np.median([e for e in ends[max(0, c - 2):c + 3] if e] or [149]) for c in range(DOTS)]).astype(int) + 1
 
 
+def steps(pic, a, skirt, mix=True):
+    """Only her legs from another picture, in the colors of the first one, going on under the skirt she already has.
+    `mix` takes dots that are nearly the same from the first one, which isn't for legs that are somewhere else."""
+    both = (pic[..., 3] > 0) & (a[..., 3] > 0) & (y < WAIST) & (np.abs(pic[..., :3].astype(int) - a[..., :3]).sum(2) < 70)
+    off = [(a[..., i][both].astype(float) - pic[..., i][both]).mean() for i in range(3)]
+    fixed = pic.copy()
+    fixed[..., :3] = np.clip(pic[..., :3] + np.array(off), 0, 255).round()
+    fixed = splice(a, fixed) if mix else fixed
+    # Its outlines are nearly black, and hers are a dark purple.
+    def edge(p):
+        inside = p[..., 3] > 0
+        return inside & ~np.all([np.roll(inside, s, (0, 1)) for s in ((0, 1), (0, -1), (1, 0), (-1, 0))], 0) & (y > 160) & (p[..., :3].max(2) < 75)
+    new = edge(fixed) & (np.abs(fixed[..., :3].astype(int) - a[..., :3]).sum(2) + 999 * (a[..., 3] == 0) > 0)
+    tone = np.median(a[edge(a)][:, :3], 0)
+    fixed[new, :3] = np.maximum(fixed[new, :3], tone).round()
+    # Between her laces there's some of the green that was behind her.
+    if letter == 'B':
+        r, g, b = (fixed[..., i].astype(int) for i in range(3))
+        lace = (y > 190) & (a[..., 3] > 0) & (a[..., :3].max(2) < 130) & (a[..., 0] > a[..., 1].astype(int) + 25)
+        fixed[(y > 190) & (fixed[..., 3] > 0) & (g > b + 6) & (g > r - 25) & (r < 150) & (g > 58), :3] = np.median(a[lace][:, :3], 0).round()
+    # In candy her stockings are as white as what her skirt's trimmed with, so that ends where the skirt she has does, give or take a few dots.
+    hang = only(skirt, y < 160)[..., 3] > 0
+    ends = np.where(hang.any(0), DOTS - hang[::-1].argmax(0), 150)
+    legs = only(fixed, (y >= (ends if letter == 'B' else hem(fixed, 157))) & (y >= 146) & ~(tail_at | (grown(tail_at, 1) & (x >= 152) & brown(fixed))))
+    if letter == 'B':  # The ribbons hang from the skirt she has.
+        legs = only(legs, ~(grown(skirt[..., 3] > 0, 2) & (y < 174) & ((x <= 98) | (x >= 156))) & ~((y < 172) & (x >= 158)) & ~((y < 172) & (x <= 97)))
+    # What's left of the other skirt has nothing below it.
+    for col in range(DOTS):
+        rows = np.flatnonzero(legs[:, col, 3])
+        if len(rows) and rows[0] < 162:
+            solid = rows[0]
+            while solid < (ends[col] + 4 if letter == 'B' else 175) and legs[solid, col, 3] and min(legs[solid, col, :3]) > 95 and legs[solid, col, 2] > 120:
+                legs[solid, col] = 0
+                solid += 1
+            if legs[solid, col, 3] and not legs[solid:solid + 4, col, 3].all():
+                legs[solid:solid + 4, col] = 0
+                continue
+            # And her thighs go up behind the one that's drawn over them.
+            red, green, blue = (int(v) for v in legs[min(solid + 1, DOTS - 1), col, :3])
+            if legs[solid, col, 3] and skirt[:, col, 3].any() and red - max(green, blue) > 25 and green >= blue - 6:
+                legs[max(0, solid - 9):solid, col] = legs[min(solid + 1, DOTS - 1), col] if legs[min(solid + 1, DOTS - 1), col, 3] else legs[solid, col]
+    if letter == 'B':
+        near = sum(np.roll(legs[..., 3] > 0, (i, j), (0, 1)).astype(int) for i in (-1, 0, 1) for j in (-1, 0, 1)) - 1
+        legs = only(legs, (near >= 2) & ~((y < 178) & (x >= 158)))
+        for col in range(DOTS):
+            rows = np.flatnonzero(legs[:, col, 3])
+            if len(rows) and rows[0] < 160:
+                end = rows[0]
+                while end < DOTS and legs[end, col, 3]:
+                    end += 1
+                run = legs[rows[0]:end, col, :3].astype(int)
+                if end - rows[0] < 6 and not ((run[:, 0] - run[:, 2] > 60) & (run[:, 0] > 150)).any():
+                    legs[rows[0]:end, col] = 0
+    return legs
+
+
 # Her eyes smiling are from the picture of that, which there's one of for all outfits.
 for letter in 'AB':
     glad = frame(letter, 8)
@@ -202,7 +260,11 @@ for name, how in OUTFITS.items():
         deep = np.where(x > 158, 140, deep)
         ends = np.where(x[0] < 80, 140, np.where(x[0] > 167, 0, hem(land, deep)))
         land_legs, land_skirt = only(land, y >= ends), down(only(land, y < ends), -1)
-    parts = [moved, above(a, False), only(a, wave & (a[..., 3] > 0) & ~tail_at), only(a, mic), face(SHUT, EYES), happy, face(CLOSED, MOUTH), face(HALF, MOUTH), legs, skirt, jump, *others, land_legs, land_skirt]
+    soft = frame(letter, 9)
+    if soft is not None:
+        land_legs, land_skirt = steps(soft, a, skirt, star), skirt
+    more = [legs if p is None else steps(p, a, skirt, star or k != 9) for k, p in ((k, frame(letter, k)) for k in how['steps'])]
+    parts = [moved, above(a, False), only(a, wave & (a[..., 3] > 0) & ~tail_at), only(a, mic), face(SHUT, EYES), happy, face(CLOSED, MOUTH), face(HALF, MOUTH), legs, skirt, jump, *others, land_legs, land_skirt, *more]
     left, top, right, bottom = BOX
     out = np.vstack([p[top:bottom, left:right] for p in parts])
     file = HERE / f'src/luna/lunaris-{name}.webp'

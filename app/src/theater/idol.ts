@@ -12,13 +12,15 @@ import type { Mood } from './mood'
 export const IDOL = { wide: 152, high: 242, mid: 61, feet: 240 }
 const NECK = 58, WAIST = 104, FITS = { star: { src: star, tail: 149 }, candy: { src: candy, tail: 129 } }
 type Fit = keyof typeof FITS
-const TAIL = 0, REST = 1, ARM = 2, MIC = 3, SHUT = 4, SMILE = 5, CLOSED = 6, HALF = 7, LEGS = 8, SKIRT = 9, JUMP = 10, LEFT = 11, RIGHT = 12, LIFT = 13, LAND = 14
+const TAIL = 0, REST = 1, ARM = 2, MIC = 3, SHUT = 4, SMILE = 5, CLOSED = 6, HALF = 7, LEGS = 8, SKIRT = 9, JUMP = 10, LEFT = 11, RIGHT = 12, LIFT = 13, LAND = 14, DOWN = 16
+// From here on every outfit has steps of its own.
+const KICK = 17, STEP = 18, HEEL = 17, TOE = 18, OUT = 19, CROSS = 20
 
 /** What to wear this time: never the same twice in a row, not even after a restart. The Theater and a pane
  *  each go by their own last one, or together they'd come out the same after every start. */
 export function fit(at: 'hall' | 'pane'): Fit { const left = (Object.keys(FITS) as Fit[]).filter((f) => f !== store.prefs.stageWore[at]), now = left[Math.floor(Math.random() * left.length)]; setPrefs({ stageWore: { ...store.prefs.stageWore, [at]: now } }); return now }
 
-export interface Stance { nod: number; /** How many dots she sinks into her knees. Her skirt comes down over them, so her legs stay the way they're drawn. */ bend: number; legs: typeof LEGS | typeof JUMP | typeof LAND; arm: typeof ARM | typeof LEFT | typeof RIGHT | typeof LIFT; tail: number; eyes: 0 | typeof SHUT | typeof SMILE; mouth: 0 | typeof HALF | typeof CLOSED }
+export interface Stance { nod: number; /** How many dots she sinks into her knees. Her skirt comes down over them, so her legs stay the way they're drawn. */ bend: number; legs: typeof LEGS | typeof JUMP | typeof LAND | typeof DOWN | typeof HEEL | typeof TOE | typeof OUT | typeof CROSS; arm: typeof ARM | typeof LEFT | typeof RIGHT | typeof LIFT; tail: number; eyes: 0 | typeof SHUT | typeof SMILE; mouth: 0 | typeof HALF | typeof CLOSED }
 /** Something that puts her together. */
 export async function idol(name: Fit) {
   const img = new Image()
@@ -41,7 +43,7 @@ export async function idol(name: Fit) {
       // The higher up her tail, the further and the later it swings.
       row(TAIL, body, y, Math.round(Math.sin(s.tail - up * 0.045) * 4 * Math.min(1, up / 50)))
       row(s.legs, y, y)
-      if (body >= WAIST) { if (s.legs !== JUMP) row(s.legs === LEGS ? SKIRT : LAND + 1, body, y); row(rest ? REST : s.arm, body, y); continue }
+      if (body >= WAIST) { if (s.legs !== JUMP) row(s.legs === LAND ? LAND + 1 : SKIRT, body, y); row(rest ? REST : s.arm, body, y); continue }
       row(rest ? REST : s.arm, from, y)
       if (head) { if (s.eyes) row(s.eyes, from, y); if (s.mouth) row(s.mouth, from, y) }
       if (rest) row(ARM, body, y)
@@ -78,22 +80,36 @@ export function voice() {
   }
 }
 
+// Her steps, two for every beat and a bar long. Her left foot can go from anywhere to anywhere, because she stands on the other one. That one only goes
+// out from having both feet down, and back to that.
+const SWAY = [LEGS, LEGS, LEGS, LEGS, LEGS, LEGS, LEGS, LEGS], TAP = [DOWN, LEGS, DOWN, LEGS, DOWN, LEGS, DOWN, LEGS], KICKS = [DOWN, KICK, DOWN, LEGS, DOWN, KICK, DOWN, LEGS], SIDE = [DOWN, STEP, DOWN, LEGS, DOWN, STEP, DOWN, LEGS], BOTH = [DOWN, STEP, DOWN, KICK, DOWN, STEP, DOWN, KICK]
+const POINTS = [HEEL, DOWN, TOE, DOWN, HEEL, DOWN, TOE, DOWN], SWING = [DOWN, OUT, HEEL, OUT, DOWN, OUT, TOE, OUT], CROSSED = [DOWN, CROSS, DOWN, HEEL, DOWN, CROSS, DOWN, TOE]
+/** Which of them follow each other, a bar each: while she sings, and while nobody does. `foot` is the one she has to move the foot she stands on for,
+ *  `rest` how long she stays the way she landed, and `dip` how deep she goes there. */
+const DANCES: Record<Fit, { sung: number[][]; free: number[][]; foot: number; rest: number; dip: number }> = {
+  star: { sung: [SWAY, TAP, SIDE, SIDE, TAP, SWAY, KICKS, SIDE], free: [SIDE, KICKS, BOTH, BOTH], foot: STEP, rest: 0.34, dip: 2 },
+  // She lands in a curtsy.
+  candy: { sung: [SWAY, POINTS, SWING, TAP, POINTS, SWAY, CROSSED, SWING], free: [POINTS, CROSSED, SWING, CROSSED], foot: CROSS, rest: 0.6, dip: 4 },
+}
+
 /** What she does to the music. */
 export function show() {
   const sing = voice()
-  let since = 9, count = 0, glad = 0, /** How long ago she got ready to jump, if she has. */ leap = -1, /** She's landed with her feet apart, and for how long. */ low = false, held = 0, again = false
+  let since = 9, count = 0, glad = 0, /** How long ago she got ready to jump, if she has. */ leap = -1, /** She's landed, and for how long. */ low = false, held = 0, again = false, /** She's just come out of landing, and picks her feet up for that. */ up = 9, was: Stance['legs'] = LEGS, /** How long they've been that way. */ kept = 9
   return {
     /** Somebody clicked her. */
     cheer(t: number) { glad = t + 1600; again = true; if (leap < 0) leap = 0 },
-    at(m: Mood, dt: number, t: number, go: boolean, pop: number): Stance & { hop: number } {
+    at(m: Mood, dt: number, t: number, go: boolean, pop: number, name: Fit): Stance & { hop: number } {
       const hit = m.struck && go && player.on
       since += dt; if (hit) { since = 0; count++ }
       const sung = lips(), mouth = sing(m, dt, sung), beat = 1 / Math.max(1, m.pace || 1.6), drop = pop < 4, happy = t < glad || drop, wait = m.dim > 0.3
-      // She jumps on every beat for a bit after a drop, and lands with her feet apart. They can't slide back together, so she always gets out of
-      // that with one more jump. If you click her she does it once.
+      // She jumps on every beat for a bit after a drop, and once if you click her. From how she lands she goes on with a little hop.
       if (!go) { leap = -1; low = again = false }
       if (low) held += dt
-      if (leap < 0 && ((hit && (drop || low)) || (low && held > (drop ? 1.2 : 0.26)))) leap = 0
+      const { foot, rest, dip, ...dance } = DANCES[name]
+      up += dt
+      if (low && !drop && held > rest) { low = false; up = 0 }
+      if (leap < 0 && ((hit && drop) || (low && drop && held > 1.2))) leap = 0
       let k = -1
       if (leap >= 0) {
         leap += dt; k = (leap - 0.05) / Math.min(0.34, beat * 0.6)
@@ -102,8 +118,15 @@ export function show() {
       // Otherwise she's in her knees on the beat, nods after it, and waves for a bar out of every four. While nobody's singing
       // she dances more. When she holds a note she shuts her eyes.
       const air = leap >= 0 && k >= 0, on = go && player.on && !wait && leap < 0 && !low && !drop, free = !!sung?.free, waves = on && count % 16 >= (free ? 8 : 12)
+      // Two steps for every beat, or one if it's so fast that she'd trip. If the next beat's late she waits for it.
+      const bars = free ? dance.free : dance.sung, bar = bars[Math.floor(count / 4) % bars.length], half = beat < 0.34 ? count % 2 : since < beat / 2 ? 0 : 1, place = beat < 0.34 ? count % 8 : (count % 4) * 2 + half
+      let legs: Stance['legs'] = air ? JUMP : low ? LAND : on && since < beat * 1.2 ? (bar[place] as Stance['legs']) : LEGS
+      // Any shorter and it's a twitch. And there's always both feet down before the other one goes out, and after.
+      if (legs !== JUMP && legs !== LAND && was !== JUMP && was !== LAND) { if (kept < 0.1) legs = was; else if (legs !== was && (legs === foot || was === foot) && was !== DOWN) legs = DOWN }
+      else if (legs === foot) legs = DOWN
+      kept = legs === was ? kept + dt : 0; was = legs
       return {
-        hop: air ? Math.round(28 * k * (1 - k)) : 0, legs: air ? JUMP : low ? LAND : LEGS, bend: air ? 0 : low ? Math.round(2 + 2 * Math.sin(Math.PI * Math.min(1, held / 0.24))) : leap >= 0 ? 2 : on ? Math.round((free ? 4 : 3) * Math.sin(Math.PI * Math.min(1, since / Math.min(0.5, beat * 0.8)))) : 0, arm: drop && go ? LIFT : waves ? (since % beat < beat / 2 ? LEFT : RIGHT) : ARM, nod: on && since > beat * 0.2 && since < beat * 0.62 && count % 2 ? 1 : 0, tail: go ? m.time * 1.7 : 0.6,
+        hop: air ? Math.round(28 * k * (1 - k)) : up < 0.14 ? Math.round(3 * Math.sin((Math.PI * up) / 0.14)) : 0, legs, bend: air ? 0 : low ? Math.round(2 + dip * Math.sin(Math.PI * Math.min(1, held / (rest * 0.7)))) : leap >= 0 ? 2 : on ? Math.round((free ? 4 : 3) * Math.sin(Math.PI * Math.min(1, since / Math.min(0.5, beat * 0.8)))) : 0, arm: drop && go ? LIFT : waves ? (since % beat < beat / 2 ? LEFT : RIGHT) : ARM, nod: on && since > beat * 0.2 && since < beat * 0.62 && count % 2 ? 1 : 0, tail: go ? m.time * 1.7 : 0.6,
         eyes: happy ? SMILE : wait || (go && (sung?.held || t % 4300 < 130)) ? SHUT : 0, mouth: happy && !mouth ? HALF : mouth > 0.7 ? 0 : mouth > 0.2 ? HALF : CLOSED,
       }
     },

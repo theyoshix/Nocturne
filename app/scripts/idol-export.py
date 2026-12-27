@@ -14,9 +14,17 @@ from moving import save
 HERE = Path(__file__).resolve().parent.parent
 TO = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / 'art/Lunaris Pixel/Stage'
 WIDE, HIGH, NECK, WAIST = 152, 242, 58, 104
-TAIL, REST, ARM, MIC, SHUT, SMILE, CLOSED, HALF, LEGS, SKIRT, JUMP, LEFT, RIGHT, LIFT, LAND = range(15)
+TAIL, REST, ARM, MIC, SHUT, SMILE, CLOSED, HALF, LEGS, SKIRT, JUMP, LEFT, RIGHT, LIFT, LAND, _, DOWN, KICK, STEP = range(19)
+HEEL, TOE, OUT, CROSS = range(17, 21)
 FACES = {'singing': (0, 0), 'half open': (0, HALF), 'smiling': (0, CLOSED), 'eyes closed singing': (SHUT, 0), 'eyes closed': (SHUT, CLOSED), 'happy': (SMILE, 0), 'happy smile': (SMILE, CLOSED)}
 POSES = {'knees bent': dict(bend=3), 'wave left': dict(arm=LEFT), 'wave right': dict(arm=RIGHT), 'jump': dict(legs=JUMP), 'arm up': dict(arm=LIFT), 'landing': dict(legs=LAND, bend=3), 'jump, arm up': dict(legs=JUMP, arm=LIFT, eyes=SMILE)}
+# These need pictures of their own, from -10 on.
+STEPS = {'star': {'foot down': dict(legs=DOWN), 'kick': dict(legs=KICK), 'side step': dict(legs=STEP), 'kick, waving': dict(legs=KICK, arm=LEFT, eyes=SMILE)},
+         'candy': {'foot down': dict(legs=DOWN), 'heel tap': dict(legs=HEEL), 'toe point': dict(legs=TOE), 'leg out': dict(legs=OUT), 'crossed': dict(legs=CROSS), 'heel tap, happy': dict(legs=HEEL, eyes=SMILE)}}
+# What they do in four bars, two steps for every beat, as in idol.ts. And how long she stays the way she landed, and how deep she goes.
+DANCE = {'star': [[DOWN, STEP, DOWN, LEGS] * 2, [DOWN, KICK, DOWN, LEGS] * 2, [DOWN, STEP, DOWN, KICK] * 2, [DOWN, STEP, DOWN, KICK] * 2],
+         'candy': [[HEEL, DOWN, TOE, DOWN] * 2, [DOWN, OUT, HEEL, OUT, DOWN, OUT, TOE, OUT], [DOWN, CROSS, DOWN, HEEL, DOWN, CROSS, DOWN, TOE], [DOWN, CROSS, DOWN, HEEL, DOWN, CROSS, DOWN, TOE]]}
+STAY, DIP = {'star': .35, 'candy': .6}, {'star': 2, 'candy': 4}
 
 
 def put(parts, low, eyes=0, mouth=0, nod=0, bend=0, legs=LEGS, arm=ARM, tail=.6):
@@ -39,7 +47,7 @@ def put(parts, low, eyes=0, mouth=0, nod=0, bend=0, legs=LEGS, arm=ARM, tail=.6)
         row(legs, y)
         if body >= WAIST:
             if legs != JUMP:
-                row(SKIRT if legs == LEGS else LAND + 1, body)
+                row(LAND + 1 if legs == LAND else SKIRT, body)
             row(REST if arm == ARM else arm, body)
             continue
         at = body - nod if head else body
@@ -61,14 +69,15 @@ def square(pic, size, up=0):
 
 
 for name, low in (('star', 149), ('candy', 129)):
-    parts = np.asarray(Image.open(HERE / f'src/luna/lunaris-{name}.webp').convert('RGBA')).reshape(16, HIGH, WIDE, 4)
+    parts = np.asarray(Image.open(HERE / f'src/luna/lunaris-{name}.webp').convert('RGBA')).reshape(-1, HIGH, WIDE, 4)
     cut = TO / 'Cutouts'
     cut.mkdir(parents=True, exist_ok=True)
     for say, (eyes, mouth) in FACES.items():
         square(put(parts, low, eyes, mouth), 4096).save(cut / f'{name.title()} {say}.png')
     # Only what there's a picture of.
     letter = {'star': 'A', 'candy': 'B'}[name]
-    for say, how in POSES.items() if (TO.parent / f'Lunaris Idol {letter}-5.jpg').exists() else ():
+    steps = (TO.parent / f'Lunaris Idol {letter}-10.jpg').exists()
+    for say, how in {**POSES, **(STEPS[name] if steps else {})}.items() if (TO.parent / f'Lunaris Idol {letter}-5.jpg').exists() else ():
         square(put(parts, low, **how), 4096).save(cut / f'{name.title()} {say}.png')
     # At 120 beats a minute, twenty pictures a second. Everything comes back to where it started.
     full = f'Lunaris {name.title()}'
@@ -103,16 +112,22 @@ for name, low in (('star', 149), ('candy', 129)):
         return 0, dict(eyes=SMILE, mouth=HALF, legs=LAND, bend=3, arm=LIFT, tail=turn)
 
     def clicked(t):
-        """She hops, lands low, hops back up and is herself again."""
-        turn = math.tau * t / 3
-        for start, after in ((.5, LAND), (1.1, LEGS)):
-            k = (t - start) / .35
-            if 0 <= k < 1:
-                return round(28 * k * (1 - k)), dict(eyes=SMILE, legs=JUMP, tail=turn)
-        low_ = .85 <= t < 1.1
-        return 0, dict(eyes=SMILE if .4 <= t < 2.2 else 0, mouth=HALF if .4 <= t < 2.2 else CLOSED, legs=LAND if low_ else LEGS, bend=3 if low_ or .4 <= t < .5 else 0, tail=turn)
+        """She hops, lands, and goes on from there with a little one."""
+        turn, up = math.tau * t / 3, .85 + STAY[name]
+        k = (t - .5) / .35
+        if 0 <= k < 1:
+            return round(28 * k * (1 - k)), dict(eyes=SMILE, legs=JUMP, tail=turn)
+        if .85 <= t < up:
+            return 0, dict(eyes=SMILE, mouth=HALF, legs=LAND, bend=round(2 + DIP[name] * math.sin(math.pi * min(1, (t - .85) / STAY[name] / .7))), tail=turn)
+        return 3 if up <= t < up + .1 else 0, dict(eyes=SMILE if .4 <= t < 2.2 else 0, mouth=HALF if .4 <= t < 2.2 else CLOSED, bend=2 if .4 <= t < .5 else 0, tail=turn)
 
-    films = {'singing': film(80, sings), 'waving': film(80, lambda t: sings(t, True)), 'jumping': film(20, jumps), 'clicked': film(60, clicked)}
+    def dances(t):
+        """Four bars of it."""
+        turn = DANCE[name][int(t / 2) % 4]
+        hop, look = sings(t % 4, t >= 6, SMILE if t >= 6 else 0)
+        return hop, dict(look, legs=turn[int(t % 2 * 4)], tail=math.tau * t / 4)
+
+    films = {**({'dancing': film(160, dances)} if steps else {}), 'singing': film(80, sings), 'waving': film(80, lambda t: sings(t, True)), 'jumping': film(20, jumps), 'clicked': film(60, clicked)}
     for say, f in films.items():
         print(full, say, save(f, move / f'{full} {say}', 4))
         box = move / 'Frames' / f'{full} {say}'

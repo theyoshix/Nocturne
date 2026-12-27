@@ -234,7 +234,7 @@ export function stage(box: HTMLElement, { wake, lost, elsewhere }: Stage): Scene
       for (const [i, g] of guests.entries()) {
         g.look()
         if (!g.put) continue
-        if (g.up()) { const { hop, ...s } = g.star.at(m, dt, t, go, pop), say = 'up' + Object.values(s).map((v) => Math.round(v * 12)).join(); g.hop = hop; if (say !== g.had) { g.had = say; g.paint(IDOL.wide, IDOL.high, g.stand!(s)) } continue }
+        if (g.up()) { const { hop, ...s } = g.star.at(m, dt, t, go, pop, g.worn as ReturnType<typeof fit>), say = 'up' + Object.values(s).map((v) => Math.round(v * 12)).join(); g.hop = hop; if (say !== g.had) { g.had = say; g.paint(IDOL.wide, IDOL.high, g.stand!(s)) } continue }
         const l = sitting(m.time, true, i > 0)
         // A click has her pull her knees up, music or not. She also holds on to them while it builds up, and lets go when it drops.
         if (g.put.poses && (g.tucked || (player.on && m.dim > 0.3))) l.legs = 5
