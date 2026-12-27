@@ -20,6 +20,7 @@ parts are. Boxes are [left, top, right, bottom], and the last two aren't in it a
          still dangle
   scene    any number of pictures for something she does from beginning to end, instead of all those: see scripts/changing.py
   front    a box where some of those (`of`) have something in front of the tail, which they come without
+  patch    single dots painted onto the body, whether the umbrella's up or not: [left, top, color]
   beside   the picture with the umbrella set down, only without it. What's left is put next to them while they sit in another way
 With `wiggle` there's one more part at the end, and with `poses` two more after that, then the six of `between`, and then `beside`. A picture may be wider than the usual 144 dots, for what's put down next to them: that's on
 the left.
@@ -85,6 +86,9 @@ for body in (body_up, body_down, *poses):
             for dy, dx in ((-1, 0), (0, -1), (0, 1)):
                 if not left[y + dy, x + dx]: fill[y, x] = body[y + dy, x + dx]; done[y, x] = False; break
         body[:], left = fill, done
+    # Her ears can go down, and then more of the umbrella shows.
+    if body is body_up:
+        for y, x in zip(*np.nonzero(left & (np.arange(H)[:, None] < 60))): body[y, x] = body[y - 1, x]
 
 # What's in front of the tail stays, even if it's as dark.
 front, scenes = c.get('front', {'in': [0, 0, 0, 0], 'of': []}), [Path(p).stem.replace(' 200px', '') for p in c.get('scene', [])]
@@ -103,6 +107,11 @@ for i, b in enumerate(c.get('bob', [])):
     m = inside([b]); a = only(up, m); body_up[m] = 0
     for k in range(5): sway[k] = over(sway[k], moved(a, lambda x, y: (0, (k - 2) * (1 if i % 2 else -1))))
 
+# Where one row went further than the next there can be a nick in the outline.
+for b in sway:
+    p = np.pad(b[..., 3] > 0, 1); a = b.copy()
+    for y, x in zip(*np.nonzero(~p[1:-1, 1:-1] & (p[:-2, 1:-1].astype(int) + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:] > 2))): b[y, x] = a[y - 1, x] if a[y - 1, x, 3] else a[y + 1, x]
+
 # Whatever's left all by itself was part of something that's been taken out.
 for b in (body_up, body_down, *poses):
     p = np.pad(b[..., 3] > 0, 1).astype(int); near = sum(np.roll(p, (y, x), (0, 1)) for y in (-1, 0, 1) for x in (-1, 0, 1) if y or x)[1:-1, 1:-1]
@@ -112,6 +121,8 @@ legs = [inside(l['in'], l.get('not', ())) & (up[..., 3] > 0) for l in c['legs']]
 swung = [moved(only(up, m), lambda x, y: (round(min(1, max(0, (y - l['from']) / (H * .2))) * l['by']), 0)) for m, l in zip(legs, c['legs'])]
 still = [only(up, m) for m in legs]
 for m in legs: body_up[m] = 0; body_down[m] = 0
+for px, py, hue in c.get('patch', []):
+    for b in (body_up, body_down): b[py, px] = (*bytes.fromhex(hue), 255)
 more = []
 if c.get('wiggle'):
     toes = over(still[0], still[1])

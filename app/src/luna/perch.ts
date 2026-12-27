@@ -3,15 +3,16 @@
 import { clamp, follow } from '../dom'
 import type { Kind } from '../panes'
 import { player } from '../player'
+import { lib } from '../library'
 import { moves, setPrefs, store } from '../store'
 import { learn } from '../theater/mood'
 import { onMenu } from '../menu'
-import { CALM, change, FOLD, HAND, HIGH, LONG, mover, nap as doze, SEAT, sheet, sitting, WIDE, type Look, type Sheet } from './sitting'
+import { AMAZED, BLEP, CALM, change, FLIRTIER, FOLD, HAPPY, HAND, HIGH, LONG, mover, nap as doze, poked, POUT, SEAT, sheet, sitting, SMUG, SURPRISED, WIDE, WINK, type Look, type Sheet } from './sitting'
 import { dressed, late, pal, who, worn } from './who'
 
 /** A pane, as far as somebody sitting on it cares. */
 export interface Ledge { k: Kind; x: number; y: number; w: number; h: number; e: HTMLElement }
-const ASLEEP = 1, HAPPY = 2
+const ASLEEP = 1
 /** How large a dot is: whole pixels of the screen, the same as on windows. */
 const dot = () => { const k = devicePixelRatio, s = store.prefs.sitSize; return clamp(s === 0 ? Math.floor(k) : Math.round(k * (s === 1 ? 1.34 : 2)), 1, 12) / k }
 
@@ -32,7 +33,10 @@ export function perch(area: HTMLElement, second = false) {
   let put: Sheet | null = null, asked = '', low = false, ledges: Ledge[] = [], on: Ledge | null = null, timer = 0, was = '', still = 0, glad = 0, held = false, kneels = false, nap = false, rests = 0, hopping: Animation | null = null, /** Whether their knees are up because of a click, or down though they're asleep. Null is as it comes. */ tucked: boolean | null = null
 
   /** What's on, what's to be worn next, and her on the way to it. */
-  let wearing = '', soon: { of: string; as: string; s: Sheet; dry: boolean; hour: boolean } | null = null, act: Awaited<ReturnType<typeof change>> = null, busy = false, hour = late(), naps: Awaited<ReturnType<typeof doze>> | null = null, /** She's about to, or can't. */ nods = false, /** When she'd like a stretch in between. */ due = 0
+  let wearing = '', soon: { of: string; as: string; s: Sheet; dry: boolean; hour: boolean } | null = null, act: Awaited<ReturnType<typeof change>> = null, busy = false, hour = late(), naps: Awaited<ReturnType<typeof doze>> | null = null, /** She's about to, or can't. */ nods = false, /** When she'd like a stretch in between. */ due = 0, /** Until when she's awake without music, because she's been clicked on. */ roused = 0
+  // What she makes of being clicked on, carried around, or a heart for a song.
+  const poke = poked(); let face = HAPPY, picked = 0
+  const feel = ([head, ms]: [number, number]) => { face = head; glad = performance.now() + ms; beat() }
   const later = () => { due = performance.now() + (240 + 180 * Math.random()) * 1000 }
   later()
   const shape = (s: Sheet) => { was = ''; cv.width = s.wide; pic = pen.createImageData(s.wide, HIGH); lay() }
@@ -66,8 +70,8 @@ export function perch(area: HTMLElement, second = false) {
     clearTimeout(timer); timer = 0
     if (box.hidden || document.hidden || !put) return
     const t = performance.now()
-    if (player.on) { still = 0; learn() } else still ||= t
-    const calm = !moves(), out = still > 0 && t - still > 8000, l = calm ? { ...CALM } : sitting(t / 1000, false, second)
+    if (player.on) { still = roused = 0; learn() } else still ||= t
+    const calm = !moves(), out = still > 0 && t - still > 8000 && t > roused, l = calm ? { ...CALM } : sitting(t / 1000, false, second)
     if (act) {
       const a = act.now(t, l)
       if (a) { draw(a.look); timer = window.setTimeout(beat, a.ms); return }
@@ -96,12 +100,13 @@ export function perch(area: HTMLElement, second = false) {
     if (!nap && tucked === false) tucked = null
     if (tucked !== null && put.poses) l.legs = tucked ? 5 : 0
     if (kneels) l.legs = 6
-    if (t < glad) { l.head = HAPPY; if (put.toes && !put.poses) l.legs = Math.floor((glad - t) / 180) % 2 ? 3 : 0 }
+    if (held && !them()?.id) { const u = t - picked; l.head = u < 1200 ? AMAZED : u < 4500 ? SURPRISED : POUT }
+    else if (t < glad) { l.head = face; if (put.toes && !put.poses) l.legs = Math.floor((glad - t) / 180) % 2 ? 3 : 0 }
     const next = move(l, t, put, !calm)
     draw(l)
-    if (next) timer = window.setTimeout(beat, player.on || t < glad ? Math.min(33, next) : next)
-    else if (t < glad || (player.on && !calm)) timer = window.setTimeout(beat, 33)
-    else if (!out && still) timer = window.setTimeout(beat, 8100 - (t - still))
+    if (next) timer = window.setTimeout(beat, player.on || held || t < glad ? Math.min(33, next) : next)
+    else if (held || t < glad || (player.on && !calm)) timer = window.setTimeout(beat, 33)
+    else if (!out && still) timer = window.setTimeout(beat, Math.max(8100 - (t - still), roused - t + 100))
   }
   /** Where they can sit: there has to be room for all of them above it, and no other pane on top of that edge. */
   const roomy = (p: Ledge) => p.y >= SEAT * dot() - 6, fits = (p: Ledge) => p.y >= (SEAT - FOLD) * dot() - 6 && p.w >= WIDE * dot() * 0.8
@@ -137,11 +142,13 @@ export function perch(area: HTMLElement, second = false) {
     hopping?.cancel()
     follow((m) => {
       const dx = m.clientX - s.x, dy = m.clientY - s.y
-      if (!moved) { if (Math.hypot(dx, dy) < 5) return; moved = held = true; box.classList.add('held') }
+      if (!moved) { if (Math.hypot(dx, dy) < 5) return; moved = held = true; box.classList.add('held'); picked = performance.now(); beat() }
       at = { x: clamp(from.x + dx, -WIDE * d * 0.4, o.width - WIDE * d * 0.6), y: clamp(from.y + dy, -20, o.height - 60) }; go(at)
     }, () => {
       box.classList.remove('held'); held = false
-      if (!moved) { const up = !(tucked ?? nap); tucked = up === nap ? null : up; if (naps) naps.brief = true; kneels = false; clearTimeout(rests); glad = performance.now() + 2000; beat(); return }
+      if (!moved) { if (naps && nap) { roused = performance.now() + 60000; tucked = null } else if (!naps) { const up = !(tucked ?? nap); tucked = up === nap ? null : up } kneels = false; clearTimeout(rests); feel(poke(performance.now())); return }
+      // Carried around for too long she's a bit cross.
+      feel([performance.now() - picked > 4500 ? POUT : Math.random() < 0.5 ? SMUG : BLEP, 1800])
       // The closest edge to where they're let go. Dropped inside a pane, that's most likely the one that's meant.
       const sat = { x: at.x + (HAND / 2) * d, y: at.y + SEAT * d }
       const far = (p: Ledge) => { const side = Math.max(p.x - sat.x, 0, sat.x - p.x - p.w), up = Math.abs(p.y - sat.y); return side * 2 + (side === 0 && sat.y > p.y && sat.y < p.y + p.h ? up * 0.4 : up) }
@@ -171,7 +178,9 @@ export function perch(area: HTMLElement, second = false) {
   }, { passive: true })
   area.addEventListener('pointerleave', () => tuck(false))
   area.addEventListener('focusin', (e) => tuck(!!on && !!(e.target as Element).closest('.grip') && on.e.contains(e.target as Node) && (e.target as Element).matches(':focus-visible')))
-  player.subs.add(() => { if (!box.hidden && !timer) beat() })
+  // Without music she may not look again for a while, so a song that starts doesn't wait for that.
+  lib.fond.add(() => { if (!box.hidden && !nap) feel([Math.random() < 0.5 ? FLIRTIER : WINK, 2500]) })
+  player.subs.add(() => { if (!box.hidden && (!timer || (player.on && still))) beat() })
   document.addEventListener('visibilitychange', beat)
   return {
     box,

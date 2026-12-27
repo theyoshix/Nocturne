@@ -14,7 +14,10 @@ fn say(e: impl std::fmt::Display) -> String { e.to_string() }
 /// `shift` is how much later than written you've said they should be. `more`: found before Nocturne knew about word timing, so worth
 /// asking for again.
 pub struct Words { pub lines: Vec<Line>, pub from: &'static str, shift: f64, more: bool }
-impl Words { fn of(from: &'static str, lines: Vec<Line>) -> Words { Words { lines, from, shift: 0.0, more: false } } fn none(from: &'static str) -> Words { Words::of(from, vec![]) } }
+impl Words { fn of(from: &'static str, lines: Vec<Line>) -> Words { Words { lines, from, shift: 0.0, more: false } } fn none(from: &'static str) -> Words { Words::of(from, vec![]) }
+    /// From when to when there's singing, if it's known. Where a line ends is mostly a guess.
+    pub fn sung(&self) -> Vec<(f64, f64)> { let l: Vec<_> = self.lines.iter().filter_map(|l| l.at.map(|at| (at, l))).collect(); l.iter().enumerate().map(|(i, (at, line))| (at + self.shift, if line.text.trim().is_empty() { *at } else { line.end.unwrap_or(at + 7.0).min(at + 7.0).min(l.get(i + 1).map_or(f64::MAX, |n| n.0)) } + self.shift)).collect() }
+}
 
 /// One song on LRCLIB.
 #[derive(Deserialize)]

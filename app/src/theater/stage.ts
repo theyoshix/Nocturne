@@ -2,7 +2,7 @@
 // crowd moves to the beat. The whole picture is drawn in her own dots and then enlarged, so nothing in it is finer than she is. The lamps
 // follow the music: one for every step from the lowest sounds to the highest. Before a drop they all turn to her.
 import { cover } from '../library'
-import { mover, CALM, FOLD, HAND, HAPPY, HIGH, SEAT, sheet, sitting, WIDE, type Look, type Sheet } from '../luna/sitting'
+import { mover, CALM, FOLD, HAND, HAPPY, HIGH, poked, SEAT, sheet, sitting, WIDE, type Look, type Sheet } from '../luna/sitting'
 import { dressed, pal, who, worn } from '../luna/who'
 import { player } from '../player'
 import { moves, store } from '../store'
@@ -171,7 +171,7 @@ export function stage(box: HTMLElement, { wake, lost, elsewhere }: Stage): Scene
   let wear: ReturnType<typeof fit> | null = null
   const guests = [() => who, () => pal()].map((now, i) => {
     const tex = gl.createTexture()
-    const g = { src: null as string | null, put: null as Sheet | null, had: '', move: mover(), tucked: false, glad: 0, look,
+    const g = { src: null as string | null, put: null as Sheet | null, had: '', move: mover(), tucked: false, glad: 0, face: HAPPY, poke: poked(), look,
       /** Lunaris on her feet: what she does, who puts her together, in which outfit, and how high off the floor she is. */
       star: show(), stand: null as Awaited<ReturnType<typeof idol>> | null, worn: '', hop: 0, up: () => !!g.stand && sings(now()?.id) && H >= ROOM,
       paint(w: number, h: number, d: Uint8Array) { g.bind(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d) }, bind() { gl.activeTexture(gl.TEXTURE1 + i); gl.bindTexture(gl.TEXTURE_2D, tex) },
@@ -216,7 +216,7 @@ export function stage(box: HTMLElement, { wake, lost, elsewhere }: Stage): Scene
     return guests.find((g, i) => on[i] && Math.abs(x - at[i]) < 36 && (g.up() ? y > FEET && y < FEET + IDOL.feet : y > AMP - 48 && y < AMP + SEAT - FOLD))
   }
   cv.onpointermove = (e) => cv.classList.toggle('onto', !!under(e))
-  cv.onclick = (e) => { const g = under(e); if (!g) return; if (g.up()) g.star.cheer(performance.now()); else { g.tucked = !g.tucked; g.glad = performance.now() + 2000 } wake() }
+  cv.onclick = (e) => { const g = under(e); if (!g) return; if (g.up()) g.star.cheer(performance.now()); else { g.tucked = !g.tucked; const [face, ms] = g.poke(performance.now()); g.face = face; g.glad = performance.now() + ms } wake() }
   cv.ondblclick = (e) => { if (under(e)) e.stopPropagation() }
 
   return {
@@ -238,7 +238,7 @@ export function stage(box: HTMLElement, { wake, lost, elsewhere }: Stage): Scene
         const l = sitting(m.time, true, i > 0)
         // A click has her pull her knees up, music or not. She also holds on to them while it builds up, and lets go when it drops.
         if (g.put.poses && (g.tucked || (player.on && m.dim > 0.3))) l.legs = 5
-        if (t < g.glad) l.head = HAPPY
+        if (t < g.glad) l.head = g.face
         g.move(l, t, g.put, go); g.pose(l)
       }
       const on = here(), { at, amp, mid, wide } = spots(), peak = hdr.open()

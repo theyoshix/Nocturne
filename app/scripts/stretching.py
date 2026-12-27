@@ -73,6 +73,9 @@ for n, a in bases.items():
         # A speck that's left from the sock.
         warm = (a[..., 3] > 0) & (a[..., 0].astype(int) - a[..., 2] > 60); by = sum(np.roll(warm, (j, i), (0, 1)) for j in (-1, 0, 1) for i in (-1, 0, 1))
         for j, i in zip(*np.nonzero((y >= HEM) & (y < 142) & ~warm & (by > 5) & (x < 100))): q = a[j - 1:j + 2, i - 1:i + 2]; a[j, i] = np.median(q[warm[j - 1:j + 2, i - 1:i + 2]], 0)
+    # Specks of the sleeve that was in front of it.
+    root = (x >= 119) & (x < 134) & (y >= 133) & (y < 139); red = (a[..., 3] > 0) & (a[..., 0].astype(int) - a[..., 2] > 5) & (lum(a) > 115)
+    for j, i in zip(*np.nonzero(root & ~red & (a[..., 3] > 0) & (lum(a) > 105))): q = a[j - 1:j + 2, i - 1:i + 2]; a[j, i] = np.median(q[red[j - 1:j + 2, i - 1:i + 2]], 0)
     a[tail] = 0; legs.append(whole(only(a, down & ~(tail & (x >= 134)))))
 
 top = lambda a: whole(only(a, ~down & ~tail))
@@ -83,7 +86,11 @@ def taller(a, by):
     if by > 0: up[w - by:w] = a[w - 1]
     return over(only(a, y >= w), up) if by > 0 else over(only(a, y >= w - by), up)
 arm = (x >= 108) & (x < 146) & (y >= HEM) & (y < 150) & hid & ~tail
+# All of the sleeve that's in front of her tail, also where the two are as dark.
+arm |= (x >= 119) & (x < 134) & (y >= 133) & (y < 139) & ~tail
 rub = over(top(pic[4]), only(base, arm & (base[..., 3] > 0)))
+# The same dots that her sitting picture gets where her tail goes behind her arm.
+for i, j, hue in json.loads((HERE / 'scripts/lunaris/sitting.json').read_text('utf8'))['patch']: rub[j, i] = (*bytes.fromhex(hue), 255)
 shut = have('Boots, eyes closed'); fist = (x >= 73) & (x <= 88) & (y >= 73) & (y <= 87) & ((near(pic[4], shut) > 14) | (shut[..., 3] == 0)) & (pic[4][..., 3] > 0)
 lower = rub.copy(); lower[fist] = shut[fist]; lower = over(lower, moved(only(rub, fist), 0, 1))
 up, lean, fists = top(pic[1]), top(pic[3]), top(pic[2])

@@ -55,16 +55,16 @@ const seated = (m: Mascot) => {
 }
 /** Whether it's late enough for what's worn at night, by the PC's clock. sitting.rs goes by the same hours. */
 export const late = () => { const h = new Date().getHours(); return h >= 21 || h < 7 }
-/** The Strip's no place for socks: while it's open they wear their boots everywhere, and take them off once they're back and can be seen. */
+/** The Strip's no place for socks: while it's open they wear their boots everywhere, whatever's chosen, and take them off once they're back and can be seen. */
 let strip = false, home = 0
 export const out = (on: boolean) => {
   clearTimeout(home)
   if (on === strip) return
-  const go = () => { strip = on; if (store.prefs.outfit === 'auto') for (const f of changed) f('prefs', 'outfit') }
+  const go = () => { strip = on; if (store.prefs.outfit !== 'boots') for (const f of changed) f('prefs', 'outfit') }
   if (on) go(); else home = window.setTimeout(go, 700)
 }
 /** What's worn right now. */
-export const worn = () => (store.prefs.outfit === 'auto' ? (strip ? 'boots' : late() ? 'bare' : 'socks') : store.prefs.outfit)
+export const worn = () => (strip ? 'boots' : store.prefs.outfit === 'auto' ? (late() ? 'bare' : 'socks') : store.prefs.outfit)
 /** How somebody sits where it doesn't rain: which parts, and whether the umbrella's put away. Without other clothes it's only that. */
 export const dressed = (m: { small: string | null; smallFile: string; outfits: Outfits }, w = worn()) => { const dry = w !== 'boots', { small, smallFile } = (w !== 'boots' && m.outfits[w]) || m; return { small, smallFile, dry } }
 

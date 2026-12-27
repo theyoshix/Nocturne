@@ -213,7 +213,7 @@ fn measure(h: AppHandle, app: State<App>, on: bool) {
 #[tauri::command(async)]
 fn rate(app: State<App>, ids: Vec<i64>, stars: u8) -> Res<()> { app.lib.rate(&ids, stars) }
 #[tauri::command(async)]
-fn love(app: State<App>, ids: Vec<i64>, on: bool) -> Res<()> { app.lib.love(&ids, on) }
+fn love(app: State<App>, ids: Vec<i64>, on: bool) -> Res<()> { if on { sitting::fond() } app.lib.love(&ids, on) }
 #[tauri::command(async)]
 fn lists(app: State<App>) -> Res<Vec<List>> { app.lib.lists() }
 #[tauri::command(async)]

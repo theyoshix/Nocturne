@@ -1,12 +1,13 @@
 //! Somebody small, sitting on the edge of a window: on the slim one, or on top of any other you put her on. She's pixel art in a window of
 //! her own, cut into parts by scripts/sitting.py, and nods along with what's playing. That's worked out here and not by the page, so she
 //! goes on while Nocturne's in the tray. All she ever knows about another window is where it is: she never touches it.
-//! `Mind` decides on a thread of its own how she sits, and only says so when that changes. The rest happens on the main thread.
+//! `Mind` decides on a thread of its own how she sits, and only says so when that changes. Her windows have one too: on the
+//! main thread, moving Nocturne would have to wait for her every step of the way.
 use crate::{audio::{ears::Score, engine::Shared}, library::Library, peek::sheet, podcasts::EPISODE};
-use std::{cell::RefCell, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::Relaxed}}, time::{Duration, Instant}};
+use std::{cell::RefCell, collections::VecDeque, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::Relaxed}}, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
     Graphics::{Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute}, Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, DeleteDC, DeleteObject, GetMonitorInfoW, HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint, MonitorFromWindow, SelectObject}},
-    System::SystemInformation::GetLocalTime, UI::{Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent}, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, WindowsAndMessaging::*}}, core::w};
+    System::{SystemInformation::GetLocalTime, Threading::GetCurrentThreadId}, UI::{Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent}, HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext}, Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, WindowsAndMessaging::*}}, core::w};
 
 /// Made by scripts/sitting.py.
 const ART: &[u8] = include_bytes!("../../src/luna/lunaris-sitting.webp");
@@ -45,8 +46,8 @@ fn airs() -> &'static Airs { static A: OnceLock<Airs> = OnceLock::new(); A.get_o
 /// Which one it is after `u` milliseconds: the tail, her upper body, and for how long that's good.
 fn plays(mut u: u64, l: &[[u32; 3]]) -> Option<(usize, usize, u64)> { for &[top, ms, tail] in l { if u < ms as u64 { return Some((tail as usize, top as usize, ms as u64 - u + 1)) } u -= ms as u64 } None }
 fn long(l: &[[u32; 3]]) -> u64 { l.iter().map(|s| s[1] as u64).sum() }
-/// Her asleep: since when, since when she's awake again and whether she'd slept a while, which legs those are, and whether it's only a stretch.
-struct Nap { since: Instant, woke: Option<(Instant, bool)>, legs: usize, just: bool, /** Somebody woke her, so she's up right away. */ brief: bool }
+/// Her asleep: since when, since when she's awake again, which legs those are, and whether it's only a stretch.
+struct Nap { since: Instant, woke: Option<Instant>, legs: usize, just: bool, /** Woken before she'd lain down. */ stays: bool }
 /// How long each picture of a yawn takes, before and after.
 const YAWN: [u64; 3] = [500, 1100, 500];
 const WAKES: [u64; 3] = [250, 650, 300];
@@ -87,10 +88,22 @@ const SOLID: u32 = WM_APP + 2;
 const DROP: u32 = WM_APP + 9;
 #[cfg(debug_assertions)]
 const PRETEND: u32 = WM_APP + 10;
+/// There's something in `JOBS`.
+const JOB: u32 = WM_APP + 11;
+#[cfg(debug_assertions)]
+const MOUSE: u32 = WM_APP + 12;
 const TIMER: usize = 1;
 const CALM: usize = 2;
 const MOVE: usize = 3;
 const DRESS: usize = 4;
+const DOZE: usize = 5;
+const HOVER: usize = 6;
+/// The rest of Lunaris's faces, made by scripts/faces.py: how large each of them is, and where they go among the usual 144 dots.
+const FACES: &[u8] = include_bytes!("../../src/luna/lunaris-faces.webp");
+const FACE: (usize, usize, usize, usize) = (28, 24, 92, 62);
+fn faces() -> &'static [[u8; 4]] { static F: OnceLock<Vec<[u8; 4]>> = OnceLock::new(); F.get_or_init(|| image::load_from_memory(FACES).map(|i| dots_of(&i.into_rgba8())).unwrap_or_default()) }
+fn dots_of(i: &image::RgbaImage) -> Vec<[u8; 4]> { i.pixels().map(|p| if p[3] > 127 { [p[2], p[1], p[0], 255] } else { [0; 4] }).collect() }
+
 /// How often she looks at the clock, for what she wears by the time of day.
 const CLOCK: u32 = if cfg!(debug_assertions) { 1000 } else { 60_000 };
 /// For tests: the hour it's meant to be, or -1 for what it really is.
@@ -112,9 +125,16 @@ const AWAKE: u8 = 0;
 const ASLEEP: u8 = 1;
 const HAPPY: u8 = 2;
 const FLICK: u8 = 3;
+/// The rest of them are only Lunaris's, in the order of scripts/faces.py.
+const SURPRISED: u8 = 4; const AMAZED: u8 = 5; const POUT: u8 = 6; const HUM: u8 = 7; const SING: u8 = 8; const WINK: u8 = 9;
+const BLEP: u8 = 10; const SHY: u8 = 11; const EMBARRASSED: u8 = 12; const FLIRTY: u8 = 13; const FLIRTIER: u8 = 14;
+const FLUSTERED: u8 = 15; const GREMLIN: u8 = 16; const SMUG: u8 = 17; const SMUGGER: u8 = 18; const STARRY: u8 = 19;
+const WHIMS: [u8; 6] = [SMUG, SMUGGER, BLEP, GREMLIN, FLIRTY, WINK];
+/// What somebody else does instead.
+fn plain(head: u8) -> u8 { match head { 0..4 => head, WINK | BLEP | SHY | EMBARRASSED | FLIRTY | FLIRTIER | FLUSTERED | STARRY => HAPPY, _ => AWAKE } }
 impl Look {
-    fn pack(self) -> usize { self.sway as usize | (self.legs as usize) << 4 | (self.down as usize) << 8 | (self.head as usize) << 12 | (self.nod as usize) << 16 }
-    fn unpack(v: usize) -> Look { let f = |k: usize| (v >> k & 15) as u8; Look { sway: f(0).min(4), legs: f(4).min(14), down: f(8) > 0, head: f(12).min(3), nod: f(16).min(2) } }
+    fn pack(self) -> usize { self.sway as usize | (self.legs as usize) << 4 | (self.down as usize) << 8 | (self.head as usize) << 12 | (self.nod as usize) << 20 }
+    fn unpack(v: usize) -> Look { let f = |k: usize| (v >> k & 15) as u8; Look { sway: f(0).min(4), legs: f(4).min(14), down: f(8) > 0, head: (v >> 12 & 31).min(STARRY as usize) as u8, nod: f(20).min(2) } }
 }
 /// A beat: which one it is, how long ago, and how long until the next.
 #[derive(Clone, Copy, Debug)]
@@ -139,9 +159,12 @@ fn look(t: f64, tick: Option<Tick>, drop: f64, still: Option<f64>) -> Look {
 
 /// What she's listening to.
 #[derive(Default)]
-struct Mind { song: u64, id: i64, beats: Vec<f64>, soft: Vec<bool>, drops: Vec<f64>, gap: f64, asked: Option<Instant>, still: Option<Instant> }
+struct Mind { song: u64, id: i64, beats: Vec<f64>, soft: Vec<bool>, drops: Vec<f64>, gap: f64, asked: Option<Instant>, still: Option<Instant>, /** From when to when there's singing, by the lyrics, and whether those say so. */ lines: Vec<(f64, f64)>, temper: Temper }
+/// Several songs skipped in a row, and she'd have liked to hear one of them.
+#[derive(Default, Clone, Copy)]
+struct Temper { song: u64, since: Option<Instant>, n: u32, until: Option<Instant> }
 /// What's found out about a song, which takes a moment, and what song that is.
-type Found = Arc<Mutex<Option<(i64, Vec<f64>, Vec<f64>, f64, Vec<bool>)>>>;
+type Found = Arc<Mutex<Option<(i64, Vec<f64>, Vec<f64>, f64, Vec<bool>, Vec<(f64, f64)>)>>>;
 /// For every beat, whether the two seconds around it are a good deal quieter than the song is.
 fn quiet(s: &Score) -> Vec<bool> {
     let mean = |r: &[u8]| r.iter().map(|v| *v as f32).sum::<f32>() / r.len().max(1) as f32;
@@ -153,11 +176,16 @@ impl Mind {
         let (on, live, song, at, id, base) = { let q = sh.lock(); let (n, at) = q.heard; (q.playing, q.live, n, at, q.songs.get(&n).map_or(0, |s| s.1), q.bases.get(&n).copied()) };
         if !on { let s = self.still.get_or_insert_with(Instant::now).elapsed().as_secs_f64(); return look(t, None, 99.0, Some(s)) }
         self.still = None;
+        if self.temper.song != song {
+            let (now, was) = (Instant::now(), self.temper);
+            let n = if was.song > 0 && was.since.is_some_and(|s| s.elapsed().as_secs() < 10) { was.n + 1 } else { 0 };
+            self.temper = Temper { song, since: Some(now), n, until: if n > 2 { Some(now + Duration::from_secs(5)) } else { was.until } };
+        }
         let mut at = at;
         if live {
             // A station's beats are found a few seconds ahead, over and over. What's just been or is about to be stays put, so none lands twice.
             at += base.unwrap_or(0.0);
-            if self.id != id { *self = Mind { id, ..Mind::default() } }
+            if self.id != id { *self = Mind { id, temper: self.temper, ..Mind::default() } }
             if self.asked.is_none_or(|a| a.elapsed().as_secs_f32() > 0.8) {
                 self.asked = Some(Instant::now());
                 if let Some(b) = sh.beat() {
@@ -171,20 +199,37 @@ impl Mind {
                 }
             }
         } else if self.id != id || (self.song != song && self.beats.is_empty()) {
-            *self = Mind { song, id, ..Mind::default() };
+            *self = Mind { song, id, temper: self.temper, ..Mind::default() };
             if (1..EPISODE).contains(&id) {
                 let (lib, found) = (lib.clone(), found.clone());
                 std::thread::spawn(move || if let Ok(s) = lib.score(id) {
                     let l = |v: Vec<f32>| v.into_iter().map(f64::from).collect();
-                    *found.lock().unwrap_or_else(|e| e.into_inner()) = Some((id, l(s.beats.clone()), l(s.drops.iter().map(|d| d.0).collect()), if s.tempo > 0.0 { 60.0 / s.tempo as f64 } else { 0.5 }, quiet(&s)));
+                    *found.lock().unwrap_or_else(|e| e.into_inner()) = Some((id, l(s.beats.clone()), l(s.drops.iter().map(|d| d.0).collect()), if s.tempo > 0.0 { 60.0 / s.tempo as f64 } else { 0.5 }, quiet(&s), lib.lyrics(id).map(|w| w.sung()).unwrap_or_default()));
                 });
             }
         }
-        if !live && self.beats.is_empty() && let Some(f) = found.lock().unwrap_or_else(|e| e.into_inner()).take_if(|f| f.0 == id) { (self.beats, self.drops, self.gap, self.soft) = (f.1, f.2, f.3, f.4) }
+        if !live && self.beats.is_empty() && let Some(f) = found.lock().unwrap_or_else(|e| e.into_inner()).take_if(|f| f.0 == id) { (self.beats, self.drops, self.gap, self.soft, self.lines) = (f.1, f.2, f.3, f.4, f.5) }
         let n = self.beats.partition_point(|b| *b <= at);
         let tick = n.checked_sub(1).map(|k| Tick { k: k as i64, ago: at - self.beats[k], gap: self.beats.get(n).map_or(self.gap, |b| b - self.beats[k]).clamp(0.2, 2.0), soft: self.soft.get(k).copied().unwrap_or(false) }).filter(|b| b.ago < b.gap * 4.0);
         let drop = self.drops.iter().filter(|d| **d <= at + 0.03).map(|d| at - d).fold(99.0, f64::min);
-        look(t, tick, drop, None)
+        let mut l = look(t, tick, drop, None);
+        l.head = self.feels(l.head, t, at, tick, live);
+        l
+    }
+    /// Which face that is. src/luna/sitting.ts does the same.
+    fn feels(&self, head: u8, t: f64, at: f64, tick: Option<Tick>, live: bool) -> u8 {
+        if self.temper.until.is_some_and(|u| Instant::now() < u) { return POUT }
+        if head == HAPPY { return STARRY }
+        if head == ASLEEP { return head }
+        // Now and then she just has something on her mind.
+        let n = (t / 40.0).floor() as i64;
+        let u = t - n as f64 * 40.0 - dice(n * 7 + 5) * 36.0;
+        if u > 0.0 && u < 2.8 { return WHIMS[(dice(n * 3 + 8) * WHIMS.len() as f64) as usize % WHIMS.len()] }
+        // She sings along for a few lines, and then she just listens for a few.
+        let k = tick.map_or(0, |t| t.k);
+        let i = self.lines.partition_point(|l| l.0 <= at);
+        let hums = !live && if self.lines.is_empty() { tick.is_some_and(|t| t.soft) && dice(k.div_euclid(16) * 3 + 1) < 0.5 } else { i > 0 && at < self.lines[i - 1].1 && dice((i as i64 - 1) / 3 * 5 + 2) < 0.5 };
+        if hums { if k % 2 == 0 { HUM } else { SING } } else { head }
     }
 }
 
@@ -211,7 +256,7 @@ fn think(n: usize, me: isize, lib: Arc<Library>, sh: Arc<Shared>) {
 
 // ---- the picture
 /// Blue, green, red and how solid, for every dot of every part.
-struct Art { px: Vec<[u8; 4]>, w: usize, h: usize, toes: bool, /** There's something on the way to those poses. */ moves: bool, beside: bool,
+struct Art { px: Vec<[u8; 4]>, w: usize, h: usize, toes: bool, /** There's something on the way to those poses. */ moves: bool, beside: bool, /** She's Lunaris, who has more faces. */ faced: bool,
     /** How many rows higher she is when she kneels, so that's on the edge she sits on. Hugging her knees she still sits on it, with her feet a bit in front. */ rise: Option<[usize; 8]> }
 impl Art {
     fn new(art: &[u8]) -> Option<Art> { Art::read(art, false) }
@@ -223,26 +268,35 @@ impl Art {
         // Only what's below her middle counts.
         let low = |part: usize| (0..h).rev().find(|y| (w - WIDE..w - WIDE + 88).any(|x| i.get_pixel(x as u32, (part * h + y) as u32)[3] > 127)).map_or(0, |y| y.saturating_sub(SEAT as usize + 1));
         let rise = (n > POSE && !acts).then(|| { let b = low(POSE + 1); if n < BESIDE { [0, b, 0, 0, 0, 0, 0, 0] } else { [0, b, 0, 0, 0, 0, low(MOVES + 4), low(MOVES + 5)] } });
-        Some(Art { px: i.pixels().map(|p| if p[3] > 127 { [p[2], p[1], p[0], 255] } else { [0; 4] }).collect(), w, h, toes: n > PARTS, moves: n >= BESIDE, beside: n > BESIDE, rise })
+        Some(Art { px: dots_of(&i), faced: !acts && which(Some(art)).is_some(), w, h, toes: n > PARTS, moves: n >= BESIDE, beside: n > BESIDE, rise })
     }
     /// Puts her together, every dot `dot` pixels wide and high.
     fn draw(&self, l: Look, dot: usize, to: &mut [u8]) {
         let (pose, up) = match (l.legs, self.rise) { (5 | 7, Some(r)) => (Some(POSE), r[0]), (6, Some(r)) => (Some(POSE + 1), r[1]), (k @ 8..14, Some(r)) => (Some(MOVES + k as usize - 8), r[k as usize - 6]), _ => (None, 0) };
         let legs = match l.legs { k @ 0..3 => 5 + k as usize, 3..6 if self.toes => TOES, 14 if self.beside => TOES, k @ 3..5 => 3 + k as usize, _ => 5 };
         let third = match pose { Some(_) if self.beside => (BESIDE, up), Some(p) => (p, 0), _ => (8 + l.down as usize, 0) };
-        self.lay(&[(l.sway as usize, 0), (pose.unwrap_or(legs), 0), third, (10 + l.head as usize, l.nod as usize)], up, dot, to);
+        let face = (self.faced && l.head > FLICK).then(|| (l.head as usize - 4, l.nod as usize));
+        let parts = [(l.sway as usize, 0), (pose.unwrap_or(legs), 0), third, (10 + plain(l.head) as usize, l.nod as usize)];
+        self.lay(&parts[..parts.len() - face.is_some() as usize], face, up, dot, to);
     }
     /// The same for one of the pictures of her changing.
-    fn act(&self, sway: u8, [act, _, head, nod]: Step, dot: usize, to: &mut [u8]) { self.lay(&[(sway as usize, 0), (ACTS + act as usize, 0), (10 + head as usize, nod as usize)], 0, dot, to) }
+    fn act(&self, sway: u8, [act, _, head, nod]: Step, dot: usize, to: &mut [u8]) { self.lay(&[(sway as usize, 0), (ACTS + act as usize, 0), (10 + head as usize, nod as usize)], None, 0, dot, to) }
     /// And for her lying down.
-    fn nap(&self, (tail, top): (usize, usize), legs: usize, umbrella: bool, dot: usize, to: &mut [u8]) { let l = [(9, 0), (10 + legs, 0), (tail, 0), (13 + top, 0)]; self.lay(&l[!umbrella as usize..], 0, dot, to) }
-    fn stretch(&self, (tail, top): (usize, usize), legs: usize, dot: usize, to: &mut [u8]) { self.lay(&[(tail, 0), (5 + legs, 0), (8 + top, 0)], 0, dot, to) }
-    /// Every part, and how many rows lower it goes.
-    fn lay(&self, parts: &[(usize, usize)], up: usize, dot: usize, to: &mut [u8]) {
+    fn nap(&self, (tail, top): (usize, usize), legs: usize, umbrella: bool, dot: usize, to: &mut [u8]) { let l = [(9, 0), (10 + legs, 0), (tail, 0), (13 + top, 0)]; self.lay(&l[!umbrella as usize..], None, 0, dot, to) }
+    fn stretch(&self, (tail, top): (usize, usize), legs: usize, dot: usize, to: &mut [u8]) { self.lay(&[(tail, 0), (5 + legs, 0), (8 + top, 0)], None, 0, dot, to) }
+    /// Every part, and how many rows lower it goes. A face goes on last.
+    fn lay(&self, parts: &[(usize, usize)], face: Option<(usize, usize)>, up: usize, dot: usize, to: &mut [u8]) {
         let (size, mut all) = (self.w * self.h, vec![[0u8; 4]; self.w * self.h]);
         for &(part, low) in parts {
             let from = &self.px[part * size..][up.saturating_sub(low) * self.w..size];
             for (a, b) in all[low.saturating_sub(up) * self.w..].iter_mut().zip(from) { if b[3] > 0 { *a = *b } }
+        }
+        if let Some((face, low)) = face {
+            let (x, y, wide, high) = FACE;
+            for (k, line) in faces().chunks_exact(wide).skip(face * high).take(high).enumerate() {
+                let Some(row) = (y + k + low).checked_sub(up) else { continue };
+                for (a, b) in all[row * self.w + self.w - WIDE + x..].iter_mut().zip(line) { if b[3] > 0 { *a = *b } }
+            }
         }
         let row = self.w * dot * 4;
         for (line, block) in all.chunks_exact(self.w).zip(to.chunks_exact_mut(row * dot)) {
@@ -292,18 +346,47 @@ pub enum Place { /** On the slim window, and clicks go through her. */ Slim, /**
 #[derive(Clone, Copy)]
 struct Along { right: bool, by: f64 }
 struct Sit {
-    n: usize, /** There's no room for the umbrella. */ low: bool, /** Dressed for indoors, so it's put away. */ dry: bool, /** Somebody touched her feet. */ shy: Option<Instant>, /** Whether her knees are up because of a click, or down though she's asleep. None is as it comes. */ tucked: Option<bool>, way: Way, since: Instant, me: HWND, /** What she wears by day and at night, if that goes by the time. */ wardrobe: Option<[Vec<u8>; 2]>, art_is: Option<Vec<u8>>, art: Art, act: Option<Act>, nap: Option<Nap>, /** When she'd like a stretch in between. */ due: Instant, /** Things may move. */ glide: bool, dot: usize, size: u8, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8,
+    n: usize, /** There's no room for the umbrella. */ low: bool, /** Dressed for indoors, so it's put away. */ dry: bool, /** Somebody touched her feet. */ shy: Option<Instant>, /** Whether her knees are up because of a click, or down though she's asleep. None is as it comes. */ tucked: Option<bool>, way: Way, since: Instant, me: HWND, /** What she wears by day and at night, if that goes by the time. */ wardrobe: Option<[Vec<u8>; 2]>, art_is: Option<Vec<u8>>, art: Art, act: Option<Act>, nap: Option<Nap>, /** When she'd like a stretch in between. */ due: Instant, /** Until when she's awake without music, because she's been clicked on. */ roused: Option<Instant>, /** Things may move. */ glide: bool, dot: usize, size: u8, dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u8,
     place: Place, /** Nocturne's own window, the one she's been put on, and the one she's on for now. */ home: HWND, seat: HWND, on: HWND, along: Along,
-    look: Look, solid: u8, shown: bool, at: (i32, i32), hop: Option<((i32, i32), Instant)>, held: Option<(POINT, (i32, i32), bool)>, glad: Option<Instant>,
+    look: Look, solid: u8, shown: bool, at: (i32, i32), hop: Option<((i32, i32), Instant)>, held: Option<(POINT, (i32, i32), bool)>, /** Since when she's been carried around. */ picked: Option<Instant>, /** What she makes of something that's happened, and until when. */ feel: Option<(u8, Instant)>, /** How often she's been clicked on in a row, and when. */ pokes: (usize, Option<Instant>), /** When the mouse was last where her feet were. */ kneels: Option<Instant>,
     hooks: Vec<HWINEVENTHOOK>, hooked: HWND, /** What's in front of her on the slim window, from its top left corner: left, top, right and bottom. */ front: Vec<[i32; 4]>,
 }
 thread_local! { static HER: RefCell<[Option<Sit>; 2]> = const { RefCell::new([None, None]) }; }
 /// What a double click does.
 pub static OPEN: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
-/// Has her sit down somewhere, or leave. `n` is which of the two it is. Only on the main thread.
+type Job = Box<dyn FnOnce() + Send>;
+static JOBS: Mutex<VecDeque<Job>> = Mutex::new(VecDeque::new());
+/// Does something on the thread their windows are on, after whatever else it's been asked to do. That starts with the first of them.
+fn there(f: impl FnOnce() + Send + 'static) {
+    static THREAD: OnceLock<u32> = OnceLock::new();
+    JOBS.lock().unwrap_or_else(|e| e.into_inner()).push_back(Box::new(f));
+    let id = *THREAD.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = std::thread::Builder::new().name("windows".into()).spawn(move || unsafe {
+            let mut m = MSG::default();
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            // It can be sent messages once it has looked for one.
+            let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE);
+            let _ = tx.send(GetCurrentThreadId());
+            while GetMessageW(&mut m, None, 0, 0).0 > 0 {
+                if m.message != JOB || !m.hwnd.is_invalid() { DispatchMessageW(&m); continue }
+                loop { let job = JOBS.lock().unwrap_or_else(|e| e.into_inner()).pop_front(); if let Some(job) = job { job() } else { break } }
+            }
+        });
+        rx.recv().unwrap_or(0)
+    });
+    if unsafe { PostThreadMessageW(id, JOB, WPARAM(0), LPARAM(0)) }.is_err() { eprintln!("nobody can sit down") }
+}
+
+/// Has her sit down somewhere, or leave. `n` is which of the two it is.
 #[allow(clippy::too_many_arguments)]
 pub fn set(n: usize, home: HWND, place: Option<Place>, size: u8, art: Option<Vec<u8>>, at_night: Option<Vec<u8>>, dry: bool, glide: bool, solid: u8, lib: &Arc<Library>, sh: &Arc<Shared>) {
+    let (home, lib, sh) = (home.0 as isize, lib.clone(), sh.clone());
+    there(move || seated(n, HWND(home as _), place, size, art, at_night, dry, glide, solid, &lib, &sh));
+}
+#[allow(clippy::too_many_arguments)]
+fn seated(n: usize, home: HWND, place: Option<Place>, size: u8, art: Option<Vec<u8>>, at_night: Option<Vec<u8>>, dry: bool, glide: bool, solid: u8, lib: &Arc<Library>, sh: &Arc<Shared>) {
     let Some(place) = place else { TURN[n].fetch_add(1, Relaxed); drop(HER.with_borrow_mut(|h| h[n].take())); return };
     let wardrobe = art.clone().zip(at_night).map(|(day, night)| [day, night]);
     let art = match &wardrobe { Some([_, night]) if late() => Some(night.clone()), _ => art };
@@ -325,11 +408,22 @@ pub fn set(n: usize, home: HWND, place: Option<Place>, size: u8, art: Option<Vec
 /// The slim window fades: so does she, if she's on it. This one may come from any thread.
 pub fn fade(solid: u8) { for n in 0..2 { let me = ME[n].load(Relaxed); if me != 0 && FADES[n].load(Relaxed) { let _ = unsafe { PostMessageW(Some(HWND(me as _)), SOLID, WPARAM(solid as usize), LPARAM(0)) }; } } }
 /// The slim window's buttons are out, or away again. She's a window on top of it, so what they'd cover of her is left out.
-pub fn behind(front: Vec<[i32; 4]>) { with(|s| if s.place == Place::Slim && s.front != front { s.front = front.clone(); s.paint() }) }
+pub fn behind(front: Vec<[i32; 4]>) { there(move || with(|s| if s.place == Place::Slim && s.front != front { s.front = front.clone(); s.paint() })) }
 /// Does it for everybody who's out.
 fn with(mut f: impl FnMut(&mut Sit)) { HER.with(|h| if let Ok(mut h) = h.try_borrow_mut() { for s in h.iter_mut().flatten() { f(s) } }) }
 /// Is it one of theirs?
 fn ours(h: HWND) -> bool { !h.is_invalid() && ME.iter().any(|m| m.load(Relaxed) == h.0 as isize) }
+
+#[cfg(debug_assertions)]
+static AT: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+fn mouse() -> Option<POINT> {
+    #[cfg(debug_assertions)]
+    if let Some((x, y)) = *AT.lock().unwrap() { return Some(POINT { x, y }) }
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p) }.is_ok().then_some(p)
+}
+/// A song's been given a heart.
+pub fn fond() { if ME.iter().any(|m| m.load(Relaxed) != 0) { there(|| with(|s| if !s.asleep() { let any = unsafe { GetLocalTime() }.wMilliseconds / 10 % 2; s.feels(if any == 0 { FLIRTIER } else { WINK }, 2500) })) } }
 
 fn real(h: HWND) -> bool { !h.is_invalid() && unsafe { IsWindow(Some(h)) }.as_bool() }
 /// Can it be seen? Windows keeps some around that only look as if they could, such as those on another desktop.
@@ -355,8 +449,8 @@ impl Sit {
         CLASS.get_or_init(|| unsafe { RegisterClassW(&WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(hears), hCursor: LoadCursorW(None, IDC_HAND).unwrap_or_default(), lpszClassName: w!("NocturneSitting"), ..Default::default() }) });
         let through = if place == Place::Slim { WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
         let me = unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | through, w!("NocturneSitting"), w!("Nocturne"), WS_POPUP, 0, 0, 1, 1, None, None, None, None) }.unwrap_or_default();
-        let s = Sit { n, low: false, dry: false, shy: None, tucked: None, way: Way::default(), since: Instant::now(), me, wardrobe: None, art_is, art, act: None, nap: None, due: later(), glide: true, dot, size, dc, bmp, old, bits, place, home, seat: home, on: HWND::default(), along: Along { right: false, by: 0.0 }, look: Look { sway: 2, legs: 0, down: false, head: AWAKE, nod: 0 },
-            solid: if place == Place::Slim { solid } else { 255 }, shown: false, at: (0, 0), hop: None, held: None, glad: None, hooks: vec![], hooked: HWND::default(), front: vec![] };
+        let s = Sit { n, low: false, dry: false, shy: None, tucked: None, way: Way::default(), since: Instant::now(), me, wardrobe: None, art_is, art, act: None, nap: None, due: later(), roused: None, glide: true, dot, size, dc, bmp, old, bits, place, home, seat: home, on: HWND::default(), along: Along { right: false, by: 0.0 }, look: Look { sway: 2, legs: 0, down: false, head: AWAKE, nod: 0 },
+            solid: if place == Place::Slim { solid } else { 255 }, shown: false, at: (0, 0), hop: None, held: None, picked: None, feel: None, pokes: (0, None), kneels: None, hooks: vec![], hooked: HWND::default(), front: vec![] };
         if me.is_invalid() { return None }
         unsafe { SetTimer(Some(me), DRESS, CLOCK, None) };
         ME[n].store(me.0 as isize, Relaxed); FADES[n].store(place == Place::Slim, Relaxed);
@@ -465,7 +559,7 @@ impl Sit {
         if self.dress(Some(now)) { self.settle() }
     }
     /// Whether she'd rather sleep than change into that.
-    fn nods(&self, to: &[u8]) -> bool { self.shown && self.glide && (self.look.legs == 7 || self.nap.is_some()) && which(self.art_is.as_deref()).is_some() && which(Some(to)).is_some() }
+    fn nods(&self, to: &[u8]) -> bool { self.shown && self.glide && (self.asleep() || self.nap.is_some()) && which(self.art_is.as_deref()).is_some() && which(Some(to)).is_some() }
     /// It's only the time of day that's changed, not what she's been told to wear.
     fn waits(&self, wardrobe: &Option<[Vec<u8>; 2]>) -> bool { wardrobe.as_ref().is_some_and(|w| self.wardrobe.as_ref() == Some(w) && self.nods(&w[late() as usize])) }
     /// Puts something else on. If it's Lunaris and she can be seen, she does that herself, one thing after the other.
@@ -511,13 +605,13 @@ impl Sit {
     }
     /// Stretches, lies down when she's asleep, and dreams. Says whether that's what she's doing.
     fn naps(&mut self) -> bool {
-        let lies = self.look.legs == 7 && self.tucked != Some(false) && self.front.is_empty() && { let r = frame(self.on); r.right - r.left >= (LONG * self.dot) as i32 };
+        let lies = self.asleep() && self.tucked != Some(false) && self.front.is_empty() && { let r = frame(self.on); r.right - r.left >= (LONG * self.dot) as i32 };
         let Some(nap) = &mut self.nap else {
             // In between it's where it's quiet, or after a while anywhere.
-            let just = !lies && self.glide && self.tucked.is_none() && self.held.is_none() && self.front.is_empty() && self.look.legs != 7 && { let now = Instant::now(); now > self.due && (matches!(self.look.legs, 3 | 4 | 14) || (self.look.legs > 0 && now > self.due + Duration::from_secs(if cfg!(debug_assertions) { 0 } else { 120 }))) };
+            let just = !lies && self.glide && self.tucked.is_none() && self.held.is_none() && self.front.is_empty() && self.kneels.is_none() && self.look.legs != 7 && { let now = Instant::now(); now > self.due && (matches!(self.look.legs, 3 | 4 | 14) || (self.look.legs > 0 && now > self.due + Duration::from_secs(if cfg!(debug_assertions) { 0 } else { 120 }))) };
             let (true, Some(legs)) = (lies || just, which(self.art_is.as_deref())) else { return false };
             let Some(art) = Art::read(if self.glide { STRETCHING } else { NAPPING }, true) else { return false };
-            self.nap = Some(Nap { since: Instant::now(), woke: None, legs, just, brief: false });
+            self.nap = Some(Nap { since: Instant::now(), woke: None, legs, just, stays: false });
             if !self.put(art) { self.nap = None; return false }
             return true
         };
@@ -530,10 +624,9 @@ impl Sit {
         else if lies {
             nap.woke = None;
             if !self.glide { bed(Some((1, 1, 0))) } else { air(plays(u, &a.stretch)).or_else(|| bed(yawn(u - first, YAWN).or_else(|| Some(dream((u - first - YAWN.iter().sum::<u64>()) as f64 / 1000.0))))) }
-        } else if !self.glide || (nap.woke.is_none() && u < first) { None } else {
-            let (woke, slept) = *nap.woke.get_or_insert_with(|| (Instant::now(), u > 30_000));
-            let v = ms(woke);
-            bed(yawn(v, WAKES)).or_else(|| { if !slept || nap.brief { return None } let v = v - WAKES.iter().sum::<u64>(); air(plays(v, &a.rubs).or_else(|| plays(v - long(&a.rubs), &a.stretch))) })
+        } else if !self.glide { None } else if nap.stays || (nap.woke.is_none() && u < first) { nap.stays = true; air(plays(u, &a.stretch)) } else {
+            let v = ms(*nap.woke.get_or_insert_with(Instant::now));
+            bed(yawn(v, WAKES)).or_else(|| { let v = v - WAKES.iter().sum::<u64>(); air(plays(v, &a.rubs).or_else(|| plays(v - long(&a.rubs), &a.stretch))) })
         };
         let legs = nap.legs;
         let Some((up, (tail, top, next))) = now else {
@@ -568,18 +661,27 @@ impl Sit {
         true
     }
     /// Knees up if they're down, and down if they're up, which they are too while she's asleep.
-    fn tuck(&mut self) { let nap = self.look.legs == 7; if let Some(n) = &mut self.nap { n.brief = true } let up = !self.tucked.unwrap_or(nap); self.tucked = (up != nap).then_some(up) }
+    fn tuck(&mut self) {
+        // Lying down that wakes her, and what she's doing is finished first.
+        if let Some(n) = &self.nap { if !n.just && self.asleep() { self.roused = Some(Instant::now() + Duration::from_secs(60)); self.tucked = None } return }
+        let nap = self.asleep(); let up = !self.tucked.unwrap_or(nap); self.tucked = (up != nap).then_some(up)
+    }
+    fn asleep(&self) -> bool { self.look.legs == 7 && self.roused.is_none_or(|r| Instant::now() >= r) }
     fn paint(&mut self) {
         if !self.shown || self.acts() || self.naps() { return }
         let mut l = self.look;
+        // She's been woken, so she's up for a while, or until there's music again.
+        if l.legs != 7 { self.roused = None }
+        if l.legs == 7 && let Some(r) = self.roused && Instant::now() < r { (l.legs, l.head, l.down) = (0, AWAKE, false); unsafe { SetTimer(Some(self.me), DOZE, r.duration_since(Instant::now()).as_millis() as u32 + 20, None) }; }
         // She likes being clicked on.
-        if self.glad.is_some_and(|g| g.elapsed().as_secs_f32() < 2.0) { l.head = HAPPY }
+        if let Some(p) = self.picked { l.head = match p.elapsed().as_millis() { 0..1200 => AMAZED, 1200..4500 => SURPRISED, _ => POUT } }
+        else if let Some((face, until)) = self.feel && Instant::now() < until { l.head = face }
         if self.shy.is_some_and(|g| g.elapsed().as_secs_f32() < 1.4) { l.legs = 5 }
         // A nap in another pose lasts as long as the nap.
         if l.legs != 7 && self.tucked == Some(false) { self.tucked = None }
         if let Some(up) = self.tucked && self.art.rise.is_some() { l.legs = if up { 5 } else { 0 } }
-        // The buttons are out, and she makes room for them.
-        if !self.front.is_empty() && self.art.rise.is_some() { l.legs = 6 }
+        // The buttons are out, or the mouse needs what her feet are in front of, and she makes room for them.
+        if (!self.front.is_empty() || self.kneels.is_some()) && self.art.rise.is_some() { l.legs = 6 }
         if self.art.moves { let ms = self.way.go(&mut l, self.since.elapsed().as_secs_f64() * 1000.0); if ms > 0.0 { unsafe { SetTimer(Some(self.me), MOVE, ms.ceil() as u32, None) }; } }
         l.down |= self.low || self.dry;
         let (w, h) = (self.art.w * self.dot, self.art.h * self.dot);
@@ -606,13 +708,48 @@ impl Sit {
     }
 
     // ---- being picked up
+    /// She has a face for something that's happened.
+    fn feels(&mut self, face: u8, ms: u64) { self.feel = Some((face, Instant::now() + Duration::from_millis(ms))); self.paint(); unsafe { SetTimer(Some(self.me), CALM, 250, None) }; }
+    /// Until that's over.
+    fn calms(&mut self) {
+        let over = self.picked.is_none() && self.feel.is_none_or(|f| Instant::now() >= f.1) && self.shy.is_none_or(|g| g.elapsed().as_secs_f32() >= 1.4);
+        if over { let _ = unsafe { KillTimer(Some(self.me), CALM) }; }
+        self.paint();
+    }
+    /// The first click is nice, and if it goes on it gets to be a bit much.
+    fn poked(&mut self) {
+        let now = Instant::now();
+        let n = if self.pokes.1.is_some_and(|p| p.elapsed().as_millis() < 2500) { self.pokes.0 + 1 } else { 0 };
+        self.pokes = (n, Some(now));
+        let any = (unsafe { GetLocalTime() }.wMilliseconds / 10 % 4) as usize;
+        if n == 0 { self.feels([HAPPY, WINK, HAPPY, BLEP][any], 2000) } else { self.feels([SHY, FLUSTERED, EMBARRASSED, POUT][(n - 1).min(3)], if n > 3 { 4000 } else { 2200 }) }
+    }
+    /// The mouse is where her feet dangle, or close to it.
+    fn close(&self) -> bool {
+        let Some(p) = mouse() else { return false };
+        let (dot, by) = (self.dot as i32, 16);
+        (self.at.0 - by..self.at.0 + 100 * dot + by).contains(&p.x) && (self.at.1 + (SEAT + 2) * dot..self.at.1 + HIGH as i32 * dot + by).contains(&p.y)
+    }
+    /// She pulls her legs up when the mouse needs what's behind them, and lets them down a moment after it has gone. Nothing asks where it is until it
+    /// touches them.
+    fn hover(&mut self) {
+        if self.place != Place::Free || self.held.is_some() || self.art.rise.is_none() || self.kneels.is_some() || !self.close() { return }
+        match &self.nap { Some(n) if !n.just => return, Some(_) => { self.nap = None; self.due = later(); let on = self.art_is.clone(); self.wear(on); } None => {} }
+        self.kneels = Some(Instant::now());
+        self.paint();
+        unsafe { SetTimer(Some(self.me), HOVER, 100, None) };
+    }
+    fn hovers(&mut self) {
+        if self.close() { self.kneels = Some(Instant::now()) }
+        else if self.kneels.is_none_or(|k| k.elapsed().as_millis() > 500) { self.kneels = None; let _ = unsafe { KillTimer(Some(self.me), HOVER) }; self.paint() }
+    }
     fn grab(&mut self) { let mut p = POINT::default(); let _ = unsafe { GetCursorPos(&mut p) }; self.hop = None; let r = { let mut r = RECT::default(); let _ = unsafe { GetWindowRect(self.me, &mut r) }; r }; self.held = Some((p, (r.left + self.left(), r.top), false)); unsafe { SetCapture(self.me) }; }
     fn drag(&mut self) {
         let mut p = POINT::default();
         if unsafe { GetCursorPos(&mut p) }.is_err() { return }
         let Some((from, at, moved)) = &mut self.held else { return };
         let to = (at.0 + p.x - from.x, at.1 + p.y - from.y);
-        if !*moved { if (p.x - from.x).abs().max((p.y - from.y).abs()) < 6 { return } *moved = true; let _ = unsafe { SetWindowPos(self.me, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }; }
+        if !*moved { if (p.x - from.x).abs().max((p.y - from.y).abs()) < 6 { return } *moved = true; let _ = unsafe { SetWindowPos(self.me, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }; self.picked = Some(Instant::now()); self.paint(); unsafe { SetTimer(Some(self.me), CALM, 250, None) }; }
         self.at = to; self.go(to);
     }
     /// Lets go of her: she goes to the window she's over, or the one just below her. With nothing there it's the taskbar.
@@ -623,10 +760,11 @@ impl Sit {
             let now = Some(Instant::now());
             self.tuck();
             if self.art.toes && self.art.rise.is_none() && p.y - at.1 > (SEAT + 8) * self.dot as i32 { self.shy = now }
-            self.glad = now; self.paint();
-            unsafe { SetTimer(Some(self.me), CALM, 1420, None) };
+            self.poked();
             return
         }
+        // Carried around for too long she's a bit cross.
+        if let Some(p) = self.picked.take() { let ms = p.elapsed().as_millis(); self.feels(if ms > 4500 { POUT } else if ms % 2 == 0 { SMUG } else { BLEP }, 1800) }
         let (x, y) = (self.at.0 + HAND * self.dot as i32 / 2, self.at.1 + SEAT * self.dot as i32);
         let near = 60 * self.dot as i32;
         let mut h = unsafe { GetTopWindow(None) }.unwrap_or_default();
@@ -659,16 +797,20 @@ unsafe extern "system" fn hears(me: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRE
         SOLID => with(&|s| if s.solid != wp.0 as u8 { s.solid = wp.0 as u8; s.paint() }),
         // For tests, which have no mouse: lets go of her there.
         #[cfg(debug_assertions)]
-        DROP => with(&|s| { s.at = (wp.0 as i32, lp.0 as i32); s.go(s.at); s.held = Some((POINT::default(), s.at, true)); s.drop_at() }),
+        DROP => with(&|s| { s.at = (wp.0 as i32, lp.0 as i32); s.go(s.at); s.held = Some((POINT::default(), s.at, true)); s.picked = Some(Instant::now()); s.drop_at() }),
         #[cfg(debug_assertions)]
         PRETEND => HOUR.store(wp.0 as isize, Relaxed),
+        #[cfg(debug_assertions)]
+        MOUSE => { *AT.lock().unwrap() = Some((wp.0 as i32, lp.0 as i32)); with(&Sit::hover) }
         // She's been clicked on, and that's over: first her feet, and then her smile.
-        WM_TIMER if wp.0 == CALM => with(&|s| { if s.glad.is_none_or(|g| g.elapsed().as_secs_f32() >= 2.0) { let _ = unsafe { KillTimer(Some(me), CALM) }; } s.paint() }),
+        WM_TIMER if wp.0 == CALM => with(&Sit::calms),
+        WM_TIMER if wp.0 == HOVER => with(&Sit::hovers),
+        WM_TIMER if wp.0 == DOZE => { let _ = unsafe { KillTimer(Some(me), DOZE) }; with(&Sit::paint) }
         WM_TIMER if wp.0 == MOVE => { let _ = unsafe { KillTimer(Some(me), MOVE) }; with(&Sit::paint) }
         WM_TIMER if wp.0 == DRESS => with(&Sit::change),
         WM_TIMER => with(&Sit::step),
         WM_LBUTTONDOWN => with(&Sit::grab),
-        WM_MOUSEMOVE => with(&Sit::drag),
+        WM_MOUSEMOVE => with(&|s| { s.drag(); s.hover() }),
         WM_LBUTTONUP => with(&Sit::drop_at),
         WM_LBUTTONDBLCLK => { with(&|s| { s.tuck(); s.paint() }); if let Some(f) = OPEN.get() { f() } }
         // Something took the mouse away while she was held.
@@ -789,6 +931,30 @@ mod tests {
             for legs in [6, 12, 13] { let (top, low) = rows(draw(legs)); assert!(top > 0 && low == SEAT as usize + 1, "{name} {legs}: {top} to {low}") }
             for legs in [5, 7, 10] { let (_, low) = rows(draw(legs)); assert!((1..=SEAT as usize + 12).contains(&low), "{name} {legs}: {low}") }
         }
+    }
+    #[test]
+    fn she_has_a_face_for_everything() {
+        assert_eq!(faces().len(), FACE.2 * FACE.3 * 16);
+        for name in ["boots", "socks", "bare"] {
+            let a = Art::new(&outfit(name)).unwrap();
+            let draw = |head: u8, legs: u8| { let mut v = vec![7; a.w * a.h * 4]; a.draw(Look { sway: 2, legs, down: true, head, nod: 1 }, 1, &mut v); v };
+            for legs in [0, 5, 6] {
+                let all: Vec<_> = (0..=STARRY).map(|h| draw(h, legs)).collect();
+                // Only her head's different, and none of it is missing.
+                for (i, v) in all.iter().enumerate() { assert!(all[..i].iter().all(|o| o != v), "{name} {legs} {i}"); assert!(v[SEAT as usize * a.w * 4..] == all[0][SEAT as usize * a.w * 4..]) }
+                let solid = |v: &[u8]| v.chunks_exact(4).filter(|p| p[3] > 0).count();
+                for v in &all { assert!(solid(v).abs_diff(solid(&all[0])) < 160, "{name} {legs}: {} and {}", solid(v), solid(&all[0])) }
+            }
+        }
+        let l = Look { sway: 4, legs: 14, down: true, head: STARRY, nod: 2 };
+        assert_eq!(Look::unpack(l.pack()), l);
+        // Whoever has skipped a few songs gets a look for it, a drop makes her eyes shine, and she sings along with a line but not after it.
+        let mut m = Mind { lines: (0..40).map(|i| (i as f64 * 10.0, i as f64 * 10.0 + 4.0)).collect(), ..Mind::default() };
+        let sings = |m: &Mind, by: f64| (0..40).filter(|i| matches!(m.feels(AWAKE, 1.0e6, *i as f64 * 10.0 + by, Some(Tick { k: *i, ago: 0.0, gap: 0.5, soft: false }), false), HUM | SING)).count();
+        assert!((6..36).contains(&sings(&m, 1.0)) && sings(&m, 6.0) == 0, "{}", sings(&m, 1.0));
+        assert_eq!(m.feels(HAPPY, 0.0, 0.0, None, false), STARRY);
+        m.temper.until = Some(Instant::now() + Duration::from_secs(5));
+        assert_eq!(m.feels(HAPPY, 0.0, 0.0, None, false), POUT);
     }
     #[test]
     fn toes_wiggle_where_its_quiet() {

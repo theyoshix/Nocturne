@@ -227,7 +227,9 @@ class Library {
   rate(l: Track[], stars: number) { for (const t of l) t.rating = stars; backend.rate(l.map((t) => t.id), stars); this.mark() }
   /** A heart from a phone, which the PC has already written down. */
   loved(id: number, on: boolean) { const t = this.byId.get(id); if (t) { t.love = on; this.mark() } }
-  love(l: Track[], on: boolean) { for (const t of l) t.love = on; backend.love(l.map((t) => t.id), on); this.mark() }
+  /** Hear about a heart that's been given. */
+  fond = new Set<() => void>()
+  love(l: Track[], on: boolean) { for (const t of l) t.love = on; if (on) for (const f of this.fond) f(); backend.love(l.map((t) => t.id), on); this.mark() }
   /** Songs stay where they are until the list is next sorted, so nothing jumps from under the mouse. */
   private mark() { this.worked.clear(); for (const f of this.marked) f(); for (const f of this.listed) f() }
   /** An album that changed on its own, such as its cover. */
