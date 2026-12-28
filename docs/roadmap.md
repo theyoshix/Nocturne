@@ -1,0 +1,56 @@
+# What's next for Nocturne
+
+In order. Lunaris's own list is in [lunaris-roadmap.md](lunaris-roadmap.md).
+
+## 1. Speed and memory
+
+First, so it's known how much room there is for the rest. Measure before changing anything, and write the numbers down here.
+
+| Measure | Try it with |
+|---|---|
+| Time from opening to the first song showing, and to sound | 65, 10,000 and 50,000 songs |
+| Smoothness: scrolling Songs, the Star map, a visualizer, dragging a pane | An integrated graphics chip, and the interface slowed 4 to 6 times |
+| Memory after start, after an hour, and with every pane opened once | A 1 GB cap |
+| Processor and graphics use when idle, paused, minimized and in the small window | 2 cores at a share of their speed |
+| Listening to new songs in the background | The same 2 cores, while music plays: it must never skip |
+
+Limits go on Nocturne's own processes only, its web view's included, with a small script that puts them in a Windows job. Cap what's heavy
+by itself (covers kept in memory, how often a scene draws) before adding a setting for it.
+
+## 2. Journeys that mix
+
+A third way between songs, next to Crossfade and Gap: **Mix**. For Journeys first, then for any queue.
+
+What's there: every song's tempo, key, energy and beats (`ears.rs`), crossfades (`join` in `engine.rs`), and changing speed without
+changing pitch (`stretch.rs`).
+
+1. Pick where to leave one song and enter the next: on a beat, at the start of a phrase, where it's quiet or steady
+2. Line up the beats, and bring the tempo of both together over the overlap, then back. No more than about 6% either way. Further apart than that, a plain crossfade
+3. Swap the bass over at the halfway point, so there's never two at once
+4. Songs with no steady beat get a plain crossfade, and albums stay as recorded
+
+The risk is `stretch.rs`: it was made for speech, and drums may smear. Try that before anything else. If it isn't good enough, play the
+songs slightly faster or slower with their pitch moving along, as a turntable does, which at 3% is hard to hear.
+
+## 3. Vocal handoffs
+
+An option on top of Mix: one singer stops before the next begins. `choir.rs` already finds the singing ahead of time and keeps it in a
+file for each song, for karaoke. It needs the vocal model, so it's only offered to those who have it. Without the file in time, it's a plain mix.
+
+## 4. Journeys with a clock
+
+"Calm by 11 pm", or "wake me up over 30 minutes". A Journey with a time to arrive and a mood to arrive at, instead of a last song.
+
+- Moods are a tempo and an energy: calm, steady, lively
+- Skipping or pausing plans the rest again, so it still arrives on time
+- Lunaris gets a tool for it, under the same permission as Playback: from, to, minutes, shape and arrival. She can start one, change it and say how it's going
+
+## 5. A new room
+
+Night OS or Terminals, the way Hologram and LoFi were made: one picture, a mask for what the cover lights, matching panes. Waits for pictures.
+
+## Later
+
+- A time machine: a date slider on the Yours map
+- An Android app
+- Casting, only ever Nocturne's own sound

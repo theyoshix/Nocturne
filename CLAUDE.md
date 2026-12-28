@@ -7,6 +7,7 @@ out of, and stay as they are.
 - [docs/mascots.md](docs/mascots.md): making a mascot. **Read it first when someone wants their own character in Nocturne**; that needs no changes to the code
 - [docs/lunaris.md](docs/lunaris.md): how small Lunaris is drawn and animated, for changing her
 - [docs/lunaris-roadmap.md](docs/lunaris-roadmap.md): what's planned for her
+- [docs/roadmap.md](docs/roadmap.md): what's planned for the rest, in order
 
 ## Before you're done
 
