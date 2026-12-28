@@ -278,8 +278,9 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 - Tempo is tried against the genre first, because nobody can agree whether jungle is 170 or 85. A tempo in the file's own tags always wins
 - It happens in the background, one song at a time with a rest as long after each, and waits while something fills the screen, such as a game.
   Settings > Library > Song analysis turns it off. Raise `VERSION` in `ears.rs` to have every song heard again
-- `src/panes/stars.ts` is the Star map: fast songs to the right, lively ones up, each in the color of its cover. Click one to play it and its
-  neighbors; draw a line and the songs along it become a playlist
+- `src/panes/stars.ts` is the Star map. `src/galaxy.ts` says where the stars go. Systems: artists are suns, their albums orbits, and genres regions.
+  Yours: what you play and love is in the middle, and what you haven't in a while is at the edge
+- `src/journey.ts` picks the songs of a Journey: from one song to another, changing tempo, energy and key a little at a time. Drag from a star to another, or press Journey
 - Right-click the column titles in Songs to pick columns. Smart playlists, autoplay and Lunaris use all of this as well
 - `cargo test -- ears` makes ten songs with known tempos and keys and has them heard. `write_songs` and `files` are for trying it on real files
 

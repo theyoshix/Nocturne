@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Star map and Journeys</title>
+<link rel="stylesheet" href="map.css">
+<body>
+<canvas id="room"></canvas>
+<nav id="bar"><div class="seg" id="maps"></div><div class="seg" id="lib"></div><div class="seg" id="size"></div><div class="seg" id="looks"></div></nav>
+<section class="pane">
+  <header><h1>Star map</h1><span id="sum"></span><button id="go">Journey</button></header>
+  <div class="sky"><canvas id="stars"></canvas><canvas id="over"></canvas><p id="ask" hidden></p><div id="who" hidden></div><div class="zoom"><button data-z="1.6">+</button><button data-z=".625">−</button></div></div>
+  <div class="deck" hidden>
+    <div class="opts"><div class="seg" id="len"></div><div class="seg" id="form"></div><b id="tot"></b><button class="main" id="play">Play</button><button id="save">Save</button><button id="no">Close</button></div>
+    <div class="strip"><svg preserveAspectRatio="none"></svg></div>
+  </div>
+</section>
+<script src="../now-playing/room.js"></script><script src="data.js"></script><script src="map.js"></script>
+</body>
+</html>

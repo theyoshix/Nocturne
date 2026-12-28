@@ -16,7 +16,7 @@ export function pretend(): Backend {
   while (tracks.length < want) {
     const id = albums.length + 1, hue = r(0, 359), artist = want > 5000 ? `${pick(A)} ${pick(WHO)}` : pick(WHO), genre = pick(KIND), year = r(0, 30) ? r(want > 5000 ? 1964 : 1998, 2026) : 0
     albums.push({ id, title: id === 3 ? '<b>Tags & "Quotes"</b>' : `${pick(A)} ${pick(B)}`, artist, year, genre, cover: `${hue}-${r(0, 99)}`, palette: [`hsl(${hue} 80% 66%)`, `hsl(${(hue + 50) % 360} 75% 60%)`, `hsl(${(hue + 200) % 360} 60% 55%)`], own: false })
-    for (let i = 1, n = r(7, 13); i <= n; i++) tracks.push({ id: tracks.length + 1, title: `${pick(A)} ${pick(B)}`, artist, album: id, no: i, disc: 1, duration: r(95, 340), genre, year, bpm: r(0, 9) ? r(62, 176) : 0, plays: r(0, 3) ? 0 : r(1, 90), played: r(0, 1e6), added: 1.7e9 + id * 40000, format: 'FLAC', rate: pick([44100, 96000]), bits: 24, kbps: 900, rating: id % 3 ? 0 : 1 + ((id * 7 + i * 3) % 5), love: (id + i) % 11 === 0, skips: 0, level: id % 4 > 0, month: 0, key: -1, energy: 0, range: 0, flaw: 0, edge: 0 })
+    for (let i = 1, n = r(7, 13); i <= n; i++) tracks.push({ id: tracks.length + 1, title: `${pick(A)} ${pick(B)}`, artist, album: id, no: i, disc: 1, duration: r(95, 340), genre, year, bpm: r(0, 9) ? r(62, 176) : 0, plays: r(0, 3) ? 0 : r(1, 90), played: Math.round(Date.now() / 1000) - r(0, 1e6) * 40, added: 1.7e9 + id * 40000, format: 'FLAC', rate: pick([44100, 96000]), bits: 24, kbps: 900, rating: id % 3 ? 0 : 1 + ((id * 7 + i * 3) % 5), love: (id + i) % 11 === 0, skips: 0, level: id % 4 > 0, month: 0, key: -1, energy: 0, range: 0, flaw: 0, edge: 0 })
   }
   // How they sound, always the same for the same song. With ?study nobody's listened to most of them yet, and that starts by itself.
   const sound = (t: RawTrack) => { const h = (n: number) => ((t.id * n) % 997) / 997, usual = { Ambient: 16, Classical: 25, Jazz: 40, Indie: 52, Electronic: 62, Synthwave: 66, Techno: 81 }[t.genre] ?? 50, flaw = t.id % 41 === 0 ? 1 : t.id % 97 === 0 ? 2 : t.id % 113 === 0 ? 3 : 0; return { key: h(131) < 0.06 ? -1 : Math.floor(h(379) * 24), energy: Math.max(2, Math.min(99, Math.round(usual + (t.bpm ? (t.bpm - 118) / 4 : -4) + (h(577) - 0.5) * 34))), range: 4 + Math.floor(h(211) * 13), flaw, edge: [0, 16000, 22050, 0][flaw] } }
@@ -36,7 +36,7 @@ export function pretend(): Backend {
   if (!query.has('empty') && !query.has('nopast')) for (let d = 250; d >= 0; d--) {
     const day = new Date(today0.getFullYear(), today0.getMonth(), today0.getDate() - d), free = day.getDay() % 6 === 0
     if (r(0, 9) < (free ? 1 : 3)) continue
-    const own = tracks.slice(r(0, 5) * 40, r(6, 12) * 40)
+    const part = tracks.slice(r(0, 5) * 40, r(6, 12) * 40), own = part.length ? part : tracks
     let at = day.getTime() / 1000 + pick(free ? [10, 13, 15, 20] : [7, 18, 19, 21]) * 3600 + r(0, 3000)
     for (let n = r(2, free ? 74 : 38); n > 0; n--) {
       const t = own[Math.floor((r(0, 1000) / 1000) ** 2 * (own.length - 1))], air = r(0, 14) === 0, done = r(0, 8) > 0, secs = done ? t.duration : r(6, 60), a = albums[t.album - 1]

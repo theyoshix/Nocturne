@@ -71,6 +71,9 @@ const shone = new Map<string, string>()
 /** A cover's color as a small dot on a pane. It can be fainter than words, but it has to be seen. */
 export function shine(c: string): string { let v = shone.get(c); if (!v) { v = c ? readable(c, look, 3.4) : ink('accent'); shone.set(c, v) } return v }
 
+/** One of many colors that belong together, from 0 to 1: blue, green, yellow, red and on to violet. */
+export const hue = (f: number) => shine(`hsl(${Math.round(570 - f * 330) % 360} 88% 68%)`)
+
 /** Cover light. The playing cover's colors stand in for the look's own, except in looks that take them from the cover anyway. */
 let lit = false
 const mixed = (t: string, percent: number, own: string) => `color-mix(in srgb, var(--${t}) ${percent}%, ${own})`

@@ -28,7 +28,7 @@ const KEYS = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B�
 export const keyName = (k: number) => (KEYS[k] ? `${KEYS[k]} ${k < 12 ? 'major' : 'minor'}` : '')
 export const keyNames = KEYS.map((_, k) => keyName(k))
 /** Where a key is on the circle of fifths. A minor key shares its place with the major key that has the same notes. */
-const fifth = (k: number) => ((k < 12 ? k : k - 9) * 7) % 12
+export const fifth = (k: number) => ((k < 12 ? k : k - 9) * 7) % 12
 /** Whether two keys go together: the same notes, or all but one of them. */
 export const suits = (a: number, b: number) => { if (a < 0 || b < 0) return false; const d = Math.abs(fifth(a) - fifth(b)); return d === 0 || ((d === 1 || d === 11) && a < 12 === b < 12) }
 
