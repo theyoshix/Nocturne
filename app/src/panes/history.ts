@@ -84,7 +84,7 @@ export function history(box: HTMLElement): View {
   const songs = () => (sum?.songs ?? []).flatMap((t) => (t.id !== null && lib.byId.get(t.id)) || [])
   const albumOf = (t: Top) => lib.albums.find((a) => a.id === t.id)
   const byArtist = (name: string) => (t: Track) => t.artist === name
-  const drop = (l: Listen): Item => ({ say: 'Remove from history', run: () => void backend.forget(l.id).then(() => load(true), (e) => tell(`Couldn’t do that: ${e}.`)) })
+  const drop = (l: Listen): Item => ({ say: 'Remove from history', icon: 'close', run: () => void backend.forget(l.id).then(() => load(true), (e) => tell(`Couldn’t do that: ${e}.`)) })
   const menu = (x: Line): Menu | null => {
     if ('sep' in x) return null
     if ('l' in x) { const t = x.l.track === null ? undefined : lib.byId.get(x.l.track), m = t ? trackMenu(t, () => tapped([t], 0)) : awayMenu(x.l.title, x.l.artist, x.l.source, x.l.cover); return { ...m, items: [...m.items, '-', drop(x.l)] } }

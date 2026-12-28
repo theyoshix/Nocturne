@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Menus</title>
+<link rel="stylesheet" href="../songs-list/songs.css"><link rel="stylesheet" href="../songs-list/spines.css"><link rel="stylesheet" href="menus.css">
+<body>
+<canvas id="room"></canvas>
+<nav id="bar"><div class="seg" id="ways"></div><div class="seg"><button id="win">Window</button><button id="slower" aria-pressed="false">Slow</button></div><div class="seg" id="looks"></div>
+<div hidden><div id="moves"></div><div id="fills"></div><button id="next"></button><button id="slow"></button><div id="kinds"></div><div id="sorts"></div><div id="sizes"></div></div></nav>
+<section class="pane"><header><h1>Songs</h1><span id="sum"></span></header><div class="row head"></div><div id="list"></div></section>
+<p id="tip">Right-click any song or spine</p>
+<div id="veil" hidden></div><div id="menu"></div>
+<script src="../now-playing/room.js"></script><script src="../songs-list/songs.js"></script><script src="../songs-list/spines.js"></script><script src="menus.js"></script>
+</body>
+</html>

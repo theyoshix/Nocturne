@@ -54,7 +54,8 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
   lamps are in each picture, `dress.css` has the shapes, `rain.ts` draws LoFi's rainy glass, and `src/theme/stuff.ts` has the colors.
 - `src/experiments/`: things being tried out, off to begin with (Settings > Experiments). `frames.ts` has outlines that aren't boxes, and says how to
   take them out again
-- There's no bar along the bottom: panes, arrangements and looks are on the right-click menu, which every pane's own menu ends with
+- There's no bar along the bottom: panes, arrangements and looks are on the right-click menu, which every pane's own menu ends with, except a song's
+  and an album's, which are kept `short`
 - `src/words.ts`: the lyrics of the song that's on, and looking for others
 - `src/radio.ts`: the stations on the dial, finding more, their logos, and the names of songs they've played. `src/panes/radio.ts` is the pane.
   A station that's on is `player.live`, and `player.track` then hands out a stand-in song for it, so every place that shows a song shows a
@@ -63,7 +64,8 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
   `src/panes/podcasts.ts` is the pane, and `src/notes.ts` turns an episode's notes into something with links and times to press. An episode
   that's on is `player.pod`, beside `player.live`; `player.aside` is whichever of the two there is, and the queue waits under both
 - `src/menu.ts`: every menu. `onMenu(element, …)` gives something a right-click menu; `src/actions.ts` has what goes in them. An item with
-  `more` opens a submenu beside it when it's pointed at
+  `more` opens a submenu beside it when it's pointed at. `src/round.ts` places the same buttons around a cover, for menus with `art`
+  (Settings > Look > Song menu)
 - `src/native.ts`: nothing of the browser's own is ever shown. Write `title` as usual and our tooltip takes it over; `<select>` is restyled;
   text boxes get our menu and suggestions; `src/theme/picker.ts` picks colors. `npm run check` fails on color inputs, datalists and alerts
 - `src/smart.ts`: smart playlists, which are rules instead of songs. The ones under "Made for you" are built in

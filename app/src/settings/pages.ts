@@ -315,6 +315,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('Now playing', '', pref('design'), (b) => choice(b, designs), { under: true, also: 'design style player orrery eyepiece star chart rainy window' }),
         row('Matching panes', 'Hologram and LoFi only.', pref('dressed'), toggle, { also: 'theme style design rain glass version room' }),
         row('Album spines', 'In Songs, sorted by album.', pref('spines'), (b) => choice(b, [['slide', 'Slide'], ['record', 'Record'], ['off', 'Off']]), { also: 'songs list cover art shelf vinyl sleeve column' }),
+        row('Song menu', '', pref('songMenu'), (b) => choice(b, [['list', 'List'], ['dial', 'Dial'], ['arc', 'Arc']]), { under: true, also: 'right-click context menu album radial ring wheel shape' }),
         row('Corners', '', pref('corners'), (b) => choice(b, [['look', 'Default'], ['round', 'Round'], ['soft', 'Soft'], ['chamfer', 'Chamfer'], ['notch', 'Notch'], ['scoop', 'Scoop'], ['ticket', 'Ticket'], ['brackets', 'Brackets']]), { under: true, also: 'corner shape edge border radius rounded bevel' }),
       ] },
       { title: 'Background', wide: true, rows: [

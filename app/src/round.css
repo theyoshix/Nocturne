@@ -1,0 +1,27 @@
+/* A song's menu around its cover: see round.ts. The buttons are the ordinary menu's, so what that does to them is taken back first. */
+.menu.round[popover] { width: 0; height: 0; padding: 0; overflow: visible; background: none; border: 0; box-shadow: none; transform-origin: 0 0; hr { display: none; }
+  .cov { position: absolute; border-radius: 50%; background: var(--stage) center / cover; box-shadow: 0 0 0 1.5px var(--edge); }
+  > p { position: absolute; padding: 0; margin: 0; font-weight: 600; text-align: center; }
+  > button { position: absolute; margin: 0; gap: 10px; > svg:not(.wedge) { width: 18px; flex: none; } small { display: none; } &:disabled { opacity: 1; > :not(.wedge) { opacity: .4; } } }
+  .mk-row { padding: 0; margin: 0; border: 0; button { padding: 0 !important; background: none; } button:focus-visible { background: var(--accent) !important; color: var(--on-accent) !important; border-radius: 50%; } }
+}
+/* Everything's a wedge of one ring. A button's as large as the whole of it, but only its wedge can be pressed. */
+.menu.dial[popover] { filter: drop-shadow(0 8px 18px var(--shade));
+  > button { left: -190px; top: -190px; width: 380px; height: 380px; padding: 0; border-radius: 50%; pointer-events: none; outline: 0; background: none; color: var(--text); > :not(.wedge) { position: absolute; left: calc(190px + var(--at-x)); top: calc(190px + var(--at-y)); }
+    > svg:not(.wedge) { translate: -50% -21px; } > span { translate: -50% 1px; max-width: 104px; overflow: visible; white-space: normal; text-align: center; line-height: 1.1; }
+    .wedge { position: absolute; inset: 0; width: 100%; height: 100%; path { fill: var(--menu); stroke: var(--edge); stroke-width: 1.5; pointer-events: auto; cursor: pointer; } }
+    &:is(:hover:enabled, :focus-visible, [aria-expanded=true]) { background: none; color: var(--on-accent); z-index: 1; .wedge path { fill: var(--accent); } } }
+  .engraved { position: absolute; left: -190px; top: -190px; width: 380px; height: 380px; z-index: 2; pointer-events: none; fill: none; stroke: var(--accent); circle { opacity: .1; } .ticks { opacity: .75; stroke-width: 5; } }
+  .cov { left: -84px; top: -84px; width: 168px; height: 168px; &::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(transparent 20%, color-mix(in srgb, var(--stage) 78%, transparent) 60%); } }
+  > p { left: -70px; top: 14px; width: 140px; line-height: 22px; color: var(--stage-text); text-shadow: 0 1px 4px var(--stage); }
+  .mk-row { position: absolute; left: -64px; top: 37px; width: 128px; button { height: 24px; font-size: 17px; &:not(.lit) { color: color-mix(in srgb, var(--stage-text) 50%, transparent); } } .ht { margin-left: 2px; } }
+}
+.menu.arc[popover] {
+  .cov { left: -74px; top: -74px; width: 148px; height: 148px; box-shadow: 0 0 0 1.5px var(--edge), 0 0 0 6px var(--menu), 0 0 0 7.5px var(--edge), 0 8px 26px 6px var(--shade); &::after { content: ''; position: absolute; inset: 62px; border-radius: 50%; background: var(--menu); box-shadow: 0 0 0 1.5px var(--edge); } }
+  > p { top: 104px; right: -34px; max-width: 176px; padding: 2px 12px 3px; color: var(--text); background: var(--menu); border-radius: 14px; }
+  > button { width: 160px; height: 38px; padding: 0 14px; justify-content: flex-start; color: var(--text); background: var(--menu); box-shadow: inset 0 0 0 1.5px var(--edge); border-radius: 19px 4px 4px 19px; span { flex: 1; text-align: left; } &[aria-haspopup]::after { content: '›'; } &:is(:hover:enabled, :focus-visible, [aria-expanded=true]) { background: var(--accent); color: var(--on-accent); } }
+  &.fan > button { width: 200px; }
+  .mk-row button { position: absolute; width: 28px !important; height: 28px; margin: -14px !important; border-radius: 50%; font-size: 18px; line-height: 27px; background: var(--menu); }
+  &.flip { > p { right: auto; left: -34px; } > button { flex-direction: row-reverse; border-radius: 4px 19px 19px 4px; span { text-align: right; } &[aria-haspopup]::after { content: '‹'; } } }
+}
+.menu.fan[popover]:not(.arc) > button { width: auto; max-width: 152px; height: 36px; padding: 0 15px; color: var(--text); background: var(--menu); box-shadow: inset 0 0 0 1.5px var(--edge); border-radius: 18px; &.mid { translate: -50% 0; } &:is(:hover:enabled, :focus-visible) { background: var(--accent); color: var(--on-accent); } }
