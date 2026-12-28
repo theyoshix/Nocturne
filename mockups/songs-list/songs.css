@@ -1,0 +1,40 @@
+@font-face { font-family: 'Saira Semi Condensed'; font-weight: 400; src: url(../../app/node_modules/@fontsource/saira-semi-condensed/files/saira-semi-condensed-latin-400-normal.woff2); }
+@font-face { font-family: 'Saira Semi Condensed'; font-weight: 600; src: url(../../app/node_modules/@fontsource/saira-semi-condensed/files/saira-semi-condensed-latin-600-normal.woff2); }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #0a0a12; }
+body { font: 400 17px/1.25 'Saira Semi Condensed', sans-serif; color: var(--text); user-select: none; --text: #f0f8ff; --dim: #b4c9d6; --lit: #7feaf5; --on: #06222b; --glass: #071826d9; --edge: #58c8d8; }
+body.lofi { --text: #fff4e8; --dim: #cfc3cb; --lit: #ffcf8f; --on: #21131a; --glass: #110f20dc; --edge: #8a7296; }
+button { all: unset; box-sizing: border-box; cursor: pointer; }
+#room { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#bar { position: fixed; z-index: 5; top: 0; left: 50%; translate: -50% 0; height: 46px; display: flex; align-items: center; gap: 22px; padding: 0 16px; background: #0c0c16ee; border-radius: 0 0 10px 10px; }
+.seg { display: flex; gap: 4px; } #bar button { height: 32px; padding: 0 13px; border-radius: 6px; color: var(--dim); display: flex; align-items: center; white-space: nowrap; } #bar button:hover { background: #ffffff18; color: #fff; } #bar [aria-pressed=true] { background: var(--lit); color: var(--on); font-weight: 600; }
+.pane { position: fixed; inset: 60px 28% 18px 18px; display: flex; flex-direction: column; background: var(--glass); border: 1.5px solid var(--edge); border-radius: 9px; overflow: hidden; } .lofi .pane { border-width: 3px; border-radius: 0; } .side .pane { right: 58%; } 
+.pane header { display: flex; justify-content: space-between; padding: 13px 18px 6px; color: var(--dim); } h1 { font: 600 19px/1.2 'Saira Semi Condensed'; color: var(--text); }
+#list { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--lit) 45%, transparent) transparent; padding-bottom: 20px; }
+.row { position: relative; display: grid; grid-template-columns: var(--cols); gap: 14px; align-items: center; height: 37px; padding: 0 16px; color: var(--dim); cursor: pointer; } .row > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row b { font-weight: 600; font-size: 17.5px; color: var(--text); } .row .r { text-align: right; font-variant-numeric: tabular-nums; } .row img { width: 28px; height: 28px; display: block; }
+.head { cursor: default; border-bottom: 1px solid #ffffff1c; height: 32px; flex: none; } .row:not(.head):hover { background: #ffffff16; } .stars { color: var(--lit); letter-spacing: 1px; font-size: 15px; } .stars i { font-style: normal; opacity: .26; }
+.row.on { background: linear-gradient(90deg, color-mix(in srgb, var(--lit) 34%, transparent), color-mix(in srgb, var(--lit) 9%, transparent)); box-shadow: inset 3px 0 0 var(--lit); color: var(--text); }
+.g { position: relative; }
+
+/* 1. Bands: the cover lies behind its own songs. */
+.bands .g { overflow: hidden; border-bottom: 1px solid #ffffff14; background: linear-gradient(90deg, rgb(var(--a) / .17), rgb(var(--b) / .1) 60%, transparent); } .bands .g:not(.one) { padding-bottom: 8px; }
+.bands .bg { position: absolute; right: 0; top: 0; width: 62%; height: 100%; min-height: 100%; background: var(--pic) center / cover; opacity: .5; mask: linear-gradient(90deg, transparent, #000 75%); pointer-events: none; } .bands .g::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 40%, #05060ca8); pointer-events: none; }
+.bands .g > :not(.bg) { position: relative; z-index: 1; } .bands .row { text-shadow: 0 1px 3px #05060c, 0 0 5px #05060ca0; }
+.bands .hd { display: flex; align-items: baseline; gap: 14px; padding: 15px 16px 8px; text-shadow: 0 1px 4px #05060c; white-space: nowrap; } .bands .hd strong { font-size: 25px; line-height: 1.1; font-weight: 600; } .bands .hd span { color: var(--dim); } .bands .hd span:last-child { margin-left: auto; color: var(--text); }
+.bands .one { background: none; } .bands .one .bg { width: 36%; opacity: .42; }
+.bands .g.now { box-shadow: inset 4px 0 0 rgb(var(--a)); } .bands .now:not(.one) .bg { opacity: .72; }
+
+/* 2. Spines: a shelf seen from the side. The one that's on, or under the pointer, comes out. */
+.spines .g { display: flex; border-bottom: 2px solid #05060cb0; } .spines .rows { flex: 1; min-width: 0; padding: 3px 0; background: linear-gradient(90deg, rgb(var(--a) / .15), transparent 45%); }
+.spines .sp { position: relative; flex: none; width: 40px; overflow: hidden; cursor: pointer; transition: width .28s cubic-bezier(.2, .8, .2, 1); background: linear-gradient(90deg, #0000 60%, #0007), linear-gradient(90deg, #fff3, #0000 14%), rgb(var(--d)); box-shadow: 2px 0 6px #0008; }
+.spines .sp em { position: absolute; left: 0; top: 0; width: 40px; height: 100%; padding: 9px 0; writing-mode: vertical-rl; rotate: 180deg; display: flex; align-items: center; justify-content: flex-end; font: 600 16px/40px 'Saira Semi Condensed'; color: #fff; text-shadow: 0 1px 3px #000a; white-space: nowrap; overflow: hidden; } .spines .sp em small { font: 400 15px/40px 'Saira Semi Condensed'; margin-top: 11px; opacity: .85; }
+.spines .sp img { position: absolute; left: 40px; top: 0; height: 100%; max-height: var(--open); aspect-ratio: 1; box-shadow: -3px 0 8px #0008; } .spines .g.now:not(.one) .sp, .spines .g:not(.one) .sp:hover { width: calc(40px + var(--open)); }
+.spines .one .sp { width: 40px; } .spines .one .sp img { left: 0; top: 0; width: 40px; height: 40px; max-height: none; object-fit: cover; } .spines .one .rows { padding: 1px 0; } .spines .one { border-bottom-width: 1px; }
+
+/* 3. Back covers: closed albums are a cover and their songs in a line, and one's open. */
+.backs .g:not(.one) { border-bottom: 1px solid #ffffff18; } .backs .shut { display: grid; grid-template-columns: 92px 1fr; gap: 16px; padding: 11px 16px; align-items: center; cursor: pointer; } .backs .shut > img { width: 92px; height: 92px; box-shadow: 0 3px 10px #0009; } .backs .shut:hover { background: rgb(var(--a) / .13); }
+.backs .shut strong { font-size: 20px; font-weight: 600; } .backs .shut .by { color: var(--dim); margin-left: 10px; } .backs .shut p { color: var(--dim); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .backs .shut p span { padding: 1px 3px; border-radius: 4px; } .backs .shut p span:hover { background: var(--lit); color: var(--on); } .backs .shut p i { font-style: normal; opacity: .5; margin: 0 3px; }
+.backs .open { display: grid; grid-template-columns: 300px 1fr; padding: 18px 0 18px 18px; background: linear-gradient(100deg, rgb(var(--a) / .36), rgb(var(--b) / .15) 60%, transparent); } .side .backs .open { grid-template-columns: 1fr; padding-right: 0; }
+.backs .slv { position: relative; width: 224px; height: 224px; } .backs .slv img { position: relative; z-index: 1; width: 224px; height: 224px; box-shadow: 0 6px 22px #000b; display: block; } .backs .disc { position: absolute; left: 66px; top: 6px; width: 212px; height: 212px; border-radius: 50%; background: radial-gradient(circle, #0c0c12 0 4px, rgb(var(--a)) 5px 36px, #0c0c12 37px, #17171f 60px, #0b0b10 62px, #191922 84px, #0b0b10 86px, #15151c 104px); box-shadow: 0 4px 14px #000a; }
+.backs .open .hd { grid-column: 2; padding: 0 16px 8px; } .side .backs .open .hd { grid-column: 1; padding: 12px 0 8px; } .backs .open .hd strong { display: block; font-size: 29px; line-height: 1.1; font-weight: 600; } .backs .open .hd span { color: var(--dim); }
+.backs .one.now .row { height: 64px; } .backs .one.now img { width: 56px; height: 56px; margin-left: -4px; }

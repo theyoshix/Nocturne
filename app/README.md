@@ -49,6 +49,7 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
   from three pictures of the same room, with its lights off, the main ones on, and the others on
 - `src/designs/`: other ways for Now playing to look (Settings > Look > Now playing). A design draws behind the pane's own names and buttons, round where
   the cover and the song's shape are, so it works at any size. `glass.ts` has the observatory's instruments, `rainy.ts` LoFi's rainy window.
+- `src/panes/spines.ts`: the shelf in Songs when it's sorted by album (Settings > Look > Album spines). Only spines that can be seen are there.
 - `src/dress/`: a version of every pane for Hologram and for LoFi (Settings > Look > Matching panes). `index.ts` says what each pane's made of and where the
   lamps are in each picture, `dress.css` has the shapes, `rain.ts` draws LoFi's rainy glass, and `src/theme/stuff.ts` has the colors.
 - `src/experiments/`: things being tried out, off to begin with (Settings > Experiments). `frames.ts` has outlines that aren't boxes, and says how to

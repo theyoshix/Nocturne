@@ -6,6 +6,7 @@ out of, and stay as they are.
 - [app/README.md](app/README.md): how the code fits together, and how to build it
 - [docs/mascots.md](docs/mascots.md): making a mascot. **Read it first when someone wants their own character in Nocturne**; that needs no changes to the code
 - [docs/lunaris.md](docs/lunaris.md): how small Lunaris is drawn and animated, for changing her
+- [docs/lunaris-roadmap.md](docs/lunaris-roadmap.md): what's planned for her
 
 ## Before you're done
 
@@ -17,6 +18,7 @@ From `app`: `npm run check` (types, and no color written in by hand), and in `ap
 - Nothing's drawn while nothing changes. No timer or animation goes on when there's nothing to see.
 - Going online is always something the person turned on. Nothing's sent anywhere by itself.
 - Small Lunaris is drawn twice, in `app/src/luna/sitting.ts` and `app/src-tauri/src/sitting.rs`. Keep them the same.
+- Keyboard outlines use `var(--at-ring)`, which only shows with Accessibility mode on.
 - No browser-default controls or tooltips, and labels are short and plain.
 - American spelling.
 

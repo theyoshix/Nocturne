@@ -1,0 +1,21 @@
+/* Songs by album: see spines.ts. */
+.spl { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
+.spined { --at-t: .42s; --at-ease: cubic-bezier(.2, .8, .2, 1);
+  .hd { margin-left: 40px; .c-title { display: flex; gap: 14px; min-width: 0; } }
+  .rw { left: 40px; transition: left var(--at-t) var(--at-ease); .no { text-align: right; font-variant-numeric: tabular-nums; } .c-title i { font-style: normal; font-weight: 400; color: var(--dim); margin-left: 9px; } &.on .c-title i { color: inherit; } &.in { left: calc(40px + var(--at-room, 0px)); } }
+}
+:where(.spined) .rw { background: linear-gradient(90deg, color-mix(in srgb, var(--at-a) 13%, transparent), transparent 46%); } :where(.spined) .rw:where(.in) { background: color-mix(in srgb, var(--at-a) 13%, transparent); }
+.sp { position: absolute; left: 0; width: 40px; cursor: pointer; &.peek { z-index: 2; }
+  /* Dark enough for its name in every look, with light along its rounded edge. */
+  &::before { content: ''; position: absolute; z-index: 2; inset: 0 0 1px; background: linear-gradient(90deg, color-mix(in srgb, var(--stage-text) 22%, transparent), transparent 14%, transparent 60%, color-mix(in srgb, var(--stage) 46%, transparent)), color-mix(in srgb, var(--at-a) var(--at-deep, 46%), var(--stage)); box-shadow: 2px 0 6px var(--shade); } &:hover { --at-deep: 62%; }
+  > img { position: absolute; z-index: 3; left: 0; top: 0; width: 40px; max-height: calc(100% - 1px); object-fit: cover; }
+  .nm { position: absolute; z-index: 3; left: 0; width: 40px; padding: 8px 0; writing-mode: vertical-rl; rotate: 180deg; display: flex; align-items: center; justify-content: center; gap: 10px; line-height: 40px; font-size: 16px; color: var(--stage-text); text-shadow: 0 1px 3px var(--stage); white-space: nowrap; > * { overflow: hidden; text-overflow: ellipsis; } b { font-weight: 600; flex: 0 1 auto; } span { flex: 0 2 auto; opacity: .88; } }
+  .slot { position: absolute; left: 40px; width: var(--at-size); pointer-events: none; clip-path: inset(-40px -90px -40px 0); } &.peek .slot { filter: drop-shadow(0 6px 14px var(--shade)); }
+  .case { position: absolute; inset: 0; transform: translateX(-103%); transition: transform var(--at-t) var(--at-ease); > img { position: absolute; left: 0; top: var(--at-cy); width: 100%; height: var(--at-size); object-fit: cover; box-shadow: 0 0 22px color-mix(in srgb, var(--stage) 62%, transparent); } }
+  &:is(.open, .peek) .case { transform: none; }
+  /* A cover's square and its songs are a tall column, so the rest of that is the cover again, dark and out of focus. */
+  .blur { position: absolute; inset: 0 0 1px; overflow: hidden; background: var(--stage); > i { position: absolute; inset: -24px; background: center / cover; filter: blur(16px) brightness(.62) saturate(1.15); } }
+  .rec { position: absolute; left: 3%; top: calc(var(--at-cy) + var(--at-size) * .03); width: 94%; height: calc(var(--at-size) * .94); border-radius: 50%; transition: transform calc(var(--at-t) * 1.6) var(--at-ease);
+    background: linear-gradient(115deg, transparent 38%, color-mix(in srgb, var(--stage-text) 16%, transparent) 47%, transparent 56%), radial-gradient(closest-side, var(--stage) 4%, var(--at-a) 5% 33%, var(--stage) 34%, color-mix(in srgb, var(--stage) 80%, var(--stage-text)) 50%, var(--stage) 51%, color-mix(in srgb, var(--stage) 78%, var(--stage-text)) 72%, var(--stage) 73%, color-mix(in srgb, var(--stage) 82%, var(--stage-text)) 94%, color-mix(in srgb, var(--stage) 45%, var(--stage-text)) 97%, transparent 98%); }
+  &.open .rec { transform: translateX(30%) rotate(200deg); transition-delay: calc(var(--at-t) * .55); }
+}

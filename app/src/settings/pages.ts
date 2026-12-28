@@ -310,9 +310,11 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
       { title: 'Interface', wide: true, rows: [
         row('Scale', '', pref('zoom'), (b) => slider(b, { min: 0.8, max: 1.5, step: 0.05, say: (v) => `${Math.round(v * 100)}%`, mark: 1 }), { under: true, also: 'zoom scale font text bigger interface' }),
         row('Animations', '', pref('glide'), (b) => choice(b, [['on', 'On'], ['windows', 'Match Windows'], ['off', 'Off']]), { under: true, also: 'animation motion reduce' }),
+        row('Accessibility mode', 'Outlines what the keyboard is on.', pref('access'), toggle, { also: 'keyboard focus outline ring highlight tab navigation a11y disability' }),
         row('Cover light', 'The playing cover colors the panes and the room.', pref('coverLight'), toggle, { also: 'album art color accent glow tint ambient' }),
         row('Now playing', '', pref('design'), (b) => choice(b, designs), { under: true, also: 'design style player orrery eyepiece star chart rainy window' }),
         row('Matching panes', 'Hologram and LoFi only.', pref('dressed'), toggle, { also: 'theme style design rain glass version room' }),
+        row('Album spines', 'In Songs, sorted by album.', pref('spines'), (b) => choice(b, [['slide', 'Slide'], ['record', 'Record'], ['off', 'Off']]), { also: 'songs list cover art shelf vinyl sleeve column' }),
         row('Corners', '', pref('corners'), (b) => choice(b, [['look', 'Default'], ['round', 'Round'], ['soft', 'Soft'], ['chamfer', 'Chamfer'], ['notch', 'Notch'], ['scoop', 'Scoop'], ['ticket', 'Ticket'], ['brackets', 'Brackets']]), { under: true, also: 'corner shape edge border radius rounded bevel' }),
       ] },
       { title: 'Background', wide: true, rows: [

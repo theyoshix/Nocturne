@@ -5,7 +5,7 @@ import { $, $$, clamp, el, html, long, many } from './dom'
 import { SETS, setName } from './frame'
 import { lib, total } from './library'
 import { plan, sample } from './panes/pictures'
-import { moves } from './store'
+import { moves, setPrefs, store } from './store'
 import { current, dress, LOOKS, type LookId } from './theme'
 
 /** The ones that make sense before anything's been set up. The rest are in the menu. */
@@ -54,7 +54,9 @@ export function welcome(main: HTMLElement, o: { add(): void; folders(): string[]
     step = 'ask'
     const b = el`<button class="go">Add a folder…</button>`
     b.onclick = o.add
-    card(el`<h1>Where’s your music?</h1>`, el`<p>Pick a folder, and Nocturne reads the songs in it. It only changes a file when you edit its tags.</p>`, b, el`<p class="scan" role="status"></p>`)
+    const access = el`<button class="ax" role="switch" aria-checked="${String(store.prefs.access)}"><i></i><span><b>Accessibility mode</b><small>Outlines what the keyboard is on.</small></span></button>`
+    access.onclick = () => { setPrefs({ access: !store.prefs.access }); access.ariaChecked = String(store.prefs.access) }
+    card(el`<h1>Where’s your music?</h1>`, el`<p>Pick a folder, and Nocturne reads the songs in it. It only changes a file when you edit its tags.</p>`, b, el`<p class="scan" role="status"></p>`, access)
   }
   const read = (done: number, of: number) => {
     if (step !== 'read') { step = 'read'; field(); card(el`<h1>Reading your music</h1>`, el`<div class="bar"><i></i></div>`, el`<p class="scan" role="status"></p>`) }

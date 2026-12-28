@@ -1,5 +1,5 @@
 // Songs and Ridge: the same sortable list. Ridge also draws each song's sound as a hill, one in front of the next.
-import { act, marked, marks, shift, tap, trackMenu } from '../actions'
+import { act, albumMenu, marked, marks, shift, tap, trackMenu } from '../actions'
 import { amongPicked, isPicked, pickAll, pickFrom, picking, pickedSongs, picks, pickTo, unpick } from '../chosen'
 import { $, $$, clamp, el, fit, follow, html, icon, long, many, rows } from '../dom'
 import { COLUMNS, cover, column, lib, total, value, type SortKey } from '../library'
@@ -8,6 +8,7 @@ import { means } from '../pointed'
 import { player, shapeOf, shapeSubs, wantShapes } from '../player'
 import { changed, setPrefs, store } from '../store'
 import { ink } from '../theme'
+import { shelf } from './spines'
 import type { View } from './view'
 
 const WIDTH: Record<SortKey, string> = { title: 'minmax(0,1.5fr)', artist: 'minmax(0,1fr)', album: 'minmax(0,1.1fr)', genre: '110px', year: '50px', bpm: '72px', key: '84px', energy: '64px', range: '84px', plays: '72px', length: '56px', added: '92px', rating: '118px', played: '92px', skips: '64px', month: '116px' }
@@ -36,12 +37,16 @@ export function songs(box: HTMLElement, ridge = false): View {
   )
   const find = $<HTMLInputElement>('input', box), chips = $('.chips', box), count = $('.cnt', box), head = $('.hd', box), body = $('.ls', box), cv = box.querySelector('canvas'), WIDE = ridge ? 40 : 36
   /** How tall a song is. In a narrow pane the artist goes under the title. */
-  let H = WIDE, slight = false, cols: SortKey[] = [], at = 0
+  let H = WIDE, slight = false, cols: SortKey[] = [], at = 0, spined = false
+  /** What was asked for, before the spines took over saying whose songs these are. */
+  let picked: SortKey[] = []
+  const wantSpines = () => !ridge && !slight && store.prefs.spines !== 'off' && lib.sort.k === 'album' && !lib.ordered
   const list = rows(body, {
     h: H,
     make(i) {
       const t = lib.items[i]
-      const r = el`<div class="rw" role="option"><img alt="" src="${cover(t.album)}">${cols.map((c) => html`<span class="c-${c}" ${c === 'plays' && html`style="--at-w:${Math.min(10, Math.ceil(Math.log2(t.plays + 1) * 1.3))}"`}>${c === 'rating' ? marks(t) : slight && c === 'title' ? html`<b>${t.title}</b><small>${t.artist}</small>` : value(t, c)}</span>`)}${ridge && html`<i class="hs"></i>`}<button class="plus" tabindex="-1" aria-label="Play ${t.title} next" title="Play next">${icon.add}</button>${ridge && html`<u></u>`}</div>`
+      const r = el`<div class="rw" role="option">${spined ? html`<span class="no">${t.no || ''}</span>` : html`<img alt="" src="${cover(t.album)}">`}${cols.map((c) => html`<span class="c-${c}" ${c === 'plays' && html`style="--at-w:${Math.min(10, Math.ceil(Math.log2(t.plays + 1) * 1.3))}"`}>${c === 'rating' ? marks(t) : slight && c === 'title' ? html`<b>${t.title}</b><small>${t.artist}</small>` : spined && c === 'title' && t.artist !== t.album.artist ? html`${t.title}<i>${t.artist}</i>` : value(t, c)}</span>`)}${ridge && html`<i class="hs"></i>`}<button class="plus" tabindex="-1" aria-label="Play ${t.title} next" title="Play next">${icon.add}</button>${ridge && html`<u></u>`}</div>`
+      if (spined) { r.style.setProperty('--at-a', spines!.tint(i)); r.classList.toggle('in', spines!.inside(i)) }
       r.onclick = (e) => {
         if (quiet || marked(e, t)) return
         at = i
@@ -53,9 +58,15 @@ export function songs(box: HTMLElement, ridge = false): View {
       onMenu(r, () => { at = i; if (!isPicked(t)) unpick(); list.paint(); return trackMenu(t, () => player.play(lib.items, i), i) })
       return r
     },
-    mark(r, i) { r.classList.toggle('on', lib.items[i] === player.mine); r.classList.toggle('at', i === at); const p = isPicked(lib.items[i]); r.classList.toggle('sel', p); r.ariaSelected = String(p) },
-    moved: () => draw(),
+    mark(r, i) { if (spined) r.classList.toggle('in', spines!.inside(i)); r.classList.toggle('on', lib.items[i] === player.mine); r.classList.toggle('at', i === at); const p = isPicked(lib.items[i]); r.classList.toggle('sel', p); r.ariaSelected = String(p) },
+    moved: () => { draw(); if (spined) spines!.paint() },
   })
+  const spines = ridge ? null : shelf(body, { made(e, al, i) {
+    e.onclick = (v) => { if (lib.items[i] && player.mine?.album !== al) { at = i; tap(v, lib.items, i) } }
+    means(e, () => ({ is: 'album', v: al })); onMenu(e, () => albumMenu(al))
+  } })
+  /** The shelf, or no shelf, for the songs there are now. */
+  const stand = () => { box.classList.toggle('spined', spined); if (spined) spines!.set(lib.items, H, box.offsetWidth, player.mine); else spines?.clear() }
 
   /** On a playlist in its own order, songs can be dragged to another place. */
   let quiet = false
@@ -98,14 +109,19 @@ export function songs(box: HTMLElement, ridge = false): View {
     const l = lib.pick.list, own = l ? el`<button aria-pressed="${String(lib.own)}" title="In the playlist’s own order">No.</button>` : el`<i></i>`
     own.onclick = () => l && lib.inOrder()
     head.replaceChildren(own, ...cols.map((k) => { const on = lib.sort.k === k && !lib.ordered, b = el`<button class="c-${k}" aria-pressed="${String(on)}">${column(k).name}${on && (lib.down ? ' ↓' : ' ↑')}</button>`; b.onclick = () => lib.order(k); return b }), el`<i></i>`)
+    if (!spined) return
+    // The album and the artist are on the spines, and can still be sorted by.
+    const by = (k: SortKey) => { const b = el`<button aria-pressed="${String(lib.sort.k === k)}">${column(k).name}${lib.sort.k === k && (lib.down ? ' ↓' : ' ↑')}</button>`; b.onclick = () => lib.order(k); return b }, title = $('.c-title', head), cell = el`<span class="c-title"></span>`
+    title.replaceWith(cell); title.className = ''; cell.append(title, by('album'), by('artist'))
   }
   /** How many songs there are, or how many are picked. */
   const tally = () => { const p = pickedSongs(), l = p.length ? p : lib.items; count.classList.toggle('some', !!p.length); count.textContent = (p.length ? `${p.length.toLocaleString()} selected` : many(l.length, 'song')) + (box.offsetWidth > 620 ? `, ${long(total(l))}` : '') }
   picks.add(() => { if (box.offsetWidth) { tally(); list.paint() } })
   /** What was on screen before, to tell a list that was changed from another one. */
   let was: unknown
-  const fresh = () => {
-    titles()
+  const fresh = (): void => {
+    if (wantSpines() !== spined) return size()
+    stand(); titles()
     const y = body.scrollTop, same = lib.ordered && was === lib.ordered.id
     was = lib.ordered?.id
     list.set(lib.items.length, H)
@@ -116,22 +132,26 @@ export function songs(box: HTMLElement, ridge = false): View {
     if (document.activeElement !== find) find.value = lib.q
     draw()
   }
-  const size = () => {
+  let thinWas = false, wideWas = 0
+  const size = (): void => {
     const w = box.offsetWidth, room = w * (ridge ? 0.62 : 1), thin = w < (ridge ? 480 : 340)
     const want: SortKey[] = thin ? ['title', 'length'] : store.prefs.columns.length ? roomy(store.prefs.columns, room) : room > 1340 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'bpm', 'key', 'energy', 'plays', 'added', 'length'] : room > 1160 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'bpm', 'plays', 'added', 'length'] : room > 900 ? ['title', 'artist', 'album', 'rating', 'genre', 'year', 'plays', 'length'] : room > 700 ? ['title', 'artist', 'album', 'rating', 'year', 'length'] : room > 440 ? ['title', 'artist', 'album', 'length'] : room > 250 ? ['title', 'artist', 'length'] : ['title', 'length']
-    const changed = want.join() !== cols.join() || thin !== slight
-    cols = want; slight = thin; H = thin ? 50 : WIDE
+    slight = thin; const stood = spined; spined = wantSpines(); picked = want
+    const show = spined ? want.filter((k) => k !== 'album' && k !== 'artist') : want, changed = show.join() !== cols.join() || thin !== thinWas || stood !== spined, wider = spined && w !== wideWas
+    cols = show; thinWas = thin; wideWas = w; H = thin ? 50 : WIDE
     box.classList.toggle('slight', thin)
     box.style.setProperty('--at-cols', cols.map((c) => WIDTH[c]).join(' ') + (ridge && !thin ? ` ${Math.round(w * 0.36)}px` : ''))
     if (cv) cv.style.width = `${thin ? body.clientWidth : Math.round(w * 0.36)}px`
-    if (changed) fresh(); else list.paint()
+    if (changed) return fresh()
+    if (wider) stand()
+    list.paint()
   }
   onMenu(head, () => ({ title: 'Columns', items: [
-    ...ORDER.slice(1).map((k) => ({ say: column(k).name, on: cols.includes(k), run: () => { const now = cols.includes(k) ? cols.filter((x) => x !== k) : [...cols, k]; setPrefs({ columns: ORDER.filter((x) => x === 'title' || now.includes(x)) }) } })), '-',
+    ...ORDER.slice(1).map((k) => ({ say: column(k).name, on: picked.includes(k), run: () => { const now = picked.includes(k) ? picked.filter((x) => x !== k) : [...picked, k]; setPrefs({ columns: ORDER.filter((x) => x === 'title' || now.includes(x)) }) } })), '-',
     { say: 'Automatic', on: !store.prefs.columns.length, run: () => setPrefs({ columns: [] }) },
     { say: 'Sort by', more: () => COLUMNS.map((c) => ({ say: c.name, on: lib.sort === c && !lib.ordered, run: () => lib.order(c.k) })) },
   ] }))
-  changed.add((kind, k) => { if (kind === 'prefs' && k === 'columns' && box.offsetWidth) size() })
+  changed.add((kind, k) => { if (kind === 'prefs' && box.offsetWidth) { if (k === 'columns') size(); else if (k === 'spines') { spined = !wantSpines(); size() } } })
   // The menu key, which asks for whichever song the arrow keys are on.
   onMenu(body, (e) => { const i = at, t = lib.items[i]; return e.button !== 2 && t ? { ...trackMenu(t, () => player.play(lib.items, i), i), by: body.querySelector('.rw.at') } : null })
   let typing = 0
@@ -150,7 +170,7 @@ export function songs(box: HTMLElement, ridge = false): View {
     e.preventDefault()
   }
   return {
-    fresh, size, skin: draw, track: () => list.paint(), learned: () => list.paint(true), marks: () => { list.paint(true); draw() },
+    fresh, size, skin: draw, track: () => { if (spined) spines!.turn(lib.at(player.mine)); list.paint() }, learned: () => list.paint(true), marks: () => { list.paint(true); draw() },
     tick: ridge ? () => { const u = $$('.on u', body)[0]; if (u && player.track) u.style.left = `calc(100% - ${slight ? 0 : 44}px - ${(cv!.offsetWidth * (1 - player.t / (player.track.duration || 1))).toFixed(1)}px)` } : undefined,
   }
 }
