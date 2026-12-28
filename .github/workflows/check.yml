@@ -12,6 +12,8 @@ concurrency:
 jobs:
   check:
     runs-on: windows-latest
+    # It takes about five. Something that gets stuck should say so soon.
+    timeout-minutes: 20
     defaults: { run: { working-directory: app } }
     steps:
       - uses: actions/checkout@v5

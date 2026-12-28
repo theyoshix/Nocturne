@@ -4,7 +4,7 @@ use crate::{audio::{decode::{Source, careful, media}, format::{Kind, Rate, pack,
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{fs, io::{Seek, SeekFrom, Write}, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed}}};
+use std::{fs, io::{Seek, SeekFrom, Write}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed}, mpsc::{self, RecvTimeoutError}}, time::{Duration, Instant}};
 use windows::{Win32::Media::MediaFoundation::*, core::{HSTRING, Interface}};
 
 type Res<T> = Result<T, String>;
@@ -143,11 +143,14 @@ fn head(rate: u32, ch: usize, bits: usize, bytes: u32) -> Vec<u8> {
 
 /// Turns one song into another file. `tell` hears how many seconds more are done, and says whether to go on. Hands back how many frames of
 /// music are in it, and how many there are with the padding.
-fn turn(from: &Path, out: &Path, to: To, kbps: u32, tell: &dyn Fn(f64) -> bool) -> Res<(u64, u64)> {
+fn turn(from: &Path, out: &Path, to: To, kbps: u32, tell: &dyn Fn(f64) -> bool, step: &dyn Fn(&'static str)) -> Res<(u64, u64)> {
+    step("opening the song");
     let mut src = Source::open(from)?;
     let s = shape(to, src.rate, src.ch, src.bits);
     let mut rate = if src.rate == s.rate { None } else { Some(Rate::new(src.rate, s.rate, s.ch)?) };
+    step("starting the encoder");
     let mut o = Out::open(out, to, s, kbps)?;
+    step("encoding");
     let (mut b, mut seed, mut sum, mut frames) = (vec![], 7, Sha256::new(), 0u64);
     let mut put = |v: &[f32]| -> Res<()> { pack(s.kind, v, &mut b, &mut seed); if to.lossless() { sum.update(&b) } frames += (v.len() / s.ch) as u64; o.put(&b) };
     while let Some(v) = src.next()? {
@@ -158,9 +161,11 @@ fn turn(from: &Path, out: &Path, to: To, kbps: u32, tell: &dyn Fn(f64) -> bool) 
     if let Some(r) = rate { put(&r.finish()?)? }
     // Windows' MP3 encoder keeps the last few blocks to itself. With silence after them, it's only silence that's lost.
     if to == To::Mp3 { o.put(&vec![0; 1152 * 6 * s.ch * 2])? }
+    step("finishing the file");
     o.finish()?;
     if to == To::Mp3 { label(out, frames)? }
     // Read back the way anything would play it.
+    step("reading it back");
     let mut src = Source::open(out)?;
     let (mut n, mut had) = (0u64, Sha256::new());
     while let Some(v) = src.next()? {
@@ -206,6 +211,38 @@ fn label(p: &Path, frames: u64) -> Res<()> {
     fs::write(p, f).map_err(file)
 }
 
+/// How long nothing may happen before a song's given up on, and how long after Stop.
+const QUIET: Duration = Duration::from_secs(60);
+const LEAVE: Duration = Duration::from_secs(3);
+/// `turn`, on a thread of its own. An encoder that never answers can't be ended, only left behind, and then the other songs still go on.
+/// What counts as something happening is more music done, another step, or a file that's grown.
+fn watched(from: &Path, out: &Path, to: To, kbps: u32, tell: &dyn Fn(f64) -> bool) -> Res<(u64, u64)> {
+    enum Say { More(f64), Step(&'static str), End(Res<(u64, u64)>) }
+    let (tx, rx) = mpsc::channel();
+    let (go, on) = (Arc::new(AtomicBool::new(true)), (from.to_path_buf(), out.to_path_buf()));
+    let going = go.clone();
+    std::thread::spawn(move || {
+        let r = careful(|| turn(&on.0, &on.1, to, kbps, &|s| { let _ = tx.send(Say::More(s)); going.load(Relaxed) }, &|s| { let _ = tx.send(Say::Step(s)); }));
+        let _ = tx.send(Say::End(r));
+    });
+    let (mut step, mut last, mut size, mut off) = ("", Instant::now(), 0, None);
+    loop {
+        match rx.recv_timeout(Duration::from_millis(500)) {
+            Ok(Say::End(r)) => return r,
+            Ok(Say::Step(s)) => { step = s; last = Instant::now() }
+            Ok(Say::More(s)) => { last = Instant::now(); if !tell(s) { go.store(false, Relaxed); off.get_or_insert(last); } }
+            Err(RecvTimeoutError::Disconnected) => return Err("it didn’t come out right".into()),
+            Err(RecvTimeoutError::Timeout) => {
+                let n = fs::metadata(out).map_or(0, |m| m.len());
+                if n != size { size = n; last = Instant::now() }
+                if !tell(0.0) { go.store(false, Relaxed); off.get_or_insert(Instant::now()); }
+            }
+        }
+        if off.is_some_and(|t: Instant| t.elapsed() > LEAVE) { return Err(STOPPED.into()) }
+        if last.elapsed() > QUIET { go.store(false, Relaxed); eprintln!("{} to {to:?} got stuck while {step}", from.display()); return Err(format!("Windows stopped answering while {step}")) }
+    }
+}
+
 struct Job { id: i64, from: PathBuf, to: PathBuf, name: String, secs: f64 }
 impl Library {
     /// Where each copy goes: `Artist\Album\01 Title.flac`.
@@ -236,7 +273,7 @@ impl Library {
             let dir = j.to.parent().ok_or("that folder isn’t there")?;
             fs::create_dir_all(dir).map_err(file)?;
             let part = dir.join(format!("{PART}{}.{}", j.id, o.to.ending()));
-            let r = careful(|| turn(&j.from, &part, o.to, o.kbps, &|s| { let n = (s * 100.0) as u64; let d = done.fetch_add(n, Relaxed) + n; tell(d.min(all), all); !stop.load(Relaxed) }))
+            let r = watched(&j.from, &part, o.to, o.kbps, &|s| { let n = (s * 100.0) as u64; let d = done.fetch_add(n, Relaxed) + n; tell(d.min(all), all); !stop.load(Relaxed) })
                 .and_then(|(n, all)| self.carry(j.id, &j.from, &part, (o.to == To::Aac).then(|| format!(" 00000000 00000000 {:08X} {n:016X}", all.saturating_sub(n))))).and_then(|_| fs::rename(&part, &j.to).map_err(file));
             if r.is_err() { let _ = fs::remove_file(&part); let _ = fs::remove_dir(dir); if let Some(d) = dir.parent() { let _ = fs::remove_dir(d); } }
             r.map(|_| true)
@@ -310,7 +347,7 @@ mod tests {
     fn every_format() {
         let dir = crate::tests_dir().join(format!("nocturne-turn-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let go = |f: &str, to: To, kbps| { let out = dir.join(format!("{f}-{to:?}-{kbps}.{}", to.ending())); turn(&at(f), &out, to, kbps, &|_| true).map(|_| out) };
+        let go = |f: &str, to: To, kbps| { let out = dir.join(format!("{f}-{to:?}-{kbps}.{}", to.ending())); watched(&at(f), &out, to, kbps, &|_| true).map(|_| out) };
         for f in ["whole.flac", "hi.flac", "whole.ape", "mono.flac"] { for to in [To::Flac, To::Wav] { let o = go(f, to, 0).unwrap_or_else(|e| panic!("{f} {to:?}: {e}")); assert!(all(&o) == all(&at(f)), "{f} {to:?}"); } }
         // Whatever its length, all of it's there and nothing more.
         for k in [100usize, 1152, 5000, 40500, 41472, 100_003] { for ch in [1, 2] { for to in [To::Mp3, To::Flac] {
@@ -318,7 +355,7 @@ mod tests {
             let v: Vec<u8> = (0..k * ch).flat_map(|i| (((i as f32 * 0.05).sin() * 9000.0) as i16).to_le_bytes()).collect();
             fs::write(&p, [head(48000, ch, 16, v.len() as u32), v].concat()).unwrap();
             let o = dir.join(format!("k.{}", to.ending()));
-            turn(&p, &o, to, 256, &|_| true).unwrap_or_else(|e| panic!("{k} {ch} {to:?}: {e}"));
+            watched(&p, &o, to, 256, &|_| true).unwrap_or_else(|e| panic!("{k} {ch} {to:?}: {e}"));
             assert_eq!(all(&o).0.len(), k * ch);
         } } }
         for f in ["whole.mp3", "dsd64.dsf"] { for to in [To::Flac, To::Wav, To::Mp3, To::Aac] { go(f, to, 256).unwrap_or_else(|e| panic!("{f} {to:?}: {e}")); } }
