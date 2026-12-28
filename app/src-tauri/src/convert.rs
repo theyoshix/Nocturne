@@ -4,12 +4,13 @@ use crate::{audio::{decode::{Source, careful, media}, format::{Kind, Rate, pack,
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{fs, io::{Seek, SeekFrom, Write}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed}, mpsc::{self, RecvTimeoutError}}, time::{Duration, Instant}};
+use std::{fs, io::{Seek, SeekFrom, Write}, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard, atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed}, mpsc::{self, RecvTimeoutError}}, time::{Duration, Instant}};
 use windows::{Win32::Media::MediaFoundation::*, core::{HSTRING, Interface}};
 
 type Res<T> = Result<T, String>;
 /// What it says when it was called off.
 const STOPPED: &str = "stopped";
+const STUCK: &str = "Windows stopped answering";
 /// Windows counts time in tenths of a millionth of a second.
 const TICK: u64 = 10_000_000;
 
@@ -35,7 +36,14 @@ fn file(e: std::io::Error) -> String { match e.raw_os_error() { Some(112) => "th
 /// Something sound can be written to.
 enum Out {
     Wav { f: std::io::BufWriter<fs::File>, bytes: u64, rate: u32, ch: usize, bits: usize },
-    Win { w: IMFSinkWriter, stream: u32, frames: u64, rate: u32, block: usize },
+    Win { w: IMFSinkWriter, stream: u32, frames: u64, rate: u32, block: usize, ended: bool, /** Held for as long as it's the one FLAC being made. */ _turn: Option<MutexGuard<'static, ()>> },
+}
+/// Two of Windows' FLAC encoders at once trip over each other now and then.
+static FLAC: Mutex<()> = Mutex::new(());
+/// Windows' FLAC encoder has a thread of its own, which crashes everything if it's let go of before it's done. So it always gets to finish, also
+/// when what it made isn't wanted.
+impl Drop for Out {
+    fn drop(&mut self) { if let Out::Win { w, ended: false, .. } = self { let _ = unsafe { w.Finalize() }; } }
 }
 /// The format Windows can write that's nearest to this one.
 fn kinds(to: To) -> Res<Vec<IMFMediaType>> {
@@ -71,6 +79,7 @@ impl Out {
             return Ok(Out::Wav { f, bytes: 0, rate: s.rate, ch: s.ch, bits });
         }
         media()?;
+        let _turn = (to == To::Flac).then(|| FLAC.lock().unwrap_or_else(|e| e.into_inner()));
         let fits = kinds(to)?.into_iter().filter(|t| num(t, &MF_MT_AUDIO_SAMPLES_PER_SECOND) == s.rate && num(t, &MF_MT_AUDIO_NUM_CHANNELS) as usize == s.ch && if to.lossless() { num(t, &MF_MT_AUDIO_BITS_PER_SAMPLE) as usize == bits } else { num(t, &MF_MT_AAC_PAYLOAD_TYPE) == 0 });
         // As much as was asked for, or the most there is below that. One channel needs less than two.
         let mut l: Vec<(u32, IMFMediaType)> = fits.map(|t| (num(&t, &MF_MT_AUDIO_AVG_BYTES_PER_SECOND) * 8 / 1000, t)).collect();
@@ -91,7 +100,7 @@ impl Out {
             for (k, v) in [(&MF_MT_AUDIO_SAMPLES_PER_SECOND, s.rate), (&MF_MT_AUDIO_NUM_CHANNELS, s.ch as u32), (&MF_MT_AUDIO_BITS_PER_SAMPLE, bits as u32), (&MF_MT_AUDIO_BLOCK_ALIGNMENT, block as u32), (&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, s.rate * block as u32), (&MF_MT_ALL_SAMPLES_INDEPENDENT, 1)] { i.SetUINT32(k, v).map_err(oops)?; }
             w.SetInputMediaType(stream, &i, None).map_err(oops)?;
             w.BeginWriting().map_err(oops)?;
-            Ok(Out::Win { w, stream, frames: 0, rate: s.rate, block })
+            Ok(Out::Win { w, stream, frames: 0, rate: s.rate, block, ended: false, _turn })
         }
     }
     fn put(&mut self, b: &[u8]) -> Res<()> {
@@ -99,7 +108,7 @@ impl Out {
         match self {
             Out::Wav { f, bytes, .. } => { *bytes += b.len() as u64; if *bytes > u32::MAX as u64 - 100 { return Err("it’s too long for a WAV file".into()) } f.write_all(b).map_err(file) }
             // SAFETY: the buffer's as long as what's copied into it, and it's unlocked before it's handed over.
-            Out::Win { w, stream, frames, rate, block } => unsafe {
+            Out::Win { w, stream, frames, rate, block, .. } => unsafe {
                 let m = MFCreateMemoryBuffer(b.len() as u32).map_err(oops)?;
                 let mut p = std::ptr::null_mut();
                 m.Lock(&mut p, None, None).map_err(oops)?;
@@ -117,10 +126,10 @@ impl Out {
             },
         }
     }
-    fn finish(self) -> Res<()> {
+    fn finish(&mut self) -> Res<()> {
         match self {
-            Out::Wav { mut f, bytes, rate, ch, bits } => { if bytes % 2 == 1 { f.write_all(&[0]).map_err(file)? } f.seek(SeekFrom::Start(0)).map_err(file)?; f.write_all(&head(rate, ch, bits, bytes as u32)).map_err(file)?; f.flush().map_err(file) }
-            Out::Win { w, .. } => unsafe { w.Finalize() }.map_err(oops),
+            Out::Wav { f, bytes, rate, ch, bits } => { if *bytes % 2 == 1 { f.write_all(&[0]).map_err(file)? } f.seek(SeekFrom::Start(0)).map_err(file)?; f.write_all(&head(*rate, *ch, *bits, *bytes as u32)).map_err(file)?; f.flush().map_err(file) }
+            Out::Win { w, ended, .. } => { *ended = true; unsafe { w.Finalize() }.map_err(oops) }
         }
     }
 }
@@ -163,6 +172,7 @@ fn turn(from: &Path, out: &Path, to: To, kbps: u32, tell: &dyn Fn(f64) -> bool, 
     if to == To::Mp3 { o.put(&vec![0; 1152 * 6 * s.ch * 2])? }
     step("finishing the file");
     o.finish()?;
+    drop(o);
     if to == To::Mp3 { label(out, frames)? }
     // Read back the way anything would play it.
     step("reading it back");
@@ -223,12 +233,15 @@ fn watched(from: &Path, out: &Path, to: To, kbps: u32, tell: &dyn Fn(f64) -> boo
     let going = go.clone();
     std::thread::spawn(move || {
         let r = careful(|| turn(&on.0, &on.1, to, kbps, &|s| { let _ = tx.send(Say::More(s)); going.load(Relaxed) }, &|s| { let _ = tx.send(Say::Step(s)); }));
-        let _ = tx.send(Say::End(r));
+        // If nobody waited for this one, nobody else tidies up after it.
+        let bad = r.is_err();
+        if tx.send(Say::End(r)).is_err() || bad { let _ = fs::remove_file(&on.1); }
     });
     let (mut step, mut last, mut size, mut off) = ("", Instant::now(), 0, None);
     loop {
         match rx.recv_timeout(Duration::from_millis(500)) {
-            Ok(Say::End(r)) => return r,
+            // It may have been quicker than Stop was.
+            Ok(Say::End(r)) => return if off.is_some() { Err(STOPPED.into()) } else { r },
             Ok(Say::Step(s)) => { step = s; last = Instant::now() }
             Ok(Say::More(s)) => { last = Instant::now(); if !tell(s) { go.store(false, Relaxed); off.get_or_insert(last); } }
             Err(RecvTimeoutError::Disconnected) => return Err("it didn’t come out right".into()),
@@ -239,7 +252,7 @@ fn watched(from: &Path, out: &Path, to: To, kbps: u32, tell: &dyn Fn(f64) -> boo
             }
         }
         if off.is_some_and(|t: Instant| t.elapsed() > LEAVE) { return Err(STOPPED.into()) }
-        if last.elapsed() > QUIET { go.store(false, Relaxed); eprintln!("{} to {to:?} got stuck while {step}", from.display()); return Err(format!("Windows stopped answering while {step}")) }
+        if last.elapsed() > QUIET { go.store(false, Relaxed); eprintln!("{} to {to:?} got stuck while {step}", from.display()); return Err(format!("{STUCK} while {step}")) }
     }
 }
 
@@ -275,18 +288,23 @@ impl Library {
             let part = dir.join(format!("{PART}{}.{}", j.id, o.to.ending()));
             let r = watched(&j.from, &part, o.to, o.kbps, &|s| { let n = (s * 100.0) as u64; let d = done.fetch_add(n, Relaxed) + n; tell(d.min(all), all); !stop.load(Relaxed) })
                 .and_then(|(n, all)| self.carry(j.id, &j.from, &part, (o.to == To::Aac).then(|| format!(" 00000000 00000000 {:08X} {n:016X}", all.saturating_sub(n))))).and_then(|_| fs::rename(&part, &j.to).map_err(file));
-            if r.is_err() { let _ = fs::remove_file(&part); let _ = fs::remove_dir(dir); if let Some(d) = dir.parent() { let _ = fs::remove_dir(d); } }
+            if r.is_err() { let _ = fs::remove_file(&part); }
             r.map(|_| true)
         };
-        std::thread::scope(|s| for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 6).min(l.len()) {
+        // FLACs are made one by one: see FLAC. If one of them gets stuck, no other can be made until Nocturne starts again.
+        let (many, dead) = (if o.to == To::Flac { 1 } else { std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 6) }, AtomicBool::new(false));
+        std::thread::scope(|s| for _ in 0..many.min(l.len()) {
             s.spawn(|| while let Some(j) = l.get(at.fetch_add(1, Relaxed)) {
                 if stop.load(Relaxed) { break }
-                let r = one(j);
+                let r = if dead.load(Relaxed) { Err(format!("{STUCK} at an earlier song")) } else { one(j) };
+                if o.to == To::Flac && r.as_ref().is_err_and(|e| e.starts_with(STUCK)) { dead.store(true, Relaxed) }
                 let mut m = out.lock().unwrap_or_else(|e| e.into_inner());
                 match r { Ok(true) => m.made += 1, Ok(false) => { m.had += 1; done.fetch_add((j.secs * 100.0) as u64, Relaxed); } Err(e) if e == STOPPED => {} Err(e) => m.lost.push((j.name.clone(), e)) }
             });
         });
         let mut m = out.into_inner().unwrap_or_else(|e| e.into_inner());
+        // Folders nothing came to be in go again, if they're empty. Only now, as songs from one album share theirs.
+        for d in l.iter().filter(|j| !j.to.exists()).filter_map(|j| j.to.parent()) { if fs::remove_dir(d).is_ok() && let Some(d) = d.parent() { let _ = fs::remove_dir(d); } }
         m.stopped = stop.load(Relaxed);
         Ok(m)
     }
@@ -340,7 +358,8 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let stop = AtomicBool::new(false);
         let r = lib.convert(&Order { ids, to: To::Flac, kbps: 0, folder: folder.clone() }, &|n, _| if n > 0 { stop.store(true, Relaxed) }, &stop).unwrap();
-        assert!(r.stopped && r.made == 0 && r.lost.is_empty() && walkdir::WalkDir::new(&folder).into_iter().count() == 1);
+        let left: Vec<_> = walkdir::WalkDir::new(&folder).into_iter().flatten().map(|e| e.path().to_path_buf()).collect();
+        assert!(r.stopped && r.made == 0 && r.lost.is_empty() && left.len() == 1, "{r:?} {left:?}");
         let _ = fs::remove_dir_all(&dir);
     }
     #[test]
