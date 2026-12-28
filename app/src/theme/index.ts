@@ -8,7 +8,7 @@ export type Changes = Partial<Record<LookId, Partial<Record<Token, string>>>>
 
 const root = document.documentElement
 const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
-const seen = new Map<Token, string>()
+const seen = new Map<string, string>()
 let look: LookId = 'hologram', mine: Changes = {}, album: readonly string[] = []
 const heard = new Set<() => void>()
 
@@ -38,16 +38,20 @@ export const SHADOW = '#000'
 export function vivid(color: string) { const rgb = parts(color).slice(0, 3), most = Math.max(...rgb, 1); return hex(rgb.map((v) => 255 * (v / most) ** 1.7)) }
 export const toHex = (color: string) => { const [r, g, b, a] = parts(color); return { hex: hex([r, g, b]), alpha: a } }
 
+/** A pane can be made of something with colors of its own. Whatever's drawn next is drawn for that pane, until the end of this turn at the most. */
+let made: HTMLElement | null = null
+export function inkOf(e?: Element | null) { const p = e?.closest<HTMLElement>('[data-stuff]') ?? null; if (p === made) return; made = p; if (p) queueMicrotask(() => { if (made === p) made = null }) }
 /** A token's finished color, for drawing with. */
 export function ink(t: Token): string {
-  let c = seen.get(t)
+  const on = made?.isConnected ? made : root, name = on === root ? t : `${on.dataset.stuff} ${t}`
+  let c = seen.get(name)
   if (!c) {
     const e = document.createElement('i')
     e.style.color = `var(--${t})`
-    root.append(e)
+    on.append(e)
     c = getComputedStyle(e).color
     e.remove()
-    seen.set(t, c)
+    seen.set(name, c)
   }
   return c
 }

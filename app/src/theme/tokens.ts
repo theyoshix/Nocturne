@@ -151,6 +151,12 @@ export const PARTS = {
 
   wheel: ['Wheel', mix(back, 95), 'Wheel'],
   'wheel-edge': ['Wheel edges', mix(text, 26), 'Wheel'],
+
+  dusk: ['Window glass, top', '#0e0f20e2', 'Materials'],
+  'dusk-low': ['Window glass, bottom', '#1a1222d4', 'Materials'],
+  house: ['Houses', '#110e1d', 'Materials'],
+  lit: ['Lit windows', '#ffcf8f', 'Materials'],
+  lens: ['Instrument glass', '#07142a', 'Materials'],
 } satisfies Record<string, [name: string, from: string, group: string]>
 
 export type Key = keyof typeof KEYS

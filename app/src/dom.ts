@@ -1,4 +1,5 @@
 // Small helpers for building the page. Song names come from files, so anything put into HTML is made safe unless it's marked as markup.
+import { inkOf } from './theme'
 export class Markup { readonly html: string; constructor(html: string) { this.html = html } }
 type Bit = string | number | false | null | undefined | Markup | Markup[]
 const safe = (v: Bit): string => v instanceof Markup ? v.html : Array.isArray(v) ? v.map((x) => x.html).join('') : v === false || v == null ? '' : String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -42,6 +43,7 @@ export const icon = Object.fromEntries(Object.entries(PATHS).map(([k, d]) => [k,
 
 /** Clears a canvas to fit its box, and hands back something to draw on, in ordinary pixels. */
 export function fit(cv: HTMLCanvasElement): [CanvasRenderingContext2D, number, number] {
+  inkOf(cv)
   const k = Math.min(devicePixelRatio, 1.5), w = cv.offsetWidth, h = cv.offsetHeight
   if (cv.width !== Math.round(w * k) || cv.height !== Math.round(h * k)) { cv.width = Math.round(w * k); cv.height = Math.round(h * k) }
   const c = cv.getContext('2d')!

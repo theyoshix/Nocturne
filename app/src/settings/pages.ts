@@ -4,6 +4,7 @@ import { fromBee, listMenu, readList, sleeping } from '../actions'
 import { sure } from '../ask'
 import { backend, type Audio, type Device, type Invite, type Options, type Phone } from '../backend'
 import { cropWall, lay, wall as wallAt } from '../crop'
+import { designs } from '../designs'
 import { $, $$, el, html, icon, many, PATHS, tell } from '../dom'
 import { PRESETS, room, small } from '../eq'
 import { preset, presets, savePreset, setEq, wearPreset } from '../eqedit'
@@ -310,6 +311,8 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('Scale', '', pref('zoom'), (b) => slider(b, { min: 0.8, max: 1.5, step: 0.05, say: (v) => `${Math.round(v * 100)}%`, mark: 1 }), { under: true, also: 'zoom scale font text bigger interface' }),
         row('Animations', '', pref('glide'), (b) => choice(b, [['on', 'On'], ['windows', 'Match Windows'], ['off', 'Off']]), { under: true, also: 'animation motion reduce' }),
         row('Cover light', 'The playing cover colors the panes and the room.', pref('coverLight'), toggle, { also: 'album art color accent glow tint ambient' }),
+        row('Now playing', '', pref('design'), (b) => choice(b, designs), { under: true, also: 'design style player orrery eyepiece star chart rainy window' }),
+        row('Matching panes', 'Hologram and LoFi only.', pref('dressed'), toggle, { also: 'theme style design rain glass version room' }),
         row('Corners', '', pref('corners'), (b) => choice(b, [['look', 'Default'], ['round', 'Round'], ['soft', 'Soft'], ['chamfer', 'Chamfer'], ['notch', 'Notch'], ['scoop', 'Scoop'], ['ticket', 'Ticket'], ['brackets', 'Brackets']]), { under: true, also: 'corner shape edge border radius rounded bevel' }),
       ] },
       { title: 'Background', wide: true, rows: [

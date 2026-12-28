@@ -1,0 +1,8 @@
+/* Now playing's designs: what's left to the page. The rest is drawn. */
+.k-play.designed { position: relative; > .scene { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; } .nexts { position: absolute; inset: 0; pointer-events: none; button { position: absolute; border-radius: 50%; pointer-events: auto; &:hover { box-shadow: 0 0 0 2.5px var(--hover-edge), 0 0 18px var(--glow); } } }
+  .art { background: none; box-shadow: none; img { opacity: 0; } &:hover { box-shadow: 0 0 0 2.5px var(--hover-edge); } } &.round .art { border-radius: 50%; } .wv canvas { visibility: hidden; } &.turns .wv { cursor: ew-resize; touch-action: none; input { pointer-events: none; } }
+  /* On something that's dark whatever the look is, the words have to go with that. */
+  &.on-dark { --text: var(--stage-text); --dim: var(--stage-dim); --accent: var(--stage-lit); --star: var(--stage-lit); --love: var(--stage-lit); --line: var(--stage-line); color: var(--text); .tx, .tt { text-shadow: 0 1px 4px var(--stage), 0 0 2px var(--stage); } .tri button { background: var(--stage-shade); } }
+  &[data-design=rainy] .tt { color: var(--stage-text); }
+  &[data-design=rainy] { --accent: var(--lit); --star: var(--lit); --love: var(--lit); --on-accent: var(--house); .tri button:nth-child(2) { background: var(--lit); color: var(--house); box-shadow: 0 0 26px -4px var(--lit); &:hover { background: var(--text); } } }
+}

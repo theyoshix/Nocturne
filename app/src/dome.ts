@@ -17,6 +17,8 @@ export const isRoom = (s: string): s is Room => s in ROOMS
 const PLACE = { x: 0.2625, y: 0.89, w: 0.066, h: 0.142 }
 const load = async (src: string) => { const i = new Image(); i.src = src; await i.decode(); return i }
 
+/** Hears when the room's been painted. */
+export const onRoom = new Set<() => void>()
 let turn = 0, lit = ''
 /** Lights the room, if it isn't in these colors already. The room before fades out over it, and nothing's left running after that. */
 export async function dome(box: HTMLElement, which: Room) {
@@ -51,8 +53,8 @@ export async function dome(box: HTMLElement, which: Room) {
   c.globalAlpha = HOT; c.drawImage(sheet, 0, H * 2, W, H, 0, 0, W, H)
   one.width = 0
   const before = [...box.children]
-  if (!box.querySelector('.dome') || !moves() || document.hidden) return box.replaceChildren(cv)
-  box.append(cv)
+  if (!box.querySelector('.dome') || !moves() || document.hidden) { box.replaceChildren(cv); return onRoom.forEach((f) => f()) }
+  box.append(cv); onRoom.forEach((f) => f())
   const done = () => { for (const b of before) b.remove() }
   cv.animate({ opacity: [0, 1] }, { duration: FADE, easing: 'ease-in-out' }).finished.then(done, done)
 }

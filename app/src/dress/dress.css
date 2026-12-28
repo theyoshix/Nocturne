@@ -1,0 +1,49 @@
+/* Versions of the panes that go with the room. See dress/index.ts. */
+.mp[data-stuff] { background: var(--panel); border-color: var(--edge); &:not(.held, .aim, .hit) { box-shadow: var(--at-sx, 0) var(--at-sy, 6px) 22px -5px var(--shade); }
+  > .lampsheen { position: absolute; inset: 0; pointer-events: none; } > .in { z-index: 1; } > .grip { position: relative; z-index: 1; }
+  > .lamprim { position: absolute; inset: 0; z-index: 4; pointer-events: none; padding: 2px; border-radius: inherit; corner-shape: inherit; mask: linear-gradient(var(--text) 0 0) content-box exclude, linear-gradient(var(--text) 0 0); } &.drawn > .lamprim { display: none; } }
+
+/* ==== Hologram: the observatory's instruments. Light thrown on glass, with everything measured. */
+[data-dress=hologram] .mp { --mark: linear-gradient(var(--lamp) 0 0); --faint: color-mix(in srgb, var(--lamp) 13%, transparent); --bracket: var(--mark) 0 0 / 11px 2px no-repeat, var(--mark) 0 0 / 2px 11px no-repeat, var(--mark) 100% 0 / 11px 2px no-repeat, var(--mark) 100% 0 / 2px 11px no-repeat, var(--mark) 0 100% / 11px 2px no-repeat, var(--mark) 0 100% / 2px 11px no-repeat, var(--mark) 100% 100% / 11px 2px no-repeat, var(--mark) 100% 100% / 2px 11px no-repeat;
+  &:not(.drawn) { border-radius: 18px; corner-shape: bevel; } border-width: 1px;
+  /* A second line inside the first, and a small lamp at each corner that throws the picture. */
+  > .lampsheen::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 10px 10px, var(--text) 0 1.6px, color-mix(in srgb, var(--lamp) 70%, transparent) 3px, transparent 12px), radial-gradient(circle at calc(100% - 10px) 10px, var(--text) 0 1.6px, color-mix(in srgb, var(--lamp) 70%, transparent) 3px, transparent 12px), radial-gradient(circle at 10px calc(100% - 10px), var(--text) 0 1.6px, color-mix(in srgb, var(--lamp) 70%, transparent) 3px, transparent 12px), radial-gradient(circle at calc(100% - 10px) calc(100% - 10px), var(--text) 0 1.6px, color-mix(in srgb, var(--lamp) 70%, transparent) 3px, transparent 12px); }
+  .grip { background: linear-gradient(90deg, color-mix(in srgb, var(--lamp) 24%, transparent), transparent 62%); border-bottom-color: var(--line); .what { padding-left: 24px; letter-spacing: .02em; } .shut { width: 46px; padding-right: 8px; } &::after { height: 100%; margin: 0 12px; background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 45px) 0 100% / 100% 10px no-repeat, repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 9px) 0 100% / 100% 5px no-repeat; } }
+  :is(.tl input, .tl button, .tl select) { border-radius: 7px; corner-shape: bevel; } }
+[data-dress=hologram] {
+  /* A catalog of stars: the one that's on is caught in the sights. */
+  :is(.k-songs, .k-booklet, .k-radio .log, .k-pods .eps) { background: repeating-linear-gradient(90deg, var(--faint) 0 1px, transparent 1px 88px); }
+  :is(.rw, .sg).on { background: var(--bracket), linear-gradient(90deg, color-mix(in srgb, var(--lamp) 34%, transparent), color-mix(in srgb, var(--lamp) 10%, transparent)); > span, .c-title small, .plus { color: var(--text); } .c-title { color: var(--text); } :is(.st, .ht) { color: var(--star-off); b, &.lit { color: var(--star); } } }
+  .rw img, .hr img, .hp img { border-radius: 50%; }
+  /* Plates, held at their corners. */
+  .k-booklet .cv { border-radius: 0; padding: 5px; box-shadow: none; background: var(--bracket); &:hover { box-shadow: 0 0 16px var(--glow); } } .k-booklet .rl { background: repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 10px) 0 0 / 5px 100% no-repeat; }
+  /* Lenses in a tray. */
+  :is(.k-lists, .k-wants) .mo { border-radius: 50%; box-shadow: 0 0 0 1.5px var(--edge), 0 0 0 5px var(--lens), 0 0 0 6px var(--line); i { right: 50%; translate: 50% 0; } } :is(.k-lists, .k-wants) .pc { text-align: center; b { margin-top: 10px; } &:hover .mo { box-shadow: 0 0 0 1.5px var(--hover-edge), 0 0 0 5px var(--lens), 0 0 0 7px var(--hover-edge); } &[aria-pressed=true] .mo { box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px var(--lens), 0 0 0 8px var(--accent); } } :is(.k-lists, .k-wants) .pl { padding-top: 16px; gap: 18px 16px; }
+  /* Engraved scales. */
+  .k-browse .ty, .k-cascade .cl { border-radius: 10px; corner-shape: bevel; background: repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 12px) 0 0 / 5px 100% no-repeat, var(--sunk); } .ln { border-radius: 6px; corner-shape: bevel; &::after { height: 3px; background: repeating-linear-gradient(90deg, var(--amount) 0 3px, transparent 3px 5px); } &[aria-pressed=true] { background: var(--bracket), color-mix(in srgb, var(--lamp) 30%, transparent); color: var(--text); } } .al img { border-radius: 0; }
+  .k-wall { background: linear-gradient(var(--line) 0 0) 0 calc(100% - 32px) / 100% 1px no-repeat, repeating-linear-gradient(0deg, var(--faint) 0 1px, transparent 1px 40px); .no { border-radius: 5px; corner-shape: bevel; } }
+  /* Rings of a chart, from a point under the horizon. */
+  :is(.k-ridge, .k-tempo, .k-eq .graph) { background: repeating-radial-gradient(circle at 50% 130%, var(--faint) 0 1px, transparent 1px 46px); }
+  :is(.k-stars, .k-history .cal, .k-lunaris) { background: repeating-radial-gradient(circle at 50% 50%, var(--faint) 0 1px, transparent 1px 74px), linear-gradient(var(--faint) 0 0) 50% 0 / 1px 100% no-repeat, linear-gradient(var(--faint) 0 0) 0 50% / 100% 1px no-repeat; }
+  .k-tonight { .tk { background: repeating-linear-gradient(transparent 0 calc(var(--at-lh) - 4px), var(--line) calc(var(--at-lh) - 4px) calc(var(--at-lh) - 3px), transparent calc(var(--at-lh) - 3px) var(--at-lh)) 0 1px / 100% calc(var(--at-lh) * var(--at-lanes)) no-repeat; } .bk { border-radius: 8px; corner-shape: bevel; &.live { box-shadow: 0 0 18px var(--glow); } } }
+  .k-board { :is(.dp, button) { border-radius: 8px; corner-shape: bevel; } .dp { background: linear-gradient(var(--lamp) 0 0) 0 0 / 3px 100% no-repeat padding-box, linear-gradient(90deg, color-mix(in srgb, var(--lamp) 16%, transparent), var(--board) 60%) padding-box; } }
+  /* The dial's a barrel, darker where it turns away. */
+  .k-radio .dial .band { box-shadow: inset 60px 0 50px -40px var(--lens), inset -60px 0 50px -40px var(--lens); } .lg { border-radius: 50%; } .k-radio .sta b { color: var(--text); } :is(.sn, .fc) { border-radius: 10px !important; corner-shape: bevel; }
+  .k-vis { &::after { content: ''; position: absolute; inset: 8px; pointer-events: none; background: var(--bracket); } }
+  /* Words in a beam, thrown up from below. */
+  .k-lyrics { background: conic-gradient(from -32deg at 50% 112%, transparent, color-mix(in srgb, var(--lamp) 20%, transparent) 32deg, transparent 64deg); .lines > button.on { background: linear-gradient(90deg, var(--lamp), transparent 70%) 0 100% / 100% 1.5px no-repeat; text-shadow: 0 0 18px var(--glow); } }
+}
+
+/* ==== LoFi: dark window glass on a rainy night. The glass, its rain and its edge are drawn (see rain.ts), and what's on is a window with the light on. */
+[data-dress=lofi] .mp { --glowing: color-mix(in srgb, var(--lit) 60%, transparent); --panes: repeating-linear-gradient(90deg, var(--lit) 0 4px, transparent 4px 6px); --unlit: repeating-linear-gradient(90deg, color-mix(in srgb, var(--text) 13%, transparent) 0 4px, transparent 4px 6px);
+  border: 0; border-radius: 0; background: none; &:not(.held, .aim, .hit) { box-shadow: none; } &::before { display: none; }
+  > .rainglass { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; } > .in { margin: 0 4px 4px; }
+  > .grip { background: none; border: 0; text-shadow: 0 1px 4px var(--house); .what { padding-left: 18px; } &::after { background: none; } } &.hit > .grip { background: var(--drop); } }
+[data-dress=lofi] {
+  :is(.rw, .sg).on { background: linear-gradient(90deg, var(--selected-a), var(--selected-b)); box-shadow: inset 3px 0 0 var(--lit), 0 0 26px -8px var(--glowing); .c-title, .n + span { text-shadow: 0 0 14px var(--glowing); } :is(.st, .ht) { color: var(--star-off); b, &.lit { color: var(--star); } } }
+  :is(.ln, .hr)::after, .k-history .src i { height: 5px; background: var(--panes); } .ln[aria-pressed=true] { box-shadow: inset 3px 0 0 var(--lit); }
+  .c-plays:not(button) { align-self: stretch; display: grid; place-content: center end; padding-bottom: 5px; background: var(--panes) right calc(58px - var(--at-w, 0) * 6px) bottom 4px / calc(var(--at-w, 0) * 6px) 5px no-repeat, var(--unlit) 100% calc(100% - 4px) / 58px 5px no-repeat; }
+  .mp :is(.rw img, .mo, .cv, .cv img, .al img, .bk, .dp, .hr img, .hp img, .lg, .art) { border-radius: 0; } :is(.k-lists, .k-wants) .mo, .k-booklet .cv { box-shadow: 0 0 0 3px var(--house); } :is(.k-lists, .k-wants) .pc { &:hover .mo { box-shadow: 0 0 0 3px var(--hover-edge); } &[aria-pressed=true] .mo { box-shadow: 0 0 0 3px var(--lit), 0 0 18px var(--glowing); } }
+  .k-lyrics .lines > button.on { text-shadow: 0 0 16px var(--glowing), 0 0 3px var(--glowing); } .k-tonight .bk.live { box-shadow: 0 0 20px -2px var(--glowing); } .k-radio .sign.lit { box-shadow: 0 0 20px var(--glowing); }
+  .k-play .tri button:nth-child(2) { background: var(--lit); color: var(--house); box-shadow: 0 0 26px -4px var(--glowing); &:hover { background: var(--text); } }
+}

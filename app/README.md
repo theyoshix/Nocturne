@@ -47,6 +47,10 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
   and `src/theme/index.ts` lets the playing cover color the panes (Settings > Look > Cover light, on to begin with)
 - `src/dome.ts` has the rooms behind Hologram and LoFi, whose own lamps take the colors of the cover. `scripts/relight.py` makes the two files of each
   from three pictures of the same room, with its lights off, the main ones on, and the others on
+- `src/designs/`: other ways for Now playing to look (Settings > Look > Now playing). A design draws behind the pane's own names and buttons, round where
+  the cover and the song's shape are, so it works at any size. `glass.ts` has the observatory's instruments, `rainy.ts` LoFi's rainy window.
+- `src/dress/`: a version of every pane for Hologram and for LoFi (Settings > Look > Matching panes). `index.ts` says what each pane's made of and where the
+  lamps are in each picture, `dress.css` has the shapes, `rain.ts` draws LoFi's rainy glass, and `src/theme/stuff.ts` has the colors.
 - `src/experiments/`: things being tried out, off to begin with (Settings > Experiments). `frames.ts` has outlines that aren't boxes, and says how to
   take them out again
 - There's no bar along the bottom: panes, arrangements and looks are on the right-click menu, which every pane's own menu ends with

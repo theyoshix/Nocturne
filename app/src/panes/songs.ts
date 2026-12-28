@@ -41,7 +41,7 @@ export function songs(box: HTMLElement, ridge = false): View {
     h: H,
     make(i) {
       const t = lib.items[i]
-      const r = el`<div class="rw" role="option"><img alt="" src="${cover(t.album)}">${cols.map((c) => html`<span class="c-${c}">${c === 'rating' ? marks(t) : slight && c === 'title' ? html`<b>${t.title}</b><small>${t.artist}</small>` : value(t, c)}</span>`)}${ridge && html`<i class="hs"></i>`}<button class="plus" tabindex="-1" aria-label="Play ${t.title} next" title="Play next">${icon.add}</button>${ridge && html`<u></u>`}</div>`
+      const r = el`<div class="rw" role="option"><img alt="" src="${cover(t.album)}">${cols.map((c) => html`<span class="c-${c}" ${c === 'plays' && html`style="--at-w:${Math.min(10, Math.ceil(Math.log2(t.plays + 1) * 1.3))}"`}>${c === 'rating' ? marks(t) : slight && c === 'title' ? html`<b>${t.title}</b><small>${t.artist}</small>` : value(t, c)}</span>`)}${ridge && html`<i class="hs"></i>`}<button class="plus" tabindex="-1" aria-label="Play ${t.title} next" title="Play next">${icon.add}</button>${ridge && html`<u></u>`}</div>`
       r.onclick = (e) => {
         if (quiet || marked(e, t)) return
         at = i

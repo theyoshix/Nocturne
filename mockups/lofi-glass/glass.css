@@ -1,0 +1,28 @@
+@font-face { font-family: 'Saira Semi Condensed'; font-weight: 400; src: url(../../app/node_modules/@fontsource/saira-semi-condensed/files/saira-semi-condensed-latin-400-normal.woff2); }
+@font-face { font-family: 'Saira Semi Condensed'; font-weight: 600; src: url(../../app/node_modules/@fontsource/saira-semi-condensed/files/saira-semi-condensed-latin-600-normal.woff2); }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #0d0a12; }
+body { font: 400 17px/1.25 'Saira Semi Condensed', sans-serif; color: #fff4e8; user-select: none; --lit: #ffcf8f; --dim: #cfc3cb; }
+button { all: unset; box-sizing: border-box; cursor: pointer; } svg { fill: currentColor; display: block; }
+#room { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#bar { position: fixed; z-index: 5; top: 0; left: 50%; translate: -50% 0; height: 46px; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: #120e18e6; border-radius: 0 0 10px 10px; }
+#bar button { height: 30px; padding: 0 12px; border-radius: 6px; color: var(--dim); display: flex; align-items: center; } #bar button:hover { color: #fff; background: #ffffff18; } #bar [aria-pressed=true] { color: #1a1016; background: var(--lit); font-weight: 600; } .seg, #covers { display: flex; gap: 5px; } #covers button { padding: 0; width: 32px; height: 32px; overflow: hidden; } #covers canvas { width: 32px; height: 32px; } #covers [aria-pressed=true] { box-shadow: 0 0 0 2.5px var(--lit); }
+main { position: fixed; inset: 56px 14px 14px; display: grid; gap: 10px; grid-template: 'songs lyrics' 1fr 'songs lists' 1fr 'play play' 178px / 1.65fr 1fr; }
+#songs { grid-area: songs; } #lyrics { grid-area: lyrics; } #lists { grid-area: lists; } #play { grid-area: play; }
+.pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.pane > canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+.pane > :not(canvas) { position: relative; z-index: 1; }
+.pane > h1 { font: 600 18px/1 'Saira Semi Condensed'; padding: 17px 20px 11px; text-shadow: 0 1px 4px #0a0810; }
+.pane .body { flex: 1; min-height: 0; overflow: hidden; }
+.row { display: grid; grid-template-columns: 40px 1.5fr 1.1fr 1.1fr 116px 56px; gap: 14px; align-items: center; height: 47px; margin: 0 12px; padding: 0 12px; cursor: pointer; color: var(--dim); }
+.row canvas { width: 36px; height: 36px; } .row > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row b { font-weight: 600; font-size: 18px; color: #fff4e8; } .row > :last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.row.head { height: 30px; cursor: default; font-size: 16px; } .row:not(.head):hover { background: #ffffff14; }
+/* The one that's on is a window with the light on. */
+.row.on { color: #ffe9cb; background: linear-gradient(90deg, #ffcf8f52, #ffcf8f1c 70%, #ffcf8f0a); box-shadow: inset 3px 0 0 var(--lit), 0 0 34px -6px #ffb86a70; } .row.on b { color: #fff; text-shadow: 0 0 14px #ffc27acc; }
+.wins { display: flex; gap: 3px; } .wins i { width: 6px; height: 9px; background: #ffffff20; } .wins i.y { background: var(--lit); box-shadow: 0 0 6px #ffb86a80; }
+#lyrics .body { padding: 6px 22px; } #lyrics p { font-size: 21px; line-height: 1.2; padding: 6px 0; color: var(--dim); } #lyrics p.on { font-size: 25px; font-weight: 600; color: #fff; text-shadow: 0 0 16px #ffc27a, 0 0 3px #ffc27a90; }
+#lists .body { padding: 2px 20px 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 18px; align-content: start; } .pl { cursor: pointer; } .pl canvas { width: 100%; aspect-ratio: 1; display: block; } .pl:hover canvas { outline: 3px solid #fff4e8; } .pl b { display: block; font-weight: 600; margin: 7px 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#play .body { display: grid; grid-template: 'art tx tri' auto 'art wv wv' 1fr 'art tt tt' auto / auto 1fr auto; column-gap: 20px; padding: 15px 20px 11px 17px; overflow: visible; }
+.art { grid-area: art; width: 150px; height: 150px; } .art canvas { width: 100%; height: 100%; outline: 3px solid #0b0910; } .tx { grid-area: tx; min-width: 0; } .tx h2 { font: 600 32px/1.1 'Saira Semi Condensed'; text-shadow: 0 1px 5px #0a0810; } .tx p { color: var(--lit); }
+.tri { grid-area: tri; display: flex; gap: 10px; align-items: center; } .tri button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: #0b0a16a0; box-shadow: inset 0 0 0 1.5px #ffffff40; } .tri svg { width: 20px; } .tri [data-play] { width: 54px; height: 54px; background: var(--lit); color: #21131a; box-shadow: 0 0 26px -2px #ffb86aa0; } .tri button:hover { background: #fff; color: #21131a; }
+.wv { grid-area: wv; position: relative; cursor: pointer; } .wv canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; } .tt { grid-area: tt; display: flex; justify-content: space-between; padding-top: 4px; font-variant-numeric: tabular-nums; }

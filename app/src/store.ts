@@ -6,6 +6,7 @@ import type { Part } from './crop'
 import { tell } from './dom'
 import { ten } from './eq'
 import type { Frame } from './experiments/frames'
+import type { DesignId } from './designs'
 import type { SortKey } from './library'
 import type { Luna } from './lunaris'
 import type { SceneId } from './visual'
@@ -47,6 +48,10 @@ export interface Prefs {
   corners: 'look' | Corners
   /** An experiment: see experiments/frames.ts. */
   frame: Frame; apart: boolean
+  /** What Now playing's drawn as: see designs/. `plain` is as it comes. */
+  design: DesignId
+  /** Every pane has a version of its own for the look that's worn: see dress/. */
+  dressed: boolean
   /** The playing cover lights the panes and the room, see theme/index.ts. */ coverLight: boolean
   /** The small window: which one, whether it goes see-through when left alone, after how long and how far, and whether the mouse goes through it. */
   tiny: 'slim' | 'mini'; fade: boolean; fadeAfter: number; fadeTo: number; through: boolean
@@ -89,7 +94,7 @@ export const PREFS: Prefs = {
   click: 'play', taps: 1, start: 'pause', shuffle: 'songs', favor: 'none', spread: true, dj: 'off', curve: 'ear', step: 5, skip: 10, ignore: 'the, a, an', presets: [],
   eqSpan: 12, eqLock: false, eqLive: true, eqOther: null, eqSlot: 'A', eqEach: false, eqBy: {}, scene: 'look', walls: [], wall: '', wallBlur: 0, wallDim: 30, wallFit: 'fill', wallAt: 'center', wallCrops: {}, inks: [],
   podSpeed: 1, podBack: 15, podAhead: 30, podAfter: 'stop', podTidy: false, podLook: false,
-  stageFit: 'auto', stageWore: {}, late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], zoom: 1, rays: true, drip: true, glide: 'on', corners: 'look', frame: 'off', apart: false, coverLight: true, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, peek: false, pose: '', roams: false, sitSize: 1, stripSits: true, outfit: 'auto', perch: false, perchOn: 'play', perchAt: 0.58, pal: '-', palOn: 'play', palAt: 0.36, mascot: '', before: { look: 'hologram', scene: 'look' }, hall: 'cover', hallFlat: false, vocals: 0, singer: false, hdr: true, hdrMost: 0.7, vis: 'spectrum', visRing: false, visStereo: false, visCover: false, taskbar: true, keys: {},
+  stageFit: 'auto', stageWore: {}, late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], zoom: 1, rays: true, drip: true, glide: 'on', corners: 'look', frame: 'off', apart: false, design: 'plain', dressed: false, coverLight: true, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, peek: false, pose: '', roams: false, sitSize: 1, stripSits: true, outfit: 'auto', perch: false, perchOn: 'play', perchAt: 0.58, pal: '-', palOn: 'play', palAt: 0.36, mascot: '', before: { look: 'hologram', scene: 'look' }, hall: 'cover', hallFlat: false, vocals: 0, singer: false, hdr: true, hdrMost: 0.7, vis: 'spectrum', visRing: false, visStereo: false, visCover: false, taskbar: true, keys: {},
   luna: { from: 'here', here: '', other: '', way: 'openai', models: {}, can: { search: 'on', lists: 'ask', queue: 'ask', play: 'ask' }, review: true, remember: false },
   arts: [], art: '', artCrops: {}, artMoves: 'talk', convert: { to: 'flac', kbps: 256, folder: '' },
 }
@@ -128,6 +133,8 @@ export function load(audio: Audio, options: Options, prefs: Partial<Prefs> & { f
   if (prefs.favour && !prefs.favor) prefs.favor = prefs.favour
   if (prefs.move === 'off' && !prefs.glide) prefs.glide = 'off'
   if (prefs.backdrop === false && !prefs.scene) prefs.scene = 'plain'
+  // Four designs of Now playing didn't stay.
+  if (['kit', 'lights', 'table', 'sketch'].includes(prefs.design ?? '')) prefs.design = 'rainy'
   // Her picture ended at the hips once.
   if (prefs.artCrops?.['']) { const { '': was, ...rest } = prefs.artCrops, all = was.body.w > 0.998 && was.body.h > 0.998, on = ({ x, y, w, h }: Part): Part => ({ x: (10 + x * 640) / 635, y: Math.max(0, (y * 710 - 10) / 1490), w: Math.min(1, (w * 640) / 635), h: (h * 710) / 1490 }); prefs.artCrops = { ...rest, her: { body: all ? was.body : on(was.body), face: on(was.face) } } }
   // Presets had ten bands once.

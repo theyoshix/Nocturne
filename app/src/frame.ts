@@ -3,6 +3,9 @@
 import { backdrop, rays, words } from './backdrop'
 import { backend } from './backend'
 import { $, $$, clamp, el, follow, icon } from './dom'
+import { designItems } from './designs'
+import { onRoom } from './dome'
+import { dressUp, roomChanged, shineOn } from './dress'
 import { framed } from './experiments/frames'
 import { oozes } from './slime'
 import { lib } from './library'
@@ -14,7 +17,7 @@ import { PANES, type Kind } from './panes'
 import type { View } from './panes/view'
 import { player } from './player'
 import { changed, moves } from './store'
-import { onColors, tint } from './theme'
+import { inkOf, onColors, tint } from './theme'
 
 type Rect = { x: number; y: number; w: number; h: number }
 type Part = [left: number, top: number, right: number, bottom: number]
@@ -46,11 +49,11 @@ export function frame(root: HTMLElement) {
   let set = 'Browser', narrow = false, top = 10, W = 0, H = 0, big: { p: Pane; r: Rect } | null = null, ready = false, resting = false
   const shown = () => [...P.values()].filter((p) => p.on), rect = ({ x, y, w, h }: Rect): Rect => ({ x, y, w, h })
   const sizeOf = (p: Pane) => `${p.box.offsetWidth} ${p.box.offsetHeight}`
-  const hear = (p: Pane, ...what: (keyof View)[]) => { for (const w of what) { if (w === 'size') p.told = sizeOf(p); p.view[w]?.() } }
+  const hear = (p: Pane, ...what: (keyof View)[]) => { for (const w of what) { if (w === 'size') p.told = sizeOf(p); inkOf(p.e); p.view[w]?.(); inkOf() } }
   const place = (p: Pane) => Object.assign(p.e.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` })
   const small = [perch(area), perch(area, true)], WHERE = ['perch', 'perchOn', 'perchAt', 'sitSize', 'outfit', 'pal', 'palOn', 'palAt']
   changed.add((kind, k) => { if (kind === 'prefs' && WHERE.includes(String(k))) for (const s of small) s.fresh() })
-  const light = () => { for (const s of small) s.on(resting ? [] : big ? [big.p] : shown()); rays(cv, area.clientWidth, area.clientHeight, narrow ? [] : shown().map((p) => ({ ...rect(p), held: p.e.classList.contains('held') }))) }
+  const light = () => { shineOn(shown(), back, area); for (const s of small) s.on(resting ? [] : big ? [big.p] : shown()); rays(cv, area.clientWidth, area.clientHeight, narrow ? [] : shown().map((p) => ({ ...rect(p), held: p.e.classList.contains('held') }))) }
 
   // ---- panes
   function pane(k: Kind): Pane {
@@ -60,7 +63,7 @@ export function frame(root: HTMLElement) {
     const e = el`<article class="mp" data-p="${k}" aria-label="${name}" hidden><header class="grip"><button class="what" aria-haspopup="dialog" title="Change pane">${name}<i></i></button><span class="here">Drop here to trade places</span><button class="full" aria-label="Maximize" title="Maximize">${icon.grow}</button><button class="shut" aria-label="Close ${name}" title="Close">${icon.close}</button></header><div class="in k-${k}"></div><i class="ex"></i><i class="ey"></i><i class="ec"></i></article>`
     area.append(e); framed(e); oozes($('.grip', e), 'title'); oozes(e, 'foot')
     const box = $('.in', e), p: Pane = { k, e, box, view: PANES[k].make(box), on: false, told: '', x: 0, y: 0, w: 0, h: 0 }
-    P.set(k, p)
+    P.set(k, p); dressUp([p])
     // Not twice for the same size: laying it out again replaces its covers, and the browser gives up on moving things that are replaced.
     new ResizeObserver(() => { if (p.on && box.offsetWidth && p.told !== sizeOf(p)) hear(p, 'size') }).observe(box)
     e.addEventListener('pointerdown', () => { e.style.zIndex = String(++top) }, true)
@@ -71,7 +74,7 @@ export function frame(root: HTMLElement) {
     const g = $('.grip', e)
     g.ondblclick = (v) => { if (!(v.target as Element).closest('button')) grow() }
     g.onpointerdown = (v) => carry(v, p)
-    onMenu(g, () => { const sits = small.map((s, i) => (s.can(p.k) || s.sits(p.k)) && { say: `${s.name} sits here`, on: s.sits(p.k), run: () => seat(i > 0, s.sits(p.k) ? '' : p.k) }).filter((x) => !!x); return { items: narrow ? sits : [{ say: big?.p === p ? 'Restore' : 'Maximize', run: grow }, { say: `Close ${name}`, run: away }, ...sits] } })
+    onMenu(g, () => { const sits = small.map((s, i) => (s.can(p.k) || s.sits(p.k)) && { say: `${s.name} sits here`, on: s.sits(p.k), run: () => seat(i > 0, s.sits(p.k) ? '' : p.k) }).filter((x) => !!x); return { items: narrow ? sits : [{ say: big?.p === p ? 'Restore' : 'Maximize', run: grow }, { say: `Close ${name}`, run: away }, ...(p.k === 'play' ? [{ say: 'Design', more: designItems }] : []), ...sits] } })
     for (const [q, x, y] of [['.ex', true, false], ['.ey', false, true], ['.ec', true, true]] as const) $(q, e).onpointerdown = (v) => stretch(v, p, x, y)
     return p
   }
@@ -278,12 +281,16 @@ export function frame(root: HTMLElement) {
   lib.subs.add(() => { if (!resting) for (const p of shown()) hear(p, 'fresh') })
   lib.learned.add(() => { if (!resting) for (const p of shown()) hear(p, 'learned') })
   lib.marked.add(() => { if (!resting) for (const p of shown()) hear(p, 'marks') })
-  onColors(() => { if (!ready || resting) return; backdrop(back); for (const p of shown()) hear(p, 'skin'); light() })
+  onRoom.add(() => { if (!resting) { roomChanged(back); shineOn(shown(), back, area) } })
+  /** Another look, or another version of the panes. */
+  const wear = () => { if (!dressUp(P.values())) return; roomChanged(back); if (!resting) for (const p of shown()) hear(p, 'size', 'skin') }
+  changed.add((kind, k) => { if (kind === 'prefs' && (k === 'dressed' || k === 'design')) { wear(); light() } })
+  onColors(() => { if (!ready || resting) return; wear(); backdrop(back); for (const p of shown()) hear(p, 'skin'); light() })
 
   const size = () => {
     const w = area.clientWidth, h = area.clientHeight
     if (!w || h < 100 || (w === W && h === H)) return
-    W = w; H = h
+    W = w; H = h; roomChanged(back)
     narrow = w < 640
     root.classList.toggle('narrow', narrow)
     // Every arrangement is kept as parts of the window, so a new size is just the same parts again.

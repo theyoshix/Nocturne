@@ -1,5 +1,6 @@
 // Now playing, and the words.
 import { covers, marked, marks, nowMenu, stationMenu, stopping } from '../actions'
+import { designed, designItems } from '../designs'
 import { $, el, fit, icon, time } from '../dom'
 import { cover, lib } from '../library'
 import { onMenu, openMenu, type Item } from '../menu'
@@ -29,13 +30,14 @@ export function play(box: HTMLElement): View {
   big.onclick = () => ACTS.hall?.run(); $('.mix', box).append(big)
   prev.onclick = () => player.go(-1); pp.onclick = () => player.toggle(); next.onclick = () => player.go(1)
   oozes(art, 'cover')
+  const scene = designed(box)
   const give = $('.gv', box)
   give.onclick = (e) => { if (player.track) marked(e, player.track) }
   const given = () => { const t = player.track; give.innerHTML = t ? marks(t).html : '' }
   pos.oninput = () => player.seek((Number(pos.value) / 1000) * (player.track?.duration ?? 0))
   art.onclick = () => { const t = player.track; if (player.live) openMenu(stationMenu(player.live.s), art); else if ((player.pod || player.guest) && t) openMenu(nowMenu(t), art); else if (t) openMenu({ items: [{ say: 'Show this album', run: () => lib.only('album', t.album) }, ...covers(t.album)] }, art) }
   means(art, () => (player.mine ? { is: 'album', v: player.mine.album } : null))
-  onMenu(box, () => (player.track ? { ...nowMenu(player.track), by: art } : null))
+  onMenu(box, () => { const m = player.track && nowMenu(player.track); return m ? { ...m, items: [...m.items, '-', { say: 'Design', more: designItems }], by: art } : { items: designItems() } })
 
   // ---- a new song's entrance: its cover forms out of light, its title settles letter by letter, and its shape is drawn from the left. It's
   // over in under a second, and then nothing's left running.
@@ -43,7 +45,7 @@ export function play(box: HTMLElement): View {
   let last = -1, titled = 0, swept = 0, waits = 0, going = 0, title = ''
   const enter = (img: HTMLImageElement) => {
     titled = performance.now(); swept = 0; waits = titled + 2500
-    if (!img.hidden) void img.decode().then(() => img.animate([{ opacity: 0, filter: 'brightness(2.6) saturate(.3) blur(16px)', scale: '1.12' }, { opacity: 1, filter: 'brightness(1.7) saturate(.8) blur(5px)', scale: '1.05', offset: 0.45 }, { opacity: 1, filter: 'none', scale: '1' }], { duration: 680, easing: 'cubic-bezier(.2, 0, .2, 1)' }), () => {})
+    if (!img.hidden && !scene.on) void img.decode().then(() => img.animate([{ opacity: 0, filter: 'brightness(2.6) saturate(.3) blur(16px)', scale: '1.12' }, { opacity: 1, filter: 'brightness(1.7) saturate(.8) blur(5px)', scale: '1.05', offset: 0.45 }, { opacity: 1, filter: 'none', scale: '1' }], { duration: 680, easing: 'cubic-bezier(.2, 0, .2, 1)' }), () => {})
     begin(); going ||= requestAnimationFrame(step)
   }
   /** The shape may only be known a moment later. */
@@ -66,6 +68,7 @@ export function play(box: HTMLElement): View {
   let drawn = ''
   const draw = (force = false) => {
     const t = player.track
+    if (scene.draw(force)) { drawn = ''; return }
     if (!cv.offsetWidth) return
     if (player.live) return scale(force)
     if (player.pod) return ruler(force)
@@ -113,6 +116,7 @@ export function play(box: HTMLElement): View {
     c.fillStyle = ink('wave-head'); c.fillRect(f * w - 1, 0, 2.5, h)
   }
   shapeSubs.add((id) => { if (id === player.mine?.id) { begin(); draw(true) } })
+  changed.add((kind, k) => { if (kind === 'prefs' && k === 'design') { scene.moved(); draw(true) } })
   const sing = () => { const s = words.lines[lineNow()]?.text ?? ''; if (line.textContent !== s) line.textContent = s; plan() }
   const plan = due(box, () => sing())
   wordSubs.add(sing)
@@ -152,7 +156,7 @@ export function play(box: HTMLElement): View {
     getWords(); tick()
   }
   how.onclick = () => { if (player.last || player.sleepAt) openMenu({ items: (stopping() as { more(): Item[] }).more() }, how) }
-  return { tick, track, fresh: track, marks: given, size: () => draw(true), skin: () => draw(true) }
+  return { tick, track, fresh: track, marks: given, size: () => { if (scene.on) scene.moved(); else draw(true) }, skin: () => draw(true), rest: scene.rest }
 }
 
 export function lyrics(box: HTMLElement): View {
