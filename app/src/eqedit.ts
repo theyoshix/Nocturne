@@ -19,10 +19,11 @@ export const preset = () => presets().find((p) => p.pre === store.audio.eq_pre &
 
 // ---- changing it, and going back. Everything that changes the bands goes through here
 let undo: Shape[] = [], redo: Shape[] = [], was: Shape | null = null
-/** `keep` is false while something's still being dragged, so a drag is one step to undo. */
-export function setEq(v: Partial<Shape>, keep = true) {
+/** `keep` is false while something's still being dragged, so a drag is one step to undo. Changing it while it's off leaves it off: only `wake`,
+ *  for a preset or an import you picked, turns it on. */
+export function setEq(v: Partial<Shape>, keep = true, wake = false) {
   was ??= structuredClone(now())
-  setAudio({ ...(v.bands && { bands: v.bands }), ...(v.pre !== undefined && { eq_pre: v.pre }), eq_on: true }, keep)
+  setAudio({ ...(v.bands && { bands: v.bands }), ...(v.pre !== undefined && { eq_pre: v.pre }), eq_on: wake || store.audio.eq_on }, keep)
   if (!keep || same(was, now())) return
   undo = [...undo.slice(-99), was]; redo = []; was = structuredClone(now())
 }
@@ -31,7 +32,7 @@ export const undoEq = () => step(undo, redo), redoEq = () => step(redo, undo)
 // Another device, another sound: there's nothing to go back to.
 changed.add((kind, k) => { if (kind === 'audio' && k === 'device' && store.prefs.eqEach) { undo = []; redo = []; was = null } })
 export const toggleEq = () => { setAudio({ eq_on: !store.audio.eq_on }); tell(store.audio.eq_on ? 'Equalizer on.' : 'Equalizer off.', false) }
-export const wearPreset = (p: Preset) => setEq({ bands: structuredClone(p.bands), pre: p.pre })
+export const wearPreset = (p: Preset) => setEq({ bands: structuredClone(p.bands), pre: p.pre }, true, true)
 /** The next preset along, or the one before. */
 export const nextPreset = (by: number) => { const l = presets(), i = l.findIndex((p) => p === preset()), p = l[(i + by + l.length) % l.length]; wearPreset(p); tell(`Equalizer: ${p.name}.`, false) }
 export const savePreset = () => void ask('Preset name', store.prefs.presets.some((p) => p === preset()) ? preset()!.name : '').then((name) => { if (name) setPrefs({ presets: [...store.prefs.presets.filter((p) => p.name !== name), { name, bands: structuredClone(store.audio.bands), pre: store.audio.eq_pre }] }) })
@@ -44,7 +45,7 @@ export function flip() {
 function take(text: string) {
   const r = readEq(text)
   if (!r) return tell('There’s no equalizer setting in that.')
-  setEq({ bands: r.bands, pre: r.pre })
+  setEq({ bands: r.bands, pre: r.pre }, true, true)
   tell(`${many(r.bands.length, 'band')} imported${r.lost ? `, ${many(r.lost, 'line')} skipped` : ''}.`, r.lost > 0)
 }
 const importing = (): Item[] => [{ say: 'From a file…', run: () => void backend.readText().then((t) => t !== null && take(t), oops) }, { say: 'From the clipboard', run: () => void backend.clipboard().then(take, oops) }]
@@ -237,7 +238,8 @@ export function equalizer() {
   // ---- over it
   const menu = (q: string, items: () => Item[]) => { const b = $(q, box); b.onclick = (e) => openMenu({ items: items() }, b, e.detail === 0) }
   menu('.pre', presetItems); menu('.lay', layouts); menu('.imp', importing); menu('.exp', exporting)
-  $('.eq-bar .sw', box).onclick = () => setAudio({ eq_on: !store.audio.eq_on })
+  // After a click it lets go of the keyboard, or Space for pausing would switch it back.
+  $('.eq-bar .sw', box).onclick = (e) => { setAudio({ eq_on: !store.audio.eq_on }); if (e.detail) (e.currentTarget as HTMLElement).blur() }
   $('.ab', box).onclick = flip; $('.un', box).onclick = undoEq; $('.re', box).onclick = redoEq
   $('.span', box).onclick = () => setPrefs({ eqSpan: span() === 12 ? 24 : span() === 24 ? 6 : 12 })
   box.addEventListener('keydown', (e) => {
