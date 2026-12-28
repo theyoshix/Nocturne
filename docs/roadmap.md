@@ -29,8 +29,22 @@ changing pitch (`stretch.rs`).
 3. Swap the bass over at the halfway point, so there's never two at once
 4. Songs with no steady beat get a plain crossfade, and albums stay as recorded
 
-The risk is `stretch.rs`: it was made for speech, and drums may smear. Try that before anything else. If it isn't good enough, play the
-songs slightly faster or slower with their pitch moving along, as a turntable does, which at 3% is hard to hear.
+Tried on 2026-12-28, with 118 clicks over a held chord:
+
+| | Hits lost or doubled | Off the beat |
+|---|---|---|
+| `stretch.rs` as it is, 3% either way | 2 lost faster, 5 doubled slower | up to 11 ms |
+| The same with longer pieces, for music | 0 lost faster, 8 doubled slower | up to 19 ms |
+
+Two drums that far apart can be heard as two, so it won't do for lining up beats. Changing the speed and letting the pitch move along, as a
+turntable does, keeps every hit whole and where it should be. 3% is half a semitone, and 6% a whole one. Start with that, prefer songs
+within 3%, and count the moved pitch when matching keys.
+
+How long it takes is counted in bars: 1, 2, 4 or 8. Short when both are singing or the keys clash, longer when there's room. One setting,
+**Mix length: Auto, Short, Long**. Make the same few transitions at every length first, and pick by ear.
+
+The rule: Mix is an option, and off to begin with. With it off, not one sample is different from today. With it on, nothing's touched outside
+the overlap and the few seconds of easing back. Both get a test that compares the sound sample by sample.
 
 ## 3. Vocal handoffs
 
