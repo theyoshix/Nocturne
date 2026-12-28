@@ -63,6 +63,16 @@ file for each song, for karaoke. It needs the vocal model, so it's only offered 
 
 Night OS or Terminals, the way Hologram and LoFi were made: one picture, a mask for what the cover lights, matching panes. Waits for pictures.
 
+## 6. Mascots that can do more
+
+Today only Lunaris has these, and her shapes are built into the scripts. In order, each with a section in [mascots.md](mascots.md) and pictures of Pip as the example:
+
+1. **More faces**, in a list of the mascot's own, with whichever they have. What's missing falls back to the usual or happy one, as it does now
+2. **Lying down to nap**
+3. **Changing clothes and stretching.** The hardest: every character's pictures are cut differently
+
+[pixel-mascots.md](pixel-mascots.md) is for people who'd like one in an app of their own.
+
 ## Later
 
 - A time machine: a date slider on the Yours map

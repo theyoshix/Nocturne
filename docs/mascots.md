@@ -9,6 +9,8 @@ mascot out of this drawing”*.
 [`example-mascot/`](example-mascot) is a finished one, Pip, to copy from. Pip is under the [MIT license](../LICENSE) like the code. Lunaris's
 pictures aren't, so please don't use them in yours.
 
+For a small one in an app of your own instead, see [pixel-mascots.md](pixel-mascots.md).
+
 ## Try the example
 
 You need [Python](https://www.python.org/) and this repo. From `app`:
