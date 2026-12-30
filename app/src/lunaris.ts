@@ -1,12 +1,12 @@
 // Lunaris: what she's asked, what she may do about it, and what she's told. A model can only ever call the few things listed under TOOLS.
 // None of them touches a file or a tag, and none deletes anything. Of the settings it's only what Nocturne shows, and a few about herself. Whatever she's not allowed to do she isn't even told about.
 import { cast, who } from './luna/who'
-import { backend, type Kind as Way, type Listen } from './backend'
+import { backend, type Kind as Way, type Listen, type Station } from './backend'
 import { long, many, tell, time } from './dom'
 import { apart, journey, onwards } from './journey'
 import { genreOf, lib, plainly, total, type SortKey, type Track } from './library'
 import { player } from './player'
-import { place as radioPlace, radio } from './radio'
+import { GENRES, place as radioPlace, places, radio } from './radio'
 import { sayRules, type List, type Op, type Field, type Smart } from './smart'
 import { GUIDE } from './luna/guide'
 import type { Kind } from './panes'
@@ -119,6 +119,19 @@ function one<T extends { name: string; also?: string }>(l: T[], name: string): T
   const n = plainly(name).replace(/ (pane|look|arrangement|station|podcast|visuali[sz]er|window)$/, '').trim(), is = l.map((x) => [x, plainly(x.name)] as const)
   if (!n) return null
   return (is.find(([, s]) => s === n) ?? is.find(([, s]) => s.startsWith(n)) ?? is.find(([, s]) => s.includes(n) || (s.length > 3 && n.includes(s))) ?? is.find(([x]) => plainly(x.also ?? '').includes(n)))?.[0] ?? null
+}
+/** Stations that were tuned in to from the directory, so asking for another gets another. */
+const tuned = new Set<string>()
+/** Looks for a station online: by genre and country as far as those can be made out, or else by its name. */
+async function stations(asked: string): Promise<Station[]> {
+  let q = ` ${plainly(clip(asked, 60)).replace(/[^\p{L}\p{N}&' -]/gu, ' ')} `, country = ''
+  for (const c of places()) { const p = ` ${plainly(radioPlace(c))} `; if (q.includes(p)) { country = c; q = q.replace(p, ' '); break } }
+  const all = q.replace(/\s+/g, ' ').trim(), bare = all.replace(/\b(radio|stations?|music|online|internet|some|from|in|the)\b/g, ' ').replace(/\s+/g, ' ').trim()
+  const find = async (words: string, tag: string) => (await backend.findStations({ q: words, tag, country, from: 0 }))[0]
+  const genre = GENRES.find(([n, t]) => plainly(n) === bare || t === bare || t.replace(/[ -]/g, '') === bare.replace(/[ -]/g, ''))
+  if (genre || !bare) return find('', genre?.[1] ?? '')
+  const named = await find(all, '')
+  return named.length ? named : find('', bare)
 }
 const IDS: Arg = { is: 'ids', say: 'Song ids from search_library, in the order they should play.', need: true }
 const TOOLS: Tool[] = [
@@ -253,8 +266,10 @@ const TOOLS: Tool[] = [
     if (off(what)) return refused(what)
     return luna.offer(a.when === 'now' ? playing(ids) : queueing(ids, a.when === 'next'), `${a.when === 'now' ? 'playing' : 'putting'} ${summary(l)}${a.when === 'now' ? '' : a.when === 'next' ? ' next in the queue' : ' at the end of the queue'}`)
   } },
-  { name: 'playback', can: 'play', say: 'Play, pause, or go to the next or previous song.', args: { action: { is: 'text', say: 'What to do.', of: ['play', 'pause', 'next', 'previous'], need: true } }, run(a) {
-    const [title, yes, done, f] = ({ play: ['Start playing?', 'Play', 'Playing', () => player.toggle(true)], pause: ['Pause?', 'Pause', 'Paused', () => player.toggle(false)], next: ['Next song?', 'Skip', 'Skipped', () => player.go(1)], previous: ['Previous song?', 'Go back', 'Went back', () => player.go(-1)] } as Record<string, [string, string, string, () => void]>)[String(a.action)]
+  { name: 'playback', can: 'play', say: 'Play, pause, go to the next or previous song, or leave the radio or a podcast for their own music.', args: { action: { is: 'text', say: 'What to do. own_music goes back from the radio or a podcast to the songs that were on before.', of: ['play', 'pause', 'next', 'previous', 'own_music'], need: true } }, run(a) {
+    if (a.action === 'own_music' && !player.live && !player.pod) return 'Their own music is what’s on already.'
+    if (a.action === 'own_music' && !player.queue.length) return 'Nothing of their own was on before. Ask what they’d like to hear.'
+    const [title, yes, done, f] = ({ own_music: ['Back to your music?', 'Go back', 'Back to your music', () => player.leave()], play: ['Start playing?', 'Play', 'Playing', () => player.toggle(true)], pause: ['Pause?', 'Pause', 'Paused', () => player.toggle(false)], next: ['Next song?', 'Skip', 'Skipped', () => player.go(1)], previous: ['Previous song?', 'Go back', 'Went back', () => player.go(-1)] } as Record<string, [string, string, string, () => void]>)[String(a.action)]
     return luna.offer({ what: 'play', title, ids: [], bare: true, yes, done, state: 'open', async run() { f(); return null } }, title.toLowerCase().replace('?', ''))
   } },
   { name: 'play_by_name', can: ['play', 'queue'], say: 'Plays a whole playlist, album or artist, or one song, by its name. No search needed first, and there’s no limit. Best whenever they name what they want to hear.', args: {
@@ -312,7 +327,7 @@ const TOOLS: Tool[] = [
     for (const t of l.slice(0, 80)) luna.seen.add(t.id)
     return luna.offer(card(({ calmer: 'Calmer from here', livelier: 'Livelier from here', similar: 'More like this', different: 'Something different' } as Record<string, string>)[how], l.map((t) => t.id), 'Change', 'Changed', (ids) => [...player.waiting, ...songs(ids)]), `${summary(l)} coming up after this one instead${kept.length ? `, behind the ${many(kept.length, 'song')} they added themself` : ''}`)
   } },
-  { name: 'adjust', can: 'play', say: 'Small things about what’s playing: volume, shuffle, repeat, where in the song it is, a heart or stars for the song, and a timer to stop.', args: {
+  { name: 'adjust', can: 'play', say: 'Small things about what’s playing: volume, shuffle, repeat, where in the song it is, a heart or stars for the song, a heart to keep the radio station that’s on, and a timer to stop.', args: {
     what: { is: 'text', say: 'Which one.', of: ['volume', 'shuffle', 'repeat', 'jump_to', 'heart', 'stars', 'sleep_timer'], need: true }, to: { is: 'text', say: 'volume: up, down, or 0 to 100. shuffle and heart: on or off. repeat: off, all or one. jump_to: a time like 1:30, or +30 or -15 seconds. stars: 0 to 5. sleep_timer: minutes, or 0 for none.', need: true },
   }, run(a) {
     const to = String(a.to).trim().toLowerCase().replace(/%$/, ''), n = /^[+-]?\d+(\.\d+)?$/.test(to) ? Number(to) : NaN, on = /^(on|yes|true)$/.test(to) ? true : /^(off|no|false)$/.test(to) ? false : null, t = player.mine, bad = (s: string) => `“to” has to be ${s}.`
@@ -338,13 +353,20 @@ const TOOLS: Tool[] = [
         if (s >= song.duration) return `The song is only ${time(song.duration)} long.`
         player.seek(s); return did(`Went to ${time(Math.max(0, s))}`, () => { if (player.track === song) player.seek(was) })
       }
-      case 'heart': { if (!t) return 'What’s playing isn’t one of their songs.'; if (on === null) return bad('on or off'); if (t.love === on) return `It ${on ? 'has one' : 'has none'} already.`; lib.love([t], on); return did(`${on ? 'Loved' : 'No heart for'} “${clip(t.title, 40)}”`, () => lib.love(songs([t.id]), !on)) }
+      case 'heart': {
+        const s = player.live?.s
+        if (s) {
+          if (on === null) return bad('on or off')
+          if (!!radio.kept(s) === on) return `The station ${on ? 'is on their dial already' : 'isn’t on their dial'}.`
+          void radio.heart(s); return did(`${on ? 'Put' : 'Took'} “${clip(s.name, 40)}” ${on ? 'on' : 'off'} the dial`, () => { if (!!radio.kept(s) === on) void radio.heart(s) })
+        }
+        if (!t) return 'What’s playing isn’t one of their songs.'; if (on === null) return bad('on or off'); if (t.love === on) return `It ${on ? 'has one' : 'has none'} already.`; lib.love([t], on); return did(`${on ? 'Loved' : 'No heart for'} “${clip(t.title, 40)}”`, () => lib.love(songs([t.id]), !on)) }
       case 'stars': { const was = t?.rating ?? 0; if (!t) return 'What’s playing isn’t one of their songs.'; if (!(Number.isInteger(n) && n >= 0 && n <= 5)) return bad('a whole number from 0 to 5'); lib.rate([t], n); return did(`${n ? many(n, 'star') : 'No stars'} for “${clip(t.title, 40)}”`, () => lib.rate(songs([t.id]), was)) }
       default: { const was = player.sleepAt; if (!(n >= 0 && n <= 1440)) return bad('minutes, up to 1440, or 0'); player.sleep(n); return did(n ? `Stops in ${many(n, 'minute')}` : 'No sleep timer', () => player.sleep(was > Date.now() ? (was - Date.now()) / 60000 : 0)) }
     }
   } },
   { name: 'open', can: ['app', 'play'], say: 'Opens or changes what Nocturne shows, or puts on a radio station or podcast: “show me the lyrics”, “switch to LoFi”, “put on the visualizer”, “play my jazz station”.', args: {
-    what: { is: 'text', say: 'look is colors and style. arrangement is how all panes are laid out. pane adds one, such as Lyrics or History. window is the size: Slim, Mini or Full window. station and podcast are the ones they already keep, and a podcast without a name is the latest episode.', of: ['look', 'arrangement', 'pane', 'visualizer', 'karaoke', 'window', 'station', 'podcast'], need: true }, name: { is: 'text', say: 'Which one. A name that doesn’t fit gets you a list of what there is.' },
+    what: { is: 'text', say: 'look is colors and style. arrangement is how all panes are laid out. pane adds one, such as Lyrics or History. window is the size: Slim, Mini or Full window. station finds a radio station: one they keep, or else one from the online directory. podcast is one they follow, or the latest episode without a name.', of: ['look', 'arrangement', 'pane', 'visualizer', 'karaoke', 'window', 'station', 'podcast'], need: true }, name: { is: 'text', say: 'Which one. For a station, its name or a genre, and a country if they want one, such as jazz France. A name that doesn’t fit gets you a list of what there is.' },
   }, async run(a): Promise<string> {
     const h = luna.hands, what = String(a.what), name = String(a.name ?? '').trim(), k: Can = what === 'station' || what === 'podcast' ? 'play' : 'app'
     if (off(k)) return refused(k)
@@ -354,7 +376,19 @@ const TOOLS: Tool[] = [
     if (what === 'station') {
       const l = player.kept.map((s): Thing => ({ name: s.name, also: `${s.tags} ${radioPlace(s.country)}`, on: player.live?.s.url === s.url && player.on, run() { player.tune(s); return () => player.leave() } })), x = one(l, name)
       if (!x && name && !off('app') && [...h.looks(), ...h.sets(), ...h.panes()].some((y) => plainly(y.name) === plainly(name))) return this.run({ what: 'look', name }) as Promise<string>
-      return x ? doing(`Listen to ${clip(x.name, 50)}?`, x) : l.length ? `${name ? 'No station they keep is called that. ' : ''}They keep these, which they can’t see, so name them and ask which: ${l.map((y) => clip(y.name, 50)).join(', ')}.` : 'They don’t keep any stations yet. The Radio pane finds some: a heart keeps one.'
+      // Another one than what's on isn't what's on.
+      const asked = luna.talk.findLast((b) => b.k === 'you'), other = !!player.live && asked?.k === 'you' && /\b(another|other|different|else|new)\b/i.test(asked.text)
+      if (x && !(other && x.on)) return doing(`Listen to ${clip(x.name, 50)}?`, x)
+      if (name) {
+        let found: Station[]
+        try { found = await stations(name) } catch (e) { return `The station directory can’t be reached: ${e}. ${l.length ? `They keep: ${l.map((y) => clip(y.name, 50)).join(', ')}.` : ''}` }
+        const fresh = found.filter((s) => !tuned.has(s.url) && !radio.on(s)), s = fresh[0] ?? found.find((y) => !radio.on(y))
+        if (!s) return 'The station directory has nothing for that. Try just a genre, or a part of the name.'
+        tuned.add(s.url)
+        const from = radioPlace(s.country), more = fresh.slice(1, 5).map((y) => clip(y.name, 40)).join(', ')
+        return `${await luna.little('play', `Listen to ${clip(s.name, 50)}?`, `${clip(s.name, 50)}${from ? `, ${from}` : ''}`, () => { radio.play(s); return () => { if (radio.on(s)) player.leave() } })} It’s from the online directory and not on their dial. If they like it, adjust can give it a heart, which keeps it.${more ? ` Others like it: ${more}.` : ''}`
+      }
+      return l.length ? `They keep these, which they can’t see, so name them and ask which: ${l.map((y) => clip(y.name, 50)).join(', ')}.` : 'They don’t keep any stations yet. Ask what kind they’d like, and look for that.'
     }
     if (what === 'podcast') {
       // Without a name it's whatever came out last.
@@ -598,7 +632,7 @@ class Lunaris {
   private scenery(): string {
     if (store.prefs.luna.can.search !== 'on') return ''
     const t = player.track, h = new Date().getHours(), when = h < 5 ? 'the middle of the night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : h < 22 ? 'evening' : 'late at night'
-    const now = `It’s ${when}. ${t ? `${player.on ? 'Playing' : 'Paused'}: ${clip(t.title)} | ${clip(t.artist)}${t.energy ? ` | energy ${Math.round(t.energy)} of 100` : ''}.` : 'Nothing’s playing.'}`
+    const now = `It’s ${when}. ${t ? `${player.on ? 'Playing' : 'Paused'}${player.live ? `, on the radio station ${clip(player.live.s.name, 50)}, not theirs` : player.pod ? ', a podcast' : ''}: ${clip(t.title)} | ${clip(t.artist)}${t.energy ? ` | energy ${Math.round(t.energy)} of 100` : ''}.` : 'Nothing’s playing.'}`
     if (now === this.scene) return ''
     return (this.scene = now)
   }

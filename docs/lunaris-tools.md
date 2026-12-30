@@ -9,8 +9,8 @@ They're under `TOOLS` in [app/src/lunaris.ts](../app/src/lunaris.ts). `npm run c
 |---|---|---|---|
 | `play_by_name` | Playback or Queue | A whole playlist, album or artist, or one song, by its name. Albums and playlists keep their order. Now, next, or at the end of the queue | "Put on Late drive" |
 | `play_songs` | Playback or Queue | Songs she's found: now, next, or at the end of the queue | "Play something calm from the 90s" |
-| `playback` | Playback | Play, pause, next, previous | "Skip this" |
-| `adjust` | Playback, never asks | Volume, shuffle, repeat, a place in the song, a heart, stars, a sleep timer | "Turn it up a bit" |
+| `playback` | Playback | Play, pause, next, previous, and back from the radio or a podcast to your own music | "Skip this" |
+| `adjust` | Playback, never asks | Volume, shuffle, repeat, a place in the song, a heart, stars, keeping a radio station, a sleep timer | "Turn it up a bit" |
 | `change_queue` | Queue | What comes after this song: calmer, livelier, similar, different, a journey to another song or artist, taking songs out, or nothing | "Calmer from here", "Take me from this to Daft Punk" |
 | `make_playlist` | Playlists | A new playlist | "An hour of rainy night songs" |
 | `make_smart_playlist` | Playlists | A playlist made of rules, which keeps itself up to date | "Always have my loved songs I haven't heard in a month" |
@@ -21,7 +21,7 @@ They're under `TOOLS` in [app/src/lunaris.ts](../app/src/lunaris.ts). `npm run c
 | `library_overview` | Search | What your library's made of, and which playlists there are | "What do I mostly listen to?" |
 | `now_playing` | Search | What's on, and what's next | "What's this?" |
 | `listening_history` | Search | What you really heard over some days, or song by song for one day or evening | "What was on Tuesday night?" |
-| `open` | Nocturne, or Playback for stations and podcasts | A look, an arrangement, a pane, a visualizer, karaoke, the small windows, a radio station you keep, or a podcast you follow | "Show me the lyrics", "Switch to LoFi", "Play the latest podcast" |
+| `open` | Nocturne, or Playback for stations and podcasts | A look, an arrangement, a pane, a visualizer, karaoke, the small windows, a radio station from your dial or the online directory, or a podcast you follow | "Show me the lyrics", "Switch to LoFi", "Put on some jazz radio", "Play the latest podcast" |
 | `nocturne_help` | None | How something's done in Nocturne, and where a setting is, read from the settings as they are. Opens the right page if you ask | "How do I turn on crossfade?" |
 | `yourself` | None (dancing: Nocturne) | Short or Chatty, what she wears on her feet, where the small one sits, and dancing on stage | "Go barefoot", "Sit on the Songs pane", "Dance!" |
 | `remember` | Memory | A short note about your taste, for later chats | "Remember that I hate live albums" |
@@ -34,6 +34,7 @@ on screen.
 - **Ask** shows a card first. Nothing happens until you say yes.
 - **Off** means she isn't even told the tool exists.
 - With two permissions, she has the tool as long as one of them is on, and it checks the other when it's needed.
+- **Stations** come from your dial if one fits. Otherwise what you asked for goes to the station directory, the same one the Radio pane searches, and only then.
 - **`adjust`** doesn't ask, because a question before every volume change would be in the way. Everything it does has an Undo, and she can turn the volume up by 20 at most
   for each thing you ask.
 
