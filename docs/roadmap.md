@@ -4,21 +4,25 @@ In order. Lunaris's own list is in [lunaris-roadmap.md](lunaris-roadmap.md).
 
 ## 1. Speed and memory
 
-First, so it's known how much room there is for the rest. Measure before changing anything, and write the numbers down here.
+Done on 2026-12-30. There's plenty of room for the rest. Measured with made-up libraries in a 1280 × 860 window, on a fast PC and on the same
+one held to 2 cores at 40% and 1 GB.
 
-| Measure | Try it with |
-|---|---|
-| Time from opening to the first song showing, and to sound | 65, 10,000 and 50,000 songs |
-| Smoothness: scrolling Songs, the Star map, a visualizer, dragging a pane | An integrated graphics chip, and the interface slowed 4 to 6 times |
-| Memory after start, after an hour, and with every pane opened once | A 1 GB cap |
-| Processor and graphics use when idle, paused, minimized and in the small window | 2 cores at a share of their speed |
-| Listening to new songs in the background | The same 2 cores, while music plays: it must never skip |
+| Measure | 65 songs | 10,000 | 50,000 |
+|---|---|---|---|
+| Opening to the first song showing | 0.4 s | 0.4 to 0.6 s | 0.6 s |
+| The same, held back | | 1.2 s | 1.7 s |
+| Memory after 5 seconds, web view included | 377 MB | 426 MB | 515 MB |
 
-Limits go on Nocturne's own processes only, its web view's included, with a small script that puts them in a Windows job. Cap what's heavy
-by itself (covers kept in memory, how often a scene draws) before adding a setting for it.
+- An empty page in the same web view already takes about 400 MB. With every pane opened once, the graphics process grows to about 1 GB, and
+  is back under 500 MB 8 seconds later.
+- Scrolling 10,000 songs: 120 frames a second, and 42 with the page slowed 6 times, never stopping for more than 43 ms.
+- Processor, as a share of one core: about 1% with nothing playing, 1 to 4% playing, 32 to 41% with a visualizer in a pane.
+- Listening to new songs while music plays, held back: 54 songs in half a minute, and the music never fell behind.
+- **Fixed:** minimized or in the tray, a visualizer went on drawing at full speed. That's about 35% of a core down to 0.5%.
+- **Leaving the Theater:** no late frame in four tries at 4K, so it stays as it is. That was in a window nobody could see: if it's ever felt
+  again, try one pane per frame behind the picture.
 
-**Leaving the Theater:** every pane is laid out and painted again in one go, about 60 ms at 4K, because `main` isn't displayed meanwhile. It's behind the last picture now, but a hitch can still land in the fade.
-Try one pane per frame behind that picture, or leaving the panes laid out while it's open, if that doesn't cost the scenes anything
+Not measured: time to sound, an hour of use, a real integrated graphics chip, dragging a pane, and the small window.
 
 ## 2. Journeys that mix
 

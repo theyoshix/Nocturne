@@ -197,10 +197,11 @@ fn bring(app: &App, w: &WebviewWindow) {
     let _ = w.unminimize();
     let _ = w.set_focus();
 }
-/// Asks the browser inside the window to make do with less memory while nobody's looking at it.
+/// Tells the browser inside the window that nobody can see it, so it draws nothing and makes do with less memory. It doesn't find that out by
+/// itself: minimized, a visualizer would go on at full speed. Its timers stay on time (see `additionalBrowserArgs`), as some are about the music.
 pub fn lean(app: &App, w: &WebviewWindow, on: bool) {
     if app.away.lean.swap(on, Relaxed) == on { return }
-    let _ = w.with_webview(move |v| { let _ = unsafe { v.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()).and_then(|c| c.SetMemoryUsageTargetLevel(if on { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL })) }; });
+    let _ = w.with_webview(move |v| { let _ = unsafe { v.controller().SetIsVisible(!on) }; let _ = unsafe { v.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()).and_then(|c| c.SetMemoryUsageTargetLevel(if on { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL })) }; });
 }
 /// The window's up and listening. If it was away, this is what's on by now, which may have changed while it was busy starting.
 #[tauri::command]
