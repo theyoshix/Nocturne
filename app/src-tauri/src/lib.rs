@@ -945,7 +945,7 @@ pub fn run() {
             let l: Vec<PathBuf> = std::env::args_os().skip(1).filter(|a| !a.to_string_lossy().starts_with("--")).map(PathBuf::from).collect();
             if !l.is_empty() { *h.state::<App>().given.lock().unwrap_or_else(|e| e.into_inner()) = Some(take(h, &l)) }
             if any && opts.look { scan(h) }
-            if let Some(w) = a.get_webview_window("main") { away::watch(h, &w) }
+            if let Some(w) = a.get_webview_window("main") { away::watch(h, &w); desk::face(&w) }
             let (h2, l) = (h.clone(), lib.clone());
             std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(20)); student(h2, l, study) });
             let (l, h2) = (lib.clone(), h.clone());

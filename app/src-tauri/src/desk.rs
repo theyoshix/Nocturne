@@ -4,10 +4,10 @@
 use crate::{App, away, guests::Rules, scan};
 use notify::{EventKind, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path, sync::{Mutex, atomic::Ordering::Relaxed, mpsc::channel}, time::Duration};
-use tauri::{AppHandle, Emitter, Manager, menu::{MenuBuilder, MenuItemBuilder}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
+use std::{collections::BTreeMap, path::Path, sync::{Mutex, OnceLock, atomic::Ordering::Relaxed, mpsc::channel}, time::Duration};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, include_image, menu::{MenuBuilder, MenuItemBuilder}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use windows::{Foundation::{TimeSpan, TypedEventHandler}, Media::*, Storage::{StorageFile, Streams::RandomAccessStreamReference}, Win32::{System::WinRT::ISystemMediaTransportControlsInterop, UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_POPUP}}, core::{HSTRING, factory, w}};
+use windows::{Foundation::{TimeSpan, TypedEventHandler}, Media::*, Storage::{StorageFile, Streams::RandomAccessStreamReference}, Win32::{Foundation::{HINSTANCE, HWND, LPARAM, WPARAM}, System::WinRT::ISystemMediaTransportControlsInterop, UI::WindowsAndMessaging::{CreateWindowExW, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SM_CXICON, SM_CXSMICON, SendMessageW, WINDOW_EX_STYLE, WM_SETICON, WS_POPUP}}, core::{HSTRING, PCWSTR, factory, w}};
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)] #[serde(rename_all = "lowercase")]
 pub enum Leave { Go, Hide }
@@ -110,6 +110,19 @@ pub fn boot(on: bool) -> Result<(), String> {
     go().map_err(|e| e.message().to_string())
 }
 
+/// How big Windows draws its small and large icons on this screen.
+fn icon_sizes() -> (i32, i32) { unsafe { (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CXICON)) } }
+/// Gives the window its icon in the sizes that Windows asks for. Tauri only hands over one, which the taskbar would stretch.
+pub fn face(w: &WebviewWindow) {
+    static MADE: OnceLock<[isize; 2]> = OnceLock::new();
+    let Ok(h) = w.hwnd() else { return };
+    let h = HWND(h.0 as _);
+    // They're in the program itself, where Tauri puts them under this number.
+    let load = |n: i32| unsafe { LoadImageW(Some(HINSTANCE(GetWindowLongPtrW(h, GWLP_HINSTANCE) as _)), PCWSTR(32512 as _), IMAGE_ICON, n, n, LR_DEFAULTCOLOR) }.map_or(0, |i| i.0 as isize);
+    let made = MADE.get_or_init(|| { let (small, large) = icon_sizes(); [load(small), load(large)] });
+    for (kind, i) in [ICON_SMALL, ICON_BIG].into_iter().zip(made) { if *i != 0 { unsafe { SendMessageW(h, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(*i))); } } }
+}
+
 fn tray(h: &AppHandle, on: bool) {
     if h.tray_by_id("main").is_some() == on { return }
     if !on { h.remove_tray_by_id("main"); return }
@@ -123,7 +136,7 @@ fn tray(h: &AppHandle, on: bool) {
                 // Click it again to put the window away.
                 match h.get_webview_window("main") { Some(w) if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) => hide(h), _ => show(h) }
             });
-        if let Some(i) = h.default_window_icon() { t = t.icon(i.clone()) }
+        t = t.icon(match icon_sizes().0 { ..=16 => include_image!("icons/tray-16.png"), ..=20 => include_image!("icons/tray-20.png"), ..=24 => include_image!("icons/tray-24.png"), _ => include_image!("icons/32x32.png") });
         t.build(h).map(drop)
     };
     if let Err(e) = make() { eprintln!("tray: {e}") }

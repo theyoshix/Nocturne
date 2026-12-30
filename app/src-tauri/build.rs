@@ -12,5 +12,7 @@ fn main() {
         .warnings(false)
         .compile("wavpack");
     println!("cargo:rerun-if-changed=vendor/wavpack");
+    // Tauri doesn't look whether the icon has changed, and would leave the old one in the program.
+    println!("cargo:rerun-if-changed=icons/icon.ico");
     tauri_build::build()
 }

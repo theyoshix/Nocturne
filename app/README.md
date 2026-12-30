@@ -45,6 +45,8 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
 - `src/mix.ts`: shuffle, repeat and volume, inside Now playing
 - `src/pointed.ts` lights up what belongs to the thing you point at in the other panes, `src/hologram.ts` lifts an album's cover and fans out its songs,
   and `src/theme/index.ts` lets the playing cover color the panes (Settings > Look > Cover light, on to begin with)
+- `python scripts/icon.py` draws the icon and makes every file with it in `src-tauri/icons`, the installer's pictures too. `icons/choices` has it in other
+  colors: change `WORN` and run it again to swap. `face` in `desk.rs` gives Windows the sizes it asks for
 - `src/dome.ts` has the rooms behind Hologram and LoFi, whose own lamps take the colors of the cover. `scripts/relight.py` makes the two files of each
   from three pictures of the same room, with its lights off, the main ones on, and the others on
 - `src/designs/`: other ways for Now playing to look (Settings > Look > Now playing). A design draws behind the pane's own names and buttons, round where

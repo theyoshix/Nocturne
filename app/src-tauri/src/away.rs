@@ -180,6 +180,7 @@ pub fn back(h: &AppHandle, show: bool) {
         let made = h.config().app.windows.first().ok_or_else(|| "there's no window to make".to_string()).and_then(|c| WebviewWindowBuilder::from_config(&h, c).and_then(|b| b.always_on_top(!full).build()).map_err(|e| e.to_string()));
         let w = match made { Ok(w) => w, Err(e) => { eprintln!("the window: {e}"); app.away.building.store(false, Relaxed); return } };
         watch(&h, &w);
+        crate::desk::face(&w);
         if let Some(Big { size, at, max }) = open(&app.away.big).take() {
             let _ = w.set_size(size);
             // Only if there's still a screen there.
