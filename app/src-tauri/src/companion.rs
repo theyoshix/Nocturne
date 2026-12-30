@@ -72,6 +72,9 @@ pub fn set_key(base: &str, key: Option<&str>) -> Res<()> {
     write_key(&a.host, key)
 }
 
+/// What LM Studio says about a model that's loaded.
+fn held(all: &serde_json::Value, model: &str) -> Option<u64> { all["data"].as_array()?.iter().find(|m| m["id"] == model)?["loaded_context_length"].as_u64() }
+
 // ---- talking
 pub struct Talk { agent: ureq::Agent, quick: ureq::Agent, /// Answers nobody's waiting for any more.
     stopped: Mutex<HashSet<u64>> }
@@ -113,6 +116,18 @@ impl Talk {
     /// Which of the usual programs are running on this PC.
     pub fn around(&self) -> Vec<Server> {
         std::thread::scope(|s| USUAL.map(|(name, url)| s.spawn(move || { let a = at(url).ok()?; self.list(&self.quick, Kind::Openai, &a, vec![]).ok().map(|models| Server { name, url, models }) })).into_iter().filter_map(|t| t.join().ok()?).collect())
+    }
+    /// How many tokens a model holds the way it's loaded now, for programs that say so. Only ever asked of this PC and your own network.
+    pub fn room(&self, base: &str, model: &str) -> Option<u64> {
+        let a = at(base).ok().filter(|a| a.local)?;
+        let get = |path: &str| -> Option<serde_json::Value> {
+            let mut u = a.url.clone(); u.set_path(path);
+            let mut r = self.quick.get(u.as_str()).call().ok()?;
+            if r.status().as_u16() != 200 { return None }
+            serde_json::from_str(&read(r.body_mut().as_reader(), 4 << 20)).ok()
+        };
+        // LM Studio, then llama.cpp.
+        held(&get("/api/v0/models").unwrap_or_default(), model).or_else(|| get("/props")?["default_generation_settings"]["n_ctx"].as_u64()).filter(|n| *n > 0)
     }
     /// Sends one request, and hands over the answer a piece at a time.
     pub fn ask(&self, lib: &Library, id: u64, kind: Kind, base: &str, body: &str, mut say: impl FnMut(&str) -> bool) -> Res<()> {
@@ -167,6 +182,20 @@ mod tests {
             let _ = s.write_all(answer.as_bytes());
         });
         (base, heard)
+    }
+
+    #[test]
+    fn how_much_a_model_holds() {
+        let talk = Talk::new();
+        let (lm, heard) = server("200 OK", "", r#"{"data":[{"id":"small","state":"not-loaded","max_context_length":262144},{"id":"big","loaded_context_length":8192}]}"#);
+        assert_eq!(talk.room(&lm, "big"), Some(8192));
+        assert!(heard.lock().unwrap()[0].starts_with("GET /api/v0/models "));
+        assert_eq!(talk.room(&lm, "small"), None);
+        let (cpp, _) = server("200 OK", "", r#"{"default_generation_settings":{"n_ctx":4096}}"#);
+        assert_eq!(talk.room(&cpp, "any"), Some(4096));
+        let (none, _) = server("404 Not Found", "", "");
+        assert_eq!(talk.room(&none, "any"), None);
+        assert_eq!(talk.room("https://api.openai.com/v1", "any"), None, "nobody on the internet is asked");
     }
 
     #[test]

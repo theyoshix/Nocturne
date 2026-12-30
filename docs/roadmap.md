@@ -76,17 +76,6 @@ Today only Lunaris has these, and her shapes are built into the scripts. In orde
 
 [pixel-mascots.md](pixel-mascots.md) is for people who'd like one in an app of their own.
 
-## 7. More for Lunaris to do
-
-What she can call is under `TOOLS` in `app/src/lunaris.ts`. In order:
-
-1. **Play by name:** one tool that takes a playlist, album, artist or song. Now she has to search and copy every number across, 80 at most, and albums come out shuffled
-2. **Small things:** volume, shuffle, repeat, jumping to a point in a song, hearts and stars, taking songs out of the queue
-3. **Starting things:** Journeys (see 4), radio, podcasts, a sleep timer
-4. **`docs/lunaris-tools.md`:** what she can do, what she can't and why, and how to add a tool. A check fails when a tool isn't in it
-
-Each is under Allow, Ask or Off like the rest. She still never touches files or settings, and deletes nothing.
-
 ## Later
 
 - A time machine: a date slider on the Yours map

@@ -52,6 +52,7 @@ boots on for The Strip.
 | Carried | Surprised, and a pout after 4.5 seconds. Put down: smug or a blep |
 | 4 songs skipped, each within 10 seconds | Pouts for 5 seconds |
 | A heart | Flirty or a wink |
+| Something she does in the chat, like \*winks\* | The face that goes with it: `src/luna/moods.ts`. Not while she's asleep |
 | Synced lyrics | Hums along for three lines, or just listens for three |
 | Every 40 seconds or so | Whatever's on her mind, for 2.8 seconds |
 | Every 4 to 7 minutes | A stretch |

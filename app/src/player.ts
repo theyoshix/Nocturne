@@ -393,6 +393,13 @@ class Player {
     this.cut(spread(draw(l, (t) => (0.05 + Math.exp(-(((t.energy - goal) / 14) ** 2))) * (now && genreOf(t) === genreOf(now) ? 2 : 1) * welcome(t)).slice(0, 6), now))
     return ''
   }
+  /** These come after this song from now on, and nothing else does. */
+  ahead(l: Track[]) {
+    if (!this.queue[this.i]) return this.play(l)
+    this.note()
+    this.queue = [...this.queue.slice(0, this.i + 1), ...l]; this.source = [...this.queue]; this.asked = this.asked.filter((t) => l.includes(t))
+    this.changed()
+  }
   /** Puts songs after everything else. `mine` unless Nocturne picked them. */
   add(l: Track[], mine = true) { if (!this.track) return this.play(l); if (mine) { this.note(); this.asked = this.asked.concat(l) } this.queue = this.queue.concat(l); this.source = this.source.concat(l); this.changed() }
   /** Takes out a song that hasn't had its turn yet. */

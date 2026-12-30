@@ -343,6 +343,8 @@ fn find_lyrics(app: State<App>, id: i64, again: bool) -> Res<Words> { app.lib.fi
 #[tauri::command(async)]
 fn search_lyrics(app: State<App>, q: String) -> Res<Vec<Match>> { app.lib.search_lyrics(&app.web, &q) }
 #[tauri::command(async)]
+fn sung(app: State<App>, q: String) -> Res<Vec<words::Sung>> { app.lib.sung(&q) }
+#[tauri::command(async)]
 fn pick_lyrics(app: State<App>, id: i64, pick: i64) -> Res<Words> { app.lib.pick_lyrics(&app.web, id, pick) }
 #[tauri::command(async)]
 fn hide_lyrics(app: State<App>, id: i64, hide: bool) -> Res<Words> { app.lib.hide_lyrics(id, hide) }
@@ -371,6 +373,8 @@ fn ai_key(url: String, key: Option<String>) -> Res<()> { companion::set_key(&url
 fn ai_around(app: State<App>) -> Vec<companion::Server> { app.talk.around() }
 #[tauri::command(async)]
 fn ai_models(app: State<App>, kind: companion::Kind, url: String) -> Res<Vec<companion::Model>> { app.talk.models(&app.lib, kind, &url) }
+#[tauri::command(async)]
+fn ai_room(app: State<App>, url: String, model: String) -> Option<u64> { app.talk.room(&url, &model) }
 /// Some answers take minutes, so they get a thread meant for waiting.
 #[tauri::command]
 async fn ai_ask(app: State<'_, App>, id: u64, kind: companion::Kind, url: String, body: String, on: tauri::ipc::Channel<String>) -> Res<()> {
@@ -708,6 +712,8 @@ fn sit(app: State<App>, w: WebviewWindow, n: usize, place: String, size: u8, id:
 /// The slim window's buttons, which go in front of whoever's sitting on it.
 #[tauri::command]
 fn behind(front: Vec<[i32; 4]>) { sitting::behind(front) }
+#[tauri::command]
+fn feel(face: u8, ms: u64) { sitting::feel(face, ms) }
 
 /// Over the whole screen, taskbar and all, for the Theater. While the window's hidden that has to wait: going back would bring it up.
 #[tauri::command]
@@ -960,7 +966,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![convert, show_out, lips, hush_lips, room, sit, behind, sound, pulse, phones, drop_phone, invite, uninvite, from_bee, find_tags, open_album, find_cover, listen, away::leave, away::here, sing, singer, get_singer, drop_singer, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
+        .invoke_handler(tauri::generate_handler![convert, show_out, lips, hush_lips, room, sit, feel, behind, sound, pulse, phones, drop_phone, invite, uninvite, from_bee, find_tags, open_album, find_cover, listen, away::leave, away::here, sing, singer, get_singer, drop_singer, full, awake, guest_volume, talkers, creep, score, wants, want, unwant, look_through, file_away, stop_filing, start, save, options, now, progress, zoom, veil, peek, mascots, add_mascot, drop_mascot, away::swap, clipboard, shelf, folders, add_folder, drop_folder, rescan, measure, rate, love, lists, keep_list, drop_list, read_list, write_list, spectrum, read_text, write_text, ai_place, ai_key, ai_around, ai_room, ai_models, ai_ask, ai_stop, add_wall, drop_wall, add_art, read_art, keep_still, drop_art, back_up, restore, set_cover, read_tags, write_tags, undo_tags, last_edit, peek_cover, lyrics, find_lyrics, sung, search_lyrics, pick_lyrics, hide_lyrics, shift_lyrics, reveal, show_data, shapes, guest, guest_do, guest_open, days, past, listens, forget, find_stations, keep_station, drop_station, order_stations, logo, tune, find_shows, peek_show, follow_show, drop_show, shows, look_shows, episodes, waiting, notes, mark_episodes, spot, fetch_episode, stop_fetch, drop_episode, episode, speed, show_speed, read_shows, write_shows, pods_folder, set_pods_folder, open_link, queue, jump, last, seek, play, repeat, volume, devices, audio, small])
         .build(tauri::generate_context!())
         .expect("Nocturne couldn't start")
         .run(|h, e| match e {

@@ -27,7 +27,7 @@ export const SIT = '~'
 type Outfits = { socks?: { small: string; smallFile: string }; bare?: { small: string; smallFile: string } }
 const LUNARIS = {
   id: '', name: 'Lunaris', room, slime: false,
-  about: 'You’re warm, cheerful and well-spoken. You’re a Miqo’te catgirl, and now and then you show it with one light gesture in asterisks, like *ears perk up*. Most replies have none.',
+  about: 'You’re warm, cheerful and well-spoken. You’re a Miqo’te catgirl, and now and then you show it with one light gesture in asterisks. Most replies have none.',
   own: {
     '': { say: 'At her desk', src: desk, face: { x: 0.375, y: 0.015, w: 0.31, h: 0.459 }, least: 0.5, at: 0.67, key: 'desk' },
     [ARMOR]: { say: 'In armor', src: armor, face: { x: 0.229, y: 0.077, w: 0.359, h: 0.153 }, least: 0.82, at: 0.42, key: 'her' },

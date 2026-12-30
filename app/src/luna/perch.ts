@@ -8,6 +8,7 @@ import { moves, setPrefs, store } from '../store'
 import { learn } from '../theater/mood'
 import { onMenu } from '../menu'
 import { AMAZED, BLEP, CALM, change, FLIRTIER, FOLD, HAPPY, HAND, HIGH, LONG, mover, nap as doze, poked, POUT, SEAT, sheet, sitting, SMUG, SURPRISED, WIDE, WINK, type Look, type Sheet } from './sitting'
+import { moods } from './moods'
 import { dressed, late, pal, who, worn } from './who'
 
 /** A pane, as far as somebody sitting on it cares. */
@@ -179,6 +180,7 @@ export function perch(area: HTMLElement, second = false) {
   area.addEventListener('pointerleave', () => tuck(false))
   area.addEventListener('focusin', (e) => tuck(!!on && !!(e.target as Element).closest('.grip') && on.e.contains(e.target as Node) && (e.target as Element).matches(':focus-visible')))
   // Without music she may not look again for a while, so a song that starts doesn't wait for that.
+  if (!second) moods.add((f) => { if (!box.hidden && !nap && !held) feel(f) })
   lib.fond.add(() => { if (!box.hidden && !nap) feel([Math.random() < 0.5 ? FLIRTIER : WINK, 2500]) })
   player.subs.add(() => { if (!box.hidden && (!timer || (player.on && still))) beat() })
   document.addEventListener('visibilitychange', beat)

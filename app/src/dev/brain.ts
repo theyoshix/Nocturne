@@ -46,6 +46,7 @@ export const brain = {
     if (q.has('nomodel')) return []
     return [{ name: 'LM Studio', url: 'http://127.0.0.1:1234/v1', models: [{ id: 'pretend/pretend-12b-instruct', name: 'pretend-12b-instruct' }, { id: 'no-tools-3b', name: 'no-tools-3b' }, { id: 'a-very-long-model-name-that-somebody-gave-to-a-merge-of-merges-24b-q4_k_m', name: 'a-very-long-model-name-that-somebody-gave-to-a-merge-of-merges-24b-q4_k_m' }] }, { name: 'Ollama', url: 'http://127.0.0.1:11434/v1', models: [] }]
   },
+  aiRoom: async () => 8192,
   async aiModels(way: Kind, url: string): Promise<Model[]> { await nap(200); const h = new URL(url).host; if (!url.startsWith('http://') && !keys.has(h)) throw `${h} didn’t accept the API key`; return way === 'claude' ? [{ id: 'claude-pretend-1', name: 'Claude Pretend 1' }, { id: 'claude-pretend-2', name: 'Claude Pretend 2' }] : [{ id: 'pretend-large', name: 'pretend-large' }] },
   async aiAsk(id: number, way: Kind, _url: string, body: string, say: (d: string) => void) {
     heard.push(body)

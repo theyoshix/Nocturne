@@ -26,7 +26,7 @@ export const modelMenu = (): Item[] => {
 
 function drawCard(c: Card): HTMLElement {
   const l = songs(c.ids), open = c.state === 'open', named = c.name !== undefined
-  const e = el`<article class="cd ${c.state}"><header>${named && open ? html`<input type="text" maxlength="120" aria-label="Playlist name">` : html`<b>${c.name ?? c.title}</b>`}${c.ids.length > 0 && html`<small>${many(l.length, 'song')}, ${long(total(l))}</small>`}</header>${c.ids.length > 0 && html`<div class="sgs"></div>`}<footer></footer></article>`
+  const e = el`<article class="cd ${c.state}"><header>${named && open ? html`<input type="text" maxlength="120" aria-label="Playlist name">` : html`<b>${c.name ?? c.title}</b>`}${c.ids.length > 0 && html`<small>${many(l.length, 'song')}, ${long(total(l))}</small>`}</header>${c.note && html`<p class="nt">${c.note}</p>`}${c.ids.length > 0 && html`<div class="sgs"></div>`}<footer></footer></article>`
   const name = e.querySelector('input'), list = e.querySelector('.sgs'), foot = $('footer', e)
   if (name) { name.value = c.name!; name.oninput = () => { c.name = name.value.trim() || c.name } }
   // A long one is shown whole, but only once it's asked for.

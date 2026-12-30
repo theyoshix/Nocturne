@@ -40,7 +40,7 @@ function test({ f, op, v }: Rule): (t: Track) => boolean {
   }
 }
 export const fits = (s: Smart) => { const l = s.rules.map(test); return (t: Track) => !l.length || (s.all ? l.every((f) => f(t)) : l.some((f) => f(t))) }
-const one = (r: Rule) => { const f = FIELDS[r.f]; return `${f.name.toLowerCase()} ${f.ops[r.op]}${r.op === 'yes' || r.op === 'no' ? '' : ` ${r.v || '…'}${f.unit ? ` ${f.unit}` : ''}`}` }
+const one = (r: Rule) => { const f = FIELDS[r.f]; return `${f.name.toLowerCase()} ${f.ops[r.op]}${r.op === 'yes' || r.op === 'no' ? '' : ` ${r.v === '' ? '…' : r.v}${f.unit ? ` ${f.unit}` : ''}`}` }
 /** The rules, read out. */
 export const sayRules = (s: Smart) => { const t = s.rules.map(one).join(s.all ? ', and ' : ', or ') || 'every song'; return `${t.charAt(0).toUpperCase()}${t.slice(1)}${s.most ? `, ${many(s.most, 'song')} at most` : ''}` }
 

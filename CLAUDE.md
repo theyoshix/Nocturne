@@ -7,12 +7,13 @@ out of, and stay as they are.
 - [docs/mascots.md](docs/mascots.md): making a mascot. **Read it first when someone wants their own character in Nocturne**; that needs no changes to the code
 - [docs/pixel-mascots.md](docs/pixel-mascots.md): making and animating a small one for another app
 - [docs/lunaris.md](docs/lunaris.md): how small Lunaris is drawn and animated, for changing her
+- [docs/lunaris-tools.md](docs/lunaris-tools.md): what she can do in the chat, and how to add to it
 - [docs/lunaris-roadmap.md](docs/lunaris-roadmap.md): what's planned for her
 - [docs/roadmap.md](docs/roadmap.md): what's planned for the rest, in order
 
 ## Before you're done
 
-From `app`: `npm run check` (types, and no color written in by hand), and in `app/src-tauri`: `cargo test`.
+From `app`: `npm run check` (types, no color written in by hand, and every tool of Lunaris's written down), and in `app/src-tauri`: `cargo test`.
 
 ## Worth knowing
 

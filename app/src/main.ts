@@ -142,6 +142,20 @@ $('[data-do=settings]').onclick = () => set.open(); $('[data-do=small]').onclick
 for (const b of $$('[data-w]')) b.onclick = () => backend.window(b.dataset.w as 'min' | 'max' | 'close')
 pods.bring = () => { front(); stage.bring('pods', 'Podcasts') }
 luna.settings = () => set.open('lunaris')
+{
+  /** Undoes what's just been done to the panes, unless they've been changed again since. */
+  const panes = (f: () => void) => { front(); f(); let at = 0; setTimeout(() => { at = stage.undoAt }, 900); return () => { if (!at || at === stage.undoAt) stage.undo(); else tell('The panes have changed since.') } }
+  luna.hands = {
+    looks: () => Object.entries(LOOKS).map(([k, l]) => ({ name: l.name, on: k === current(), run: () => { const was = current(); dress(k as LookId); return () => dress(was) } })),
+    sets: () => stage.sets.map((s) => ({ name: s.name, on: s.id === stage.arranged, run: () => panes(() => stage.arrange(s.id)) })),
+    panes: () => KINDS.map((k) => ({ name: PANES[k].name, also: PICTURES[k].also, on: size === 'full' && stage.has(k), run: () => panes(() => { if (!stage.has(k)) stage.add(k) }) })),
+    windows: () => (['slim', 'mini', 'full'] as const).map((k) => ({ name: { slim: 'Slim', mini: 'Mini', full: 'Full window' }[k], on: k === size, run: () => { const was = size; void resize(k); return () => void resize(was) } })),
+    hall(scene, sing) { const was = store.prefs.hall; if (scene) setPrefs({ hall: scene }); void watch(() => hall.show(sing)); return () => { hall.close(); if (scene) setPrefs({ hall: was }) } },
+    settings: () => set.list(), open: (page, name) => set.open(page, name),
+    keys: () => Object.entries(ACTS).flatMap(([k, a]) => (keyOf(k) ? [{ name: a.name, key: sayKeys(keyOf(k)).join('+') }] : [])),
+    seats: () => (size === 'full' ? stage.seats() : []),
+  }
+}
 words.karaoke = () => void watch(() => hall.show(true))
 words.settings = () => set.open('lyrics', 'Online lookup')
 menus(app, () => stage.tail())

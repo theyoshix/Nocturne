@@ -176,6 +176,8 @@ export interface Backend {
   dropCover(album: number): Promise<RawAlbum>
   /** What's known without going online. */
   lyrics(id: number): Promise<Words>
+  /** Your songs with these words in their lyrics, the best first. */
+  sung(q: string): Promise<{ id: number; line: string }[]>
   /** These three go online, and only work once `lookup(true)` has been called. */
   findLyrics(id: number, again: boolean): Promise<Words>
   searchLyrics(q: string): Promise<Match[]>
@@ -281,6 +283,8 @@ export interface Backend {
   /** Lunaris, holding on to the top of the slim window. */
   peek(on: boolean, glide: boolean, id: string, file: string): void
   /** Them again, sitting: on the slim window, or wherever they've been put. */
+  /** She has a face for something that's been said, for so many milliseconds. */
+  feel(face: number, ms: number): void
   sit(n: 0 | 1, place: 'slim' | 'free' | '', size: number, id: string, file: string, night: string | null, dry: boolean, glide: boolean): void
   /** How many times as bright as white the screen can go. */
   room(): Promise<number>
@@ -341,6 +345,8 @@ export interface Backend {
   /** Programs with models that are running on this PC. */
   aiAround(): Promise<Server[]>
   aiModels(way: Kind, url: string): Promise<Model[]>
+  /** How many tokens a model on this PC or your network holds as it's loaded, or null if its program doesn't say. */
+  aiRoom(url: string, model: string): Promise<number | null>
   /** Asks a model, and hears its answer a piece at a time. Done once it's all been heard. */
   aiAsk(id: number, way: Kind, url: string, body: string, say: (d: string) => void): Promise<void>
   aiStop(id: number): void
@@ -386,7 +392,7 @@ async function tauri(): Promise<Backend> {
     dropArt: (name) => invoke('drop_art', { name }), art: (name) => convertFileSrc(`${data}\\art\\${name}.webp`),
     dropWall: (name) => invoke('drop_wall', { name }), wall: (name, small) => convertFileSrc(`${data}\\walls\\${name}${small ? '-s' : ''}.jpg`),
     score: (id) => invoke('score', { id }), pulse: () => invoke('pulse'),
-    cloud: (on) => invoke('save', { key: 'cloud', value: on ? 'on' : 'off' }), aiPlace: (url) => invoke('ai_place', { url }), aiKey: (url, key) => invoke('ai_key', { url, key }), aiAround: () => invoke('ai_around'), aiModels: (kind, url) => invoke('ai_models', { kind, url }), aiStop: (id) => send('ai_stop', { id }),
+    cloud: (on) => invoke('save', { key: 'cloud', value: on ? 'on' : 'off' }), aiPlace: (url) => invoke('ai_place', { url }), aiKey: (url, key) => invoke('ai_key', { url, key }), aiAround: () => invoke('ai_around'), aiModels: (kind, url) => invoke('ai_models', { kind, url }), aiRoom: (url, model) => invoke('ai_room', { url, model }), aiStop: (id) => send('ai_stop', { id }),
     // The answer comes by another road than the news that it's over, so the last piece says so itself.
     aiAsk: (id, kind, url, body, say) => new Promise((done, no) => { const on = new Channel<string>((d) => (d === '[END]' ? done() : say(d))); invoke('ai_ask', { id, kind, url, body, on }).catch(no) }),
     dropCover: (album) => invoke('set_cover', { album, path: null }),
@@ -398,7 +404,7 @@ async function tauri(): Promise<Backend> {
     wants: () => invoke('wants'), want: (song) => invoke('want', { song }), unwant: (ids) => invoke('unwant', { ids }), lookThrough: (paths) => invoke('look_through', { paths }), fileAway: (orders) => invoke('file_away', { orders }), stopFiling: () => void invoke('stop_filing'),
     guest: () => invoke('guest'), guestDo: (what, at) => invoke('guest_do', { what, at }), guestOpen: (id) => invoke('guest_open', { id }), guestVolume: (id, v) => invoke('guest_volume', { id, v }), talkers: () => invoke('talkers'), creep(step) { void invoke('creep', { step }) },
     logo: (url, or) => invoke('logo', { url, or }), tune: (id, { url, uuid, name, cover }, play) => send('tune', { id, url, uuid, play, name, cover }),
-    days: () => invoke('days'), tally: (from, to) => invoke('past', { from, to }), listens: (from, to, skip) => invoke('listens', { from, to, skip }), forget: (id) => invoke('forget', { id }),
+    days: () => invoke('days'), tally: (from, to) => invoke('past', { from, to }), sung: (q) => invoke('sung', { q }), listens: (from, to, skip) => invoke('listens', { from, to, skip }), forget: (id) => invoke('forget', { id }),
     findShows: (ask) => invoke('find_shows', { ...ask }), peekShow: (url) => invoke('peek_show', { url }), followShow: (url) => invoke('follow_show', { url }), dropShow: (id) => invoke('drop_show', { id }), shows: () => invoke('shows'), lookShows: (id) => invoke('look_shows', { id }),
     episodes: (show) => invoke('episodes', { show }), waiting: () => invoke('waiting'), notes: (id) => invoke('notes', { id }), markEpisodes: (ids, heard) => invoke('mark_episodes', { ids, heard }), spot: (id, at) => send('spot', { id, at }),
     fetchEpisode: (id, first) => send('fetch_episode', { id, first }), stopFetch: (id) => send('stop_fetch', { id }), dropEpisode: (id) => invoke('drop_episode', { id }), episode: (id, at, play, speed) => invoke('episode', { id, at, play, speed }), speed: (v) => send('speed', { v }), showSpeed: (id, speed) => invoke('show_speed', { id, speed }),
@@ -409,7 +415,7 @@ async function tauri(): Promise<Backend> {
     jump: (i) => send('jump', { i }), last: (on) => send('last', { on }), seek: (at) => send('seek', { at }), play: (on) => send('play', { on }), repeat: (how) => send('repeat', { how }), volume: (v) => send('volume', { v }),
     devices: () => invoke('devices'),
     audio: (set, keep) => send('audio', { set, keep }), showData: () => send('show_data'),
-    small: (to) => invoke('small', { to }), clipboard: () => invoke('clipboard'), veil: (solid, through, glide) => invoke('veil', { solid, through, glide }), peek: (on, glide, id, file) => send('peek', { on, glide, id, file }), sit: (n, place, size, id, file, night, dry, glide) => send('sit', { n, place, size, id, file, night, dry, glide }), behind: (front) => send('behind', { front }), room: () => invoke('room'), swap: (plan) => invoke('swap', { plan }),
+    small: (to) => invoke('small', { to }), clipboard: () => invoke('clipboard'), feel: (face, ms) => send('feel', { face, ms }), veil: (solid, through, glide) => invoke('veil', { solid, through, glide }), peek: (on, glide, id, file) => send('peek', { on, glide, id, file }), sit: (n, place, size, id, file, night, dry, glide) => send('sit', { n, place, size, id, file, night, dry, glide }), behind: (front) => send('behind', { front }), room: () => invoke('room'), swap: (plan) => invoke('swap', { plan }),
     mascots: () => invoke('mascots'), dropMascot: (id) => invoke('drop_mascot', { id }), mascot: (id, file) => convertFileSrc(`${data}\\mascots\\${id}\\${file}.webp`),
     async addMascot() { const path = await open({ title: 'Choose a mascot', filters: [{ name: 'Mascots', extensions: ['mascot'] }] }); return path ? invoke('add_mascot', { path }) : null },
     window(what) { const w = getCurrentWindow(); void (what === 'min' ? w.minimize() : what === 'max' ? w.toggleMaximize() : what === 'drag' ? w.startDragging() : w.close()) },

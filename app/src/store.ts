@@ -105,7 +105,7 @@ export const PREFS: Prefs = {
   eqSpan: 12, eqLock: false, eqLive: true, eqOther: null, eqSlot: 'A', eqEach: false, eqBy: {}, scene: 'look', walls: [], wall: '', wallBlur: 0, wallDim: 30, wallFit: 'fill', wallAt: 'center', wallCrops: {}, inks: [],
   podSpeed: 1, podBack: 15, podAhead: 30, podAfter: 'stop', podTidy: false, podLook: false,
   stageFit: 'auto', stageWore: {}, late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], access: false, songMenu: 'list', starMap: 'systems', tripLength: 60, tripForm: 'straight', zoom: 1, rays: true, drip: true, glide: 'on', corners: 'look', frame: 'off', apart: false, design: 'plain', dressed: false, spines: 'slide', coverLight: true, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, peek: false, pose: '', roams: false, sitSize: 1, stripSits: true, outfit: 'auto', perch: false, perchOn: 'play', perchAt: 0.58, pal: '-', palOn: 'play', palAt: 0.36, mascot: '', before: { look: 'hologram', scene: 'look' }, hall: 'cover', hallFlat: false, vocals: 0, singer: false, hdr: true, hdrMost: 0.7, vis: 'spectrum', visRing: false, visStereo: false, visCover: false, taskbar: true, keys: {},
-  luna: { from: 'here', here: '', other: '', way: 'openai', models: {}, can: { search: 'on', lists: 'ask', queue: 'ask', play: 'ask' }, review: true, remember: false },
+  luna: { from: 'here', here: '', other: '', way: 'openai', models: {}, can: { search: 'on', lists: 'ask', queue: 'ask', play: 'ask', app: 'on' }, review: true, remember: false, chat: 'chatty' },
   arts: [], art: '', artCrops: {}, artMoves: 'talk', convert: { to: 'flac', kbps: 256, folder: '' },
 }
 export const AUDIO: Audio = {
@@ -151,6 +151,8 @@ export function load(audio: Audio, options: Options, prefs: Partial<Prefs> & { f
   if (prefs.presets) prefs.presets = prefs.presets.map((p) => { const eq = (p as { eq?: number[] }).eq; return p.bands ? p : { name: p.name, ...ten(eq ?? [], p.pre) } })
   store.audio = { ...AUDIO, ...audio }; store.options = { ...OPTIONS, ...options }
   store.prefs = { ...PREFS, ...Object.fromEntries(Object.entries(prefs).filter(([k]) => k in PREFS)) }
+  // Kept from before there was as much to choose.
+  store.prefs.luna = { ...PREFS.luna, ...store.prefs.luna, can: { ...PREFS.luna.can, ...store.prefs.luna.can } }
 }
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)')

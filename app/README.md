@@ -115,8 +115,8 @@ She finds songs, makes playlists and queues things up, in her own pane (T). She 
 - `src-tauri/src/companion.rs` is her only way out. It refuses any server that isn't on this PC or your own network unless cloud models are
   switched on, never follows a redirect, and sends an API key only to the server it was saved for. Keys are in Windows Credential Manager,
   and the page can't read one back
-- `src/lunaris.ts` holds everything she can do, in `TOOLS`. None of them touches a file, a tag or a setting, or deletes anything. Search,
-  Playlists, Queue and Playback are each Allow, Ask or Off, and what's off isn't offered to the model at all. She can only use songs a search
+- `src/lunaris.ts` holds everything she can do, in `TOOLS`. None of them touches a file or a tag, or deletes anything, and of the settings only looks and what's about herself. `main.ts` hands her what's in the window (`luna.hands`), and `src/luna/guide.ts` is what she knows about using Nocturne. [What they are](../docs/lunaris-tools.md). Search,
+  Playlists, Queue, Playback and Nocturne are each Allow, Ask or Off, and what's off isn't offered to the model at all. She can only use songs a search
   has shown her, never sees where files are, and what she does can be undone, except skipping, pausing and going back
 - With a cloud model, each request is shown before it goes, exactly as it'll be sent, unless you say otherwise
 - Chats aren't saved. Notes about your taste are only kept with Memory on

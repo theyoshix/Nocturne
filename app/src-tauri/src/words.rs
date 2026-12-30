@@ -178,8 +178,34 @@ fn unnamed(t: &str) -> bool { let t = key(t); let w = t.trim_end_matches(|c: cha
 /// Songs that aren't yours, but that another program has played, so their lyrics can be found and kept too. They go by numbers below nought.
 pub(crate) fn prepare(db: &rusqlite::Connection) -> Res<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS strangers(id INTEGER PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, duration REAL NOT NULL, at INT NOT NULL);
+        CREATE TABLE IF NOT EXISTS file_words(track INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, mtime INT NOT NULL, text TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS stranger_words(track INTEGER PRIMARY KEY REFERENCES strangers(id) ON DELETE CASCADE, kind TEXT NOT NULL, chosen INT NOT NULL DEFAULT 0, hidden INT NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '', at INT NOT NULL, shift REAL NOT NULL DEFAULT 0, rev INT NOT NULL DEFAULT 0);").map_err(say)
 }
+/// A song with certain words in its lyrics, and the line that fits best.
+#[derive(Serialize, Debug)]
+pub struct Sung { pub id: i64, pub line: String }
+/// Only letters, numbers and single spaces, with one at either end, so a word can be looked for from its beginning.
+fn spaced(s: &str) -> String {
+    let t: String = s.to_lowercase().chars().filter(|c| !matches!(c, '\'' | '’')).map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+    format!(" {} ", t.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+/// Words that are in nearly every song say nothing about which one it is.
+const COMMON: [&str; 40] = ["the", "a", "an", "and", "or", "of", "to", "in", "on", "at", "is", "it", "its", "im", "i", "you", "me", "my", "your", "we", "be", "was", "are", "for", "with", "that", "this", "so", "but", "as", "song", "one", "about", "goes", "like", "oh", "yeah", "do", "dont", "just"];
+/// How well some lyrics fit what somebody remembers, and which line does best. None if they don't.
+fn recalls(text: &str, phrase: &str, words: &[String]) -> Option<(f64, String)> {
+    let lines: Vec<(&str, String)> = text.lines().map(|l| (l.trim(), spaced(l))).filter(|l| l.1.len() > 2).collect();
+    let whole = lines.iter().map(|l| l.1.trim()).collect::<Vec<_>>().join(" ");
+    let whole = format!(" {whole} ");
+    let has = |s: &str, w: &str| s.contains(w);
+    let found = words.iter().filter(|w| has(&whole, w)).count();
+    let exact = whole.contains(phrase);
+    if !exact && (found == 0 || (found as f64) < words.len() as f64 * if words.len() < 3 { 1.0 } else { 0.6 }) { return None }
+    let (hits, line) = lines.iter().map(|(l, s)| (words.iter().filter(|w| has(s, w)).count() * 2 + s.contains(phrase) as usize, *l)).rev().max_by_key(|x| x.0)?;
+    let often: usize = words.iter().map(|w| whole.matches(w.as_str()).count().min(8)).sum();
+    let of = words.len().max(1) as f64;
+    Some((exact as u8 as f64 * 100.0 + found as f64 / of * 50.0 + hits as f64 / of * 15.0 + often as f64 / of, line.chars().take(120).collect()))
+}
+
 fn table(id: i64) -> &'static str { if id < 0 { "stranger_words" } else { "words" } }
 
 struct Kept { kind: String, chosen: bool, hidden: bool, text: String, at: i64, shift: f64, rev: i64 }
@@ -246,6 +272,43 @@ impl Library {
         if r.is_none() && w.more { self.db().execute(&format!("UPDATE {} SET rev=?2 WHERE track=?1", table(id)), (id, REV)).map_err(say)?; } else { self.keep_words(id, r.as_ref(), false)? }
         self.lyrics(id)
     }
+    /// Reads the lyrics that came with the songs, those that are new since last time, so they can be searched.
+    fn read_words(&self) -> Res<()> {
+        let new: Vec<(i64, i64, String)> = {
+            let db = self.db();
+            let mut q = db.prepare("SELECT t.id,ABS(t.mtime),t.path FROM tracks t LEFT JOIN file_words w ON w.track=t.id WHERE t.gone=0 AND t.start=0 AND t.stop=0 AND (w.mtime IS NULL OR w.mtime<>ABS(t.mtime))").map_err(say)?;
+            q.query_map([], |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0), r.get(2)?))).map_err(say)?.collect::<Result<_, _>>().map_err(say)?
+        };
+        for part in new.chunks(600) {
+            let read: Vec<(i64, i64, String)> = std::thread::scope(|s| part.chunks(part.len().div_ceil(6)).map(|l| s.spawn(move || l.iter().map(|(id, at, p)| (*id, *at, own_words(std::path::Path::new(p)).into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n"))).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap_or_default()).collect());
+            let mut db = self.db();
+            let tx = db.transaction().map_err(say)?;
+            for (id, at, text) in read { tx.execute("INSERT INTO file_words VALUES(?1,?2,?3) ON CONFLICT(track) DO UPDATE SET mtime=?2,text=?3", (id, at, text)).map_err(say)?; }
+            tx.commit().map_err(say)?;
+        }
+        Ok(())
+    }
+    /// Songs of yours that have these words in their lyrics, the best first. Only looks at lyrics that are here already.
+    pub fn sung(&self, q: &str) -> Res<Vec<Sung>> {
+        let phrase = spaced(q);
+        let mut words: Vec<String> = phrase.split_whitespace().filter(|w| !COMMON.contains(w)).map(String::from).collect();
+        if words.is_empty() { words = phrase.split_whitespace().map(String::from).collect() }
+        words.sort(); words.dedup();
+        // Satellites are in there as well as a satellite. Not every language has spaces.
+        let words: Vec<String> = words.into_iter().map(|w| if !w.is_ascii() { w } else { format!(" {}", if w.len() > 4 { w.strip_suffix('s').unwrap_or(&w) } else { &w }) }).collect();
+        if words.is_empty() { return Ok(vec![]) }
+        self.read_words()?;
+        let db = self.db();
+        // The same ones the Lyrics pane would show.
+        let mut all = db.prepare("SELECT t.id, CASE WHEN w.chosen=1 OR COALESCE(f.text,'')='' THEN COALESCE(w.text,'') ELSE f.text END, w.kind='web' AND (w.chosen=1 OR COALESCE(f.text,'')='') FROM tracks t LEFT JOIN words w ON w.track=t.id LEFT JOIN file_words f ON f.track=t.id WHERE t.gone=0 AND COALESCE(w.hidden,0)=0").map_err(say)?;
+        let mut l: Vec<(f64, Sung)> = all.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<bool>>(2)?.unwrap_or(false)))).map_err(say)?.flatten().filter(|x| !x.1.is_empty()).filter_map(|(id, text, raw)| {
+            let text = if raw { timed(&text).into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n") } else { text };
+            recalls(&text, &phrase, &words).map(|(n, line)| (n, Sung { id, line }))
+        }).collect();
+        l.sort_by(|a, b| b.0.total_cmp(&a.0));
+        l.truncate(12);
+        Ok(l.into_iter().map(|x| x.1).collect())
+    }
     /// Everything LRCLIB has for some words typed in.
     pub fn search_lyrics(&self, web: &Web, q: &str) -> Res<Vec<Match>> {
         if q.trim().is_empty() { return Ok(vec![]) }
@@ -307,6 +370,27 @@ mod tests {
         (lib, id, dir)
     }
     fn done(lib: Library, dir: std::path::PathBuf) { drop(lib); let _ = std::fs::remove_dir_all(dir); }
+
+    #[test]
+    fn a_song_by_what_it_says() {
+        let (lib, id, dir) = library("sung", "Orbit", "Someone");
+        let find = |q: &str| lib.sung(q).unwrap().into_iter().map(|s| (s.id, s.line)).collect::<Vec<_>>();
+        assert!(find("satellites").is_empty());
+        lib.db().execute("INSERT INTO words(track,kind,text,at) VALUES(?,'web',?,0)", (id, "[00:01.00] Don't look down tonight\n[00:05.00] A satellite is falling on the town\n[00:09.00] and nobody saw")).unwrap();
+        let line = "A satellite is falling on the town".to_string();
+        assert_eq!(find("the one about satellites"), [(id, line.clone())]);
+        assert_eq!(find("satellite is falling on the town and nobody"), [(id, line.clone())]);
+        assert_eq!(find("falling satellites purple town"), [(id, line)], "most of it is enough");
+        assert_eq!(find("dont look down")[0].1, "Don't look down tonight");
+        assert!(find("purple rain").is_empty() && find("").is_empty() && find("lite").is_empty());
+        // The song's own come first, and lyrics that were taken away aren't found.
+        lib.db().execute("UPDATE file_words SET text='Mine alone'", []).unwrap();
+        assert!(find("satellites").is_empty() && find("mine alone").len() == 1);
+        lib.db().execute("UPDATE words SET hidden=1", []).unwrap();
+        assert!(find("mine alone").is_empty());
+        drop(lib);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn off_means_nothing_is_sent() {

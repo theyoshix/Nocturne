@@ -376,6 +376,10 @@ export function frame(root: HTMLElement) {
     add: (k: Kind) => glide(() => add(k)),
     /** Paints what's behind the panes again. */
     paper() { if (!resting) backdrop(back) },
+    /** The panes the small one fits on right now. */
+    seats: () => shown().filter((p) => small[0].can(p.k)).map((p) => ({ k: p.k, name: PANES[p.k].name })),
+    /** Which arrangement it is. */
+    get arranged() { return set },
     /** Whether something's on screen. */
     has(k: Kind) { return !!P.get(k)?.on },
     /** Nothing here is on screen, so nothing here does any work. Afterwards everything catches up. */

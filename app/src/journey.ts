@@ -54,9 +54,10 @@ function nearest(l: Track[], n: number, cost: (t: Track) => number): [Track, num
   for (const t of l) { const c = cost(t); if (c === Infinity || (out.length === n && c >= out[n - 1][1])) continue; let i = out.length; while (i && out[i - 1][1] > c) i--; out.splice(i, 0, [t, c]); if (out.length > n) out.pop() }
   return out
 }
-/** A song, then whichever sounds most like the last one, and so on: what a radio that starts from it would play. */
-export function onwards(t: Track, from: Track[], n = 40): Track[] {
+/** A song, then whichever sounds most like the last one, and so on: what a radio that starts from it would play. `lean` makes a song less likely, for
+ *  going somewhere in particular. */
+export function onwards(t: Track, from: Track[], n = 40, lean: (x: Track) => number = () => 0): Track[] {
   const l = [t], had = new Set(l), pool = from.filter((x) => x.energy)
-  while (t.energy && l.length < n) { const now = l.at(-1)!, next = nearest(pool, 1, (x) => (had.has(x) ? Infinity : apart(now, x) + (x.artist === now.artist ? 1 : 0)))[0]; if (!next) break; had.add(next[0]); l.push(next[0]) }
+  while (t.energy && l.length < n) { const now = l.at(-1)!, next = nearest(pool, 1, (x) => (had.has(x) ? Infinity : apart(now, x) + (x.artist === now.artist ? 1 : 0) + lean(x)))[0]; if (!next) break; had.add(next[0]); l.push(next[0]) }
   return l
 }

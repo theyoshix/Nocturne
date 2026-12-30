@@ -126,8 +126,12 @@ export function lunarisPage(refresh: () => void, small: Card): Page {
       { title: 'Mascot', wide: true, rows: [{ name: 'Mascot', note: 'Changes the name, pictures, background and colors. Add one with a .mascot file.', under: true, make: mascots, also: 'lunaris skin character companion theme add file' }] },
       small,
       { title: 'Permissions', rows: [
-        may('search', 'Search', 'Titles, artists, albums, genres, plays and ratings.', 'library look'), may('lists', 'Playlists', 'New ones, and adding to yours.', 'create'), may('queue', 'Queue', '', 'next'), may('play', 'Playback', 'Play, pause and skip.', 'control'),
-        { name: 'Never allowed', note: 'Files, tags, settings, or deleting anything.', make: () => ({ e: el`<span></span>`, read() {} }), also: 'permission security' },
+        may('search', 'Search', 'Titles, artists, albums, genres, plays and ratings.', 'library look'), may('lists', 'Playlists', 'New ones, and adding to yours.', 'create'), may('queue', 'Queue', 'Adding songs, and changing what comes next.', 'next'), may('play', 'Playback', 'Play, pause and skip. Volume, shuffle, hearts and other small things never ask, and have an Undo.', 'control'),
+        may('app', 'Nocturne', 'Looks, panes, arrangements, visualizers and the small windows. Each has an Undo.', 'app layout show open'),
+        { name: 'Never allowed', note: 'Files, tags, deleting anything, and all other settings.', make: () => ({ e: el`<span></span>`, read() {} }), also: 'permission security' },
+      ] },
+      { title: 'Conversation', rows: [
+        row<Luna['chat']>('Replies', 'Short sticks to your music. Chatty talks about anything. You can ask for either in the chat.', bind('chat'), (b) => { const c = choice(b, [['short', 'Short'], ['chatty', 'Chatty']]); c.e.classList.add('may'); return c }, { also: 'talk personality chat tone verbose' }),
       ] },
       { title: 'Memory', rows: [
         row('Memory', 'Notes about your taste, for later chats. Chats aren’t saved.', bind('remember'), toggle, { also: 'remember history notes' }),

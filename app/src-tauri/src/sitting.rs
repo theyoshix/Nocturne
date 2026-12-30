@@ -427,6 +427,9 @@ fn mouse() -> Option<POINT> {
 /// A song's been given a heart.
 pub fn fond() { if ME.iter().any(|m| m.load(Relaxed) != 0) { there(|| with(|s| if !s.asleep() { let any = unsafe { GetLocalTime() }.wMilliseconds / 10 % 2; s.feels(if any == 0 { FLIRTIER } else { WINK }, 2500) })) } }
 
+/// Something's been said in the chat that she has a face for. That's only ever about the first of them.
+pub fn feel(face: u8, ms: u64) { if ME[0].load(Relaxed) != 0 { there(move || with(|s| if s.n == 0 && !s.asleep() { s.feels(face.min(STARRY), ms.min(10_000)) })) } }
+
 fn real(h: HWND) -> bool { !h.is_invalid() && unsafe { IsWindow(Some(h)) }.as_bool() }
 /// Can it be seen? Windows keeps some around that only look as if they could, such as those on another desktop.
 fn open(h: HWND) -> bool {
