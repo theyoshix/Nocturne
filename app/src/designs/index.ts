@@ -27,11 +27,13 @@ function pic(a: Album | undefined, size: 128 | 640, ready: () => void): HTMLImag
 }
 
 export function designed(box: HTMLElement) {
+  // They're drawn for the pane. The mini window has no place for one: nothing there says how large it is, so it'd grow every time it's drawn.
+  const wanted = () => (box.classList.contains('k-mini') ? null : picked())
   const still = el<HTMLCanvasElement>`<canvas class="scene"></canvas>`, live = el<HTMLCanvasElement>`<canvas class="scene"></canvas>`, next = el`<div class="nexts"></div>`, pos = $<HTMLInputElement>('.wv input', box)
   let d: Design | null = null, key = '', id = -1, since = -1e9, was: Album | undefined, album: Album | undefined, turned = 0, last = 0, going = 0, away = false, spots: { art: Box; wave: Box; gap: Box | null } | null = null
   /** Puts on whichever design's chosen. Says whether there is one. */
   const wear = () => {
-    const n = picked(); if (n === d) return !!d
+    const n = wanted(); if (n === d) return !!d
     d = n; key = ''; spots = null; box.classList.toggle('designed', !!d); for (const k of ['glass', 'dark']) box.classList.toggle(`on-${k}`, d?.on === k); box.classList.toggle('round', !!d?.round); box.classList.toggle('turns', !!d?.drag); if (d) box.dataset.design = store.prefs.design; else delete box.dataset.design
     if (!d) { still.remove(); live.remove(); next.remove(); return false }
     box.prepend(still, live); box.append(next); live.hidden = !d.live; return true
@@ -93,5 +95,5 @@ export function designed(box: HTMLElement) {
     const move = (v: PointerEvent) => { player.seek(clamp(t + (v.clientX - x) * per, 0, player.track!.duration - 0.2)); draw(true) }, up = () => { wv.removeEventListener('pointermove', move); wv.removeEventListener('pointerup', up); wv.removeEventListener('pointercancel', up) }
     wv.addEventListener('pointermove', move); wv.addEventListener('pointerup', up); wv.addEventListener('pointercancel', up)
   })
-  return { get on() { return !!picked() }, draw, /** The pane was laid out again. */ moved() { spots = null; draw(true) }, rest() { away = true } }
+  return { get on() { return !!wanted() }, draw, /** The pane was laid out again. */ moved() { spots = null; draw(true) }, rest() { away = true } }
 }

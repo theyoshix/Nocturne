@@ -2,6 +2,25 @@
 
 In order. Lunaris's own list is in [lunaris-roadmap.md](lunaris-roadmap.md).
 
+## Bugs to fix first
+
+- **Removing a pane changes the built-in arrangement.** Take one out of a built-in arrangement such as Browser, and it's kept under that name, so picking it again gives you the changed one. Only Reset, at the end of the Arrangement menu, brings the original back. Moving and resizing are
+  kept the same way: `own[slot()]` in `app/src/frame.ts`. The fix:
+  - Built-in arrangements never change. Picking one always gives you the original
+  - What's on screen is still there after a restart, changed or not, but a built-in one isn't changed by it. No question and no note about it when picking another
+  - **Save arrangement** keeps it under a name of your own. Those remember what's changed as it's changed, and can be renamed and deleted
+  - Arrangements get a window like Add pane's, with a small picture of each, the built-in ones first and yours below. `plan` in `app/src/panes/pictures.ts` draws them for the first start already
+  - **Ctrl+Z** takes back the last thing done to the panes: closed, moved, resized, added, or another arrangement picked. Several steps, Ctrl+Shift+Z to redo, and it never says anything by itself. It undoes changes to the queue already (`undo` in `app/src/main.ts`), so it takes back whichever came last, a pane or the queue. The equalizer and text you're typing keep their own
+  - The right-click menu then only needs Add pane… and Arrangements…
+  - Whatever somebody has changed so far becomes one of their own, so an update loses nothing
+- **Sluggish when leaving the visualizer with Nocturne maximized.** With it in a smaller window it's smooth, though the visualizer fills the screen (`full`) and gives it back either way. So compare the two: how Windows goes from full screen to maximized, and how much more there is to draw at that size. It's every scene, and LoFi and Night OS as well, so it isn't the scene, the room or Lunaris changing: it's the window
+  getting its old size back. `leave` in `app/src/theater/index.ts` waits up to 250 ms for that, and every pane is laid out again meanwhile. Time each part first, then try:
+  - Laying out the panes once, at the size the window's going to have, instead of at every size on the way
+  - Keeping the last picture of the scene, or black, over everything until the panes are ready, then fading it out
+  - Checking what Windows itself does with the window in between (`full` in the Rust side)
+- **Nothing notices if the page's process dies.** Listen for WebView2's `ProcessFailed`: load the page again in the same shape with the music going on, and write down why and when. If it happens again right away,
+  stop trying
+
 ## 1. Speed and memory
 
 First, so it's known how much room there is for the rest. Measure before changing anything, and write the numbers down here.
@@ -72,6 +91,17 @@ Today only Lunaris has these, and her shapes are built into the scripts. In orde
 3. **Changing clothes and stretching.** The hardest: every character's pictures are cut differently
 
 [pixel-mascots.md](pixel-mascots.md) is for people who'd like one in an app of their own.
+
+## 7. More for Lunaris to do
+
+What she can call is under `TOOLS` in `app/src/lunaris.ts`. In order:
+
+1. **Play by name:** one tool that takes a playlist, album, artist or song. Now she has to search and copy every number across, 80 at most, and albums come out shuffled
+2. **Small things:** volume, shuffle, repeat, jumping to a point in a song, hearts and stars, taking songs out of the queue
+3. **Starting things:** Journeys (see 4), radio, podcasts, a sleep timer
+4. **`docs/lunaris-tools.md`:** what she can do, what she can't and why, and how to add a tool. A check fails when a tool isn't in it
+
+Each is under Allow, Ask or Off like the rest. She still never touches files or settings, and deletes nothing.
 
 ## Later
 

@@ -37,7 +37,7 @@ export function play(box: HTMLElement): View {
   pos.oninput = () => player.seek((Number(pos.value) / 1000) * (player.track?.duration ?? 0))
   art.onclick = () => { const t = player.track; if (player.live) openMenu(stationMenu(player.live.s), art); else if ((player.pod || player.guest) && t) openMenu(nowMenu(t), art); else if (t) openMenu({ items: [{ say: 'Show this album', run: () => lib.only('album', t.album) }, ...covers(t.album)] }, art) }
   means(art, () => (player.mine ? { is: 'album', v: player.mine.album } : null))
-  onMenu(box, () => { const m = player.track && nowMenu(player.track); return m ? { ...m, items: [...m.items, '-', { say: 'Design', icon: 'look', more: designItems }], by: art } : { items: designItems() } })
+  onMenu(box, () => { const m = player.track && nowMenu(player.track); if (box.classList.contains('k-mini')) return m ? { ...m, by: art } : null; return m ? { ...m, items: [...m.items, '-', { say: 'Design', icon: 'look', more: designItems }], by: art } : { items: designItems() } })
 
   // ---- a new song's entrance: its cover forms out of light, its title settles letter by letter, and its shape is drawn from the left. It's
   // over in under a second, and then nothing's left running.
