@@ -2,25 +2,6 @@
 
 In order. Lunaris's own list is in [lunaris-roadmap.md](lunaris-roadmap.md).
 
-## Bugs to fix first
-
-- **Removing a pane changes the built-in arrangement.** Take one out of a built-in arrangement such as Browser, and it's kept under that name, so picking it again gives you the changed one. Only Reset, at the end of the Arrangement menu, brings the original back. Moving and resizing are
-  kept the same way: `own[slot()]` in `app/src/frame.ts`. The fix:
-  - Built-in arrangements never change. Picking one always gives you the original
-  - What's on screen is still there after a restart, changed or not, but a built-in one isn't changed by it. No question and no note about it when picking another
-  - **Save arrangement** keeps it under a name of your own. Those remember what's changed as it's changed, and can be renamed and deleted
-  - Arrangements get a window like Add pane's, with a small picture of each, the built-in ones first and yours below. `plan` in `app/src/panes/pictures.ts` draws them for the first start already
-  - **Ctrl+Z** takes back the last thing done to the panes: closed, moved, resized, added, or another arrangement picked. Several steps, Ctrl+Shift+Z to redo, and it never says anything by itself. It undoes changes to the queue already (`undo` in `app/src/main.ts`), so it takes back whichever came last, a pane or the queue. The equalizer and text you're typing keep their own
-  - The right-click menu then only needs Add pane… and Arrangements…
-  - Whatever somebody has changed so far becomes one of their own, so an update loses nothing
-- **Sluggish when leaving the visualizer with Nocturne maximized.** With it in a smaller window it's smooth, though the visualizer fills the screen (`full`) and gives it back either way. So compare the two: how Windows goes from full screen to maximized, and how much more there is to draw at that size. It's every scene, and LoFi and Night OS as well, so it isn't the scene, the room or Lunaris changing: it's the window
-  getting its old size back. `leave` in `app/src/theater/index.ts` waits up to 250 ms for that, and every pane is laid out again meanwhile. Time each part first, then try:
-  - Laying out the panes once, at the size the window's going to have, instead of at every size on the way
-  - Keeping the last picture of the scene, or black, over everything until the panes are ready, then fading it out
-  - Checking what Windows itself does with the window in between (`full` in the Rust side)
-- **Nothing notices if the page's process dies.** Listen for WebView2's `ProcessFailed`: load the page again in the same shape with the music going on, and write down why and when. If it happens again right away,
-  stop trying
-
 ## 1. Speed and memory
 
 First, so it's known how much room there is for the rest. Measure before changing anything, and write the numbers down here.
@@ -35,6 +16,9 @@ First, so it's known how much room there is for the rest. Measure before changin
 
 Limits go on Nocturne's own processes only, its web view's included, with a small script that puts them in a Windows job. Cap what's heavy
 by itself (covers kept in memory, how often a scene draws) before adding a setting for it.
+
+**Leaving the Theater:** every pane is laid out and painted again in one go, about 60 ms at 4K, because `main` isn't displayed meanwhile. It's behind the last picture now, but a hitch can still land in the fade.
+Try one pane per frame behind that picture, or leaving the panes laid out while it's open, if that doesn't cost the scenes anything
 
 ## 2. Journeys that mix
 

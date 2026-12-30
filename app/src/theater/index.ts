@@ -3,13 +3,13 @@
 import './theater.css'
 import { loudness, nextRepeat } from '../mix'
 import { backend } from '../backend'
-import { $, clamp, el, icon, tell, time } from '../dom'
+import { $, $$, clamp, el, icon, tell, time } from '../dom'
 import { out } from '../luna/who'
 import { onMenu, type Item } from '../menu'
 import { hops, player } from '../player'
 import { signal } from '../panes/radio'
 import { singer } from '../singer'
-import { store, setPrefs } from '../store'
+import { moves, store, setPrefs } from '../store'
 import { onColors } from '../theme'
 import { SCENES, sceneIds, sceneOr, type SceneId } from '../visual'
 import { gallery } from '../visual/gallery'
@@ -55,7 +55,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   // ---- drawing
   const loop = (now: number) => {
     raf = 0
-    if (!open || document.hidden || hushed) return
+    if (!open || leaving || document.hidden || hushed) return
     const dt = (now - last) / 1000
     if (dt < Math.max(0.0125, scene?.every ?? 0)) return ask()
     last = now
@@ -72,7 +72,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   /** Right away, for when there'd be nothing to see until the next one: a canvas that's just been made, or has changed size, is empty. */
   const now = () => { if (open && scene && !hushed) { scene.draw(mood(0.001, singing), 0.001); if (singing) sing.draw() } }
   const ask = () => { raf ||= requestAnimationFrame(loop) }
-  const wake = () => { if (!open || hushed) return; still = 0; if (!raf) { last = performance.now() - 17; ask() } }
+  const wake = () => { if (!open || leaving || hushed) return; still = 0; if (!raf) { last = performance.now() - 17; ask() } }
   document.addEventListener('visibilitychange', wake)
 
   const tools: Stage = { wake, lost: () => setTimeout(() => open && void put(sceneOr(store.prefs.hall, 'cover')), 600) }
@@ -140,7 +140,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
   }
   player.subs.add((song) => (song ? track() : tick()))
   onColors(() => { fresh('skin'); wake() })
-  new ResizeObserver(() => { if (open) { fresh('size'); sing.size(); now(); wake() } }).observe(box)
+  new ResizeObserver(() => { if (open && !leaving) { fresh('size'); sing.size(); now(); wake() } }).observe(box)
 
   /** The bar says how loud it is for a moment. */
   const volume = (by: number) => { player.volume(clamp(player.level + by * store.prefs.step, 0, 100)); if (!open) return; clearTimeout(loud); loud = window.setTimeout(() => { loud = 0; tick() }, 1200); tick() }
@@ -175,7 +175,7 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
 
   function show(mic = false) {
     if (!open) {
-      open = true; box.hidden = false; document.body.classList.add('inhall'); rest(true)
+      was = dims(); open = true; shown = false; box.hidden = false; document.body.classList.add('inhall'); rest(true)
       mood = moods(); flat = false; awake = false
       full = true; backend.full(true)
       void put(sceneOr(store.prefs.hall, 'cover'))
@@ -183,24 +183,52 @@ export function theater(root: HTMLElement, rest: (on: boolean) => void) {
     }
     if (mic !== singing) mike(mic)
   }
-  /** The window goes back to its size first, with the picture still in it, so what's behind is only seen where it belongs. */
-  function leave() {
+  /** What's behind it is shown again, but for now it's still in front. */
+  let shown = true
+  const uncover = () => { if (shown) return; shown = true; document.body.classList.remove('inhall'); rest(false); out(false) }
+  /** The picture stops where it is and stays in front while the window goes back to its size and everything behind it is laid out and painted, once, at
+   *  the size it's going to be. Only then does it fade, so there's nothing left to do while anything moves. */
+  async function leave() {
     if (!open || leaving) return
-    if (!full) return close()
-    leaving = true; backend.full((full = false))
-    const go = () => { clearTimeout(late); removeEventListener('resize', soon); if (leaving) close() }, soon = () => requestAnimationFrame(() => requestAnimationFrame(go)), late = window.setTimeout(go, 250)
-    addEventListener('resize', soon)
+    leaving = true; cancelAnimationFrame(raf); raf = 0; clearTimeout(nods)
+    const mine = ++goes, over = () => mine !== goes || !open
+    if (full) { backend.full((full = false)); await settled() }
+    if (over()) return
+    box.classList.add('going'); uncover()
+    await frames(2)
+    const l = $$<HTMLImageElement>('main img', root).filter((i) => i.offsetWidth && !i.complete)
+    await Promise.race([Promise.allSettled(l.map((i) => i.decode())), new Promise((done) => setTimeout(done, 250))])
+    await calm()
+    if (over()) return
+    if (moves()) await Promise.race([new Promise((done) => setTimeout(done, 600)), box.animate([{ opacity: 0.999 }, { opacity: 0 }], { duration: 260, easing: 'ease-in-out', fill: 'forwards' }).finished.catch(() => {})])
+    if (!over()) close()
   }
+  let goes = 0
+  const frames = (n: number) => new Promise<void>((done) => { const late = setTimeout(done, 100), f = () => { if (n--) requestAnimationFrame(f); else { clearTimeout(late); done() } }; f() })
+  /** Once two pictures in a row have come on time, or it's taken too long. */
+  async function calm() { let n = 0, t = performance.now(); const until = t + 250; while (n < 2 && t < until) { await frames(1); const u = performance.now(); n = u - t < 22 ? n + 1 : 0; t = u } }
+  /** How big the window was before. It can pass through another size on the way back. Maximized, it can be as big as the screen already, and then
+   *  nothing's coming to wait for. */
+  let was = ''
+  const dims = () => `${innerWidth} ${innerHeight}`
+  const settled = () => new Promise<void>((done) => {
+    if (dims() === was) return done()
+    const end = () => { clearTimeout(late); clearTimeout(quiet); removeEventListener('resize', on); done() }, late = window.setTimeout(end, 300)
+    let quiet = 0
+    const on = () => { clearTimeout(quiet); if (dims() === was) end(); else quiet = window.setTimeout(end, 80) }
+    addEventListener('resize', on)
+  })
   function close() {
     if (!open) return
-    leaving = false; shelf.stop()
+    leaving = false; goes++; shelf.stop()
     if (singing) mike(false)
     open = false; turn++; cancelAnimationFrame(raf); raf = 0; clearTimeout(idle)
     scene?.off(); scene = null; view.replaceChildren()
-    box.hidden = true; document.body.classList.remove('inhall'); rest(false)
+    box.hidden = true; box.classList.remove('going'); for (const a of box.getAnimations()) a.cancel()
+    uncover()
     if (full) backend.full(false)
-    backend.awake(false); out(false)
+    backend.awake(false)
   }
-  return { show, close, volume, fill, turn: go, get open() { return open }, get singing() { return singing }, /** What its two keys do. */ toggle: () => (open ? leave() : show()), karaoke: () => (open ? mike(!singing) : show(true)) }
+  return { show, close, volume, fill, turn: go, get open() { return open && !shown }, get singing() { return singing }, /** What its two keys do. */ toggle: () => { if (open) void leave(); else show() }, karaoke: () => (open ? mike(!singing) : show(true)) }
 }
 export type Theater = ReturnType<typeof theater>

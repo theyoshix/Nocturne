@@ -54,6 +54,8 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
   lamps are in each picture, `dress.css` has the shapes, `rain.ts` draws LoFi's rainy glass, and `src/theme/stuff.ts` has the colors.
 - `src/experiments/`: things being tried out, off to begin with (Settings > Experiments). `frames.ts` has outlines that aren't boxes, and says how to
   take them out again
+- Built-in arrangements never change: what's done to one on screen is kept apart (`now` in `frame.ts`) until it's saved as one of your own. Ctrl+Z takes back the last thing done to the
+  panes or the queue, whichever was later
 - There's no bar along the bottom: panes, arrangements and looks are on the right-click menu, which every pane's own menu ends with, except a song's
   and an album's, which are kept `short`
 - `src/words.ts`: the lyrics of the song that's on, and looking for others
@@ -175,6 +177,7 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 
 ## The Theater
 
+- On the way out the last picture stays in front while the window goes back to its size and the panes are laid out and painted behind it, once. Then it fades (`leave`)
 - F, or the button in Now playing: one picture that moves with the music, over the whole screen, which stays awake while music plays. Right-click
   or the bar picks the scene, and Esc goes back. `src/theater/index.ts` is all of that. `SCENES` in `src/visual/index.ts` is the list, and a scene is one file
 - `mood.ts` says what the music's doing. Your own songs have been heard to the end before they start, so the beats and drops are known ahead: the
@@ -227,6 +230,8 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 
 - Twenty seconds after the window's hidden it's taken down completely (`src-tauri/src/away.rs`), which brings Nocturne from about 460 MB to 50.
   Rust plays on by itself from the same queue. Settings > System > Memory saver turns this off
+- If the page's process dies, the page starts over in the same shape and the music goes on (`watch` in `away.rs`). Not twice within a minute. What happened is in `problems.txt`,
+  beside the library
 - The window's asked first (`src/away.ts`), and it stays for whatever only it can do: a sleep timer, an episode, a download, a question that's
   still open. Should Rust need it later on, it comes back without being shown
 - A minimized window asks its browser for less memory as well. `?tray` in the preview plays all of this through

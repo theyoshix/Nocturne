@@ -12,7 +12,7 @@ import { lib } from './library'
 import { onMenu, type Item } from './menu'
 import { perch, seat } from './luna/perch'
 import { who } from './luna/who'
-import { pickPane } from './panepick'
+import { pickArrangement, pickPane } from './panepick'
 import { PANES, type Kind } from './panes'
 import type { View } from './panes/view'
 import { player } from './player'
@@ -22,6 +22,9 @@ import { inkOf, onColors, tint } from './theme'
 type Rect = { x: number; y: number; w: number; h: number }
 type Part = [left: number, top: number, right: number, bottom: number]
 type Plan = Partial<Record<Kind, Part>>
+/** What's been changed about the arrangement called `base`, in a wide window and in a tall one. */
+interface Kept { base: string; wide?: Plan; tall?: Plan }
+interface Own extends Kept { id: string; name: string }
 interface Pane extends Rect { k: Kind; e: HTMLElement; box: HTMLElement; view: View; on: boolean; /** The size it was last laid out for. */ told: string }
 
 const G = 10, M = 14, WIDE = 1120, play: Plan = { play: [0, 0.82, 1, 1] }
@@ -45,7 +48,7 @@ export const SETS: Record<string, { tall: Plan; wide: Plan }> = {
 export function frame(root: HTMLElement) {
   root.append(el`<div class="back"></div>`, el`<i class="coverlight"></i>`, el`<canvas class="rays"></canvas>`, el`<div class="panes"></div>`)
   const back = $('.back', root), cv = $<HTMLCanvasElement>('.rays', root), area = $('.panes', root)
-  const P = new Map<Kind, Pane>(), own: Record<string, Plan> = {}
+  const P = new Map<Kind, Pane>()
   let set = 'Browser', narrow = false, top = 10, W = 0, H = 0, big: { p: Pane; r: Rect } | null = null, ready = false, resting = false
   const shown = () => [...P.values()].filter((p) => p.on), rect = ({ x, y, w, h }: Rect): Rect => ({ x, y, w, h })
   const sizeOf = (p: Pane) => `${p.box.offsetWidth} ${p.box.offsetHeight}`
@@ -143,36 +146,98 @@ export function frame(root: HTMLElement) {
   }
 
   // ---- arrangements
-  const slot = (name = set) => `${name}.${W >= WIDE ? 'wide' : 'tall'}`
   const toRect = ([l, t, r, b]: Part): Rect => { const w = W - M * 2, h = H - M * 2, x = Math.round(M + l * w + (l > 0.001 ? G / 2 : 0)), y = Math.round(M + t * h + (t > 0.001 ? G / 2 : 0)); return { x, y, w: Math.round(M + r * w - (r < 0.999 ? G / 2 : 0)) - x, h: Math.round(M + b * h - (b < 0.999 ? G / 2 : 0)) - y } }
   const toPart = (q: Rect): Part => { const w = W - M * 2, h = H - M * 2, l = q.x - M, t = q.y - M, r = l + q.w, b = t + q.h; return [l > 2 ? (l - G / 2) / w : 0, t > 2 ? (t - G / 2) / h : 0, r < w - 2 ? (r + G / 2) / w : 1, b < h - 2 ? (b + G / 2) / h : 1] }
-  let saving = 0
+  /** The arrangement on screen: one of yours, or a built-in one with whatever's been changed about it since. The built-in ones themselves never change. */
+  let now: Kept = { base: 'Browser' }, yours: Own[] = []
+  const shape = () => (W >= WIDE ? 'wide' : 'tall'), other = () => (W >= WIDE ? 'tall' : 'wide')
+  const byId = (id: string) => yours.find((o) => o.id === id), edited = (k: Kept) => !!(k.wide ?? k.tall)
+  /** What somebody made of it, if they did. What was only ever changed in a wide window goes for a tall one as well, until that's changed too. */
+  const planned = (k: Kept) => k[shape()] ?? k[other()]
+  // Taking things back. Everything there is to know fits in a line of text, so a step back is the line from before.
+  type Step = { was: string; at: number }
+  let last = '', saving = 0, before: Step[] = [], after: Step[] = []
+  const state = () => JSON.stringify({ set, now: byId(set) ? undefined : now, yours })
+  function read(s: string) {
+    const v = JSON.parse(s) as { set: string; now?: Kept; yours: Own[] }
+    yours = v.yours.filter((o) => o.base in SETS); set = v.set
+    now = byId(set) ?? (v.now && v.now.base in SETS ? v.now : { base: set in SETS ? set : 'Browser' })
+    if (!byId(set)) set = now.base
+  }
+  const save = () => { clearTimeout(saving); saving = window.setTimeout(() => { backend.save('set', set); backend.save('arranged', last) }, 400) }
+  /** Something's been changed. */
+  function commit() {
+    const s = state()
+    if (!ready || s === last) return
+    before.push({ was: last, at: performance.now() }); if (before.length > 30) before.shift()
+    after = []; last = s; save()
+  }
+  function step(from: Step[], to: Step[]) {
+    const s = from.pop()
+    if (!s) return
+    to.push({ was: last, at: performance.now() }); last = s.was; save(); read(last)
+    glide(lay)
+  }
   function keep() {
     if (narrow || !ready) return
-    own[slot()] = Object.fromEntries(shown().map((p) => [p.k, toPart(big?.p === p ? big.r : p).map((v) => +v.toFixed(4))]))
-    clearTimeout(saving)
-    saving = window.setTimeout(() => backend.save('panes', JSON.stringify(own)), 400)
+    now[shape()] = Object.fromEntries(shown().map((p) => [p.k, toPart(big?.p === p ? big.r : p).map((v) => +v.toFixed(4)) as Part]))
+    commit()
   }
-  function arrange(name = set, over = false) {
-    set = name in SETS ? name : 'Browser'
+  /** Goes to an arrangement: one of yours as you left it, or a built-in one the way it came. */
+  function arrange(id: string) {
+    const o = byId(id)
+    set = o ? id : id in SETS ? id : 'Browser'
+    now = o ?? { base: set }
+    lay(); commit()
+  }
+  /** A name nothing else has. */
+  const free = (name: string) => { const has = (n: string) => n in SETS || yours.some((o) => o.name === n); let n = name, i = 2; while (has(n)) n = `${name} ${i++}`; return n }
+  const called = () => byId(set)?.name ?? setName(set)
+  function store(name: string) {
+    const o: Own = { ...structuredClone(now), id: `own-${Date.now().toString(36)}`, name }
+    yours.push(o); now = o; set = o.id; commit()
+  }
+  function forget(id: string) {
+    const o = byId(id)
+    if (!o) return
+    yours = yours.filter((x) => x !== o)
+    // What's on screen stays there.
+    if (set === id) { now = { base: o.base, wide: o.wide, tall: o.tall }; set = o.base }
+    commit()
+  }
+  /** Changes made before there were arrangements of your own were made to the built-in ones. Each of those is one of yours now. */
+  function adopt(old: string | undefined) {
+    let l: Record<string, Plan> = {}
+    try { l = JSON.parse(old ?? '{}') } catch { /* what can't be read is just forgotten */ }
+    for (const base of Object.keys(SETS)) {
+      const wide = l[`${base}.wide`], tall = l[`${base}.tall`]
+      if (wide || tall) yours.push({ id: `own-${base}`, name: free(setName(base)), base, wide, tall })
+    }
+  }
+  function lay() {
     unfill()
-    if (over) { delete own[slot()]; backend.save('panes', JSON.stringify(own)) }
-    const s = SETS[set]
+    const s = SETS[now.base], mine = planned(now)
     let want: Partial<Record<Kind, Rect>>
     if (narrow) {
       // One thing to read, with a way to pick above it if there is one, and the player.
-      const [k, k2] = Object.keys(s.tall) as Kind[], two = ['browse', 'tonight', 'wall', 'cascade', 'lists'].includes(k2), h = two ? Math.round((H - 196) * 0.42) : 0
-      want = { ...(two && { [k2]: { x: 8, y: 8, w: W - 16, h } }), [k]: { x: 8, y: two ? h + 16 : 8, w: W - 16, h: H - 188 - (two ? h + 8 : 0) }, play: { x: 8, y: H - 172, w: W - 16, h: 164 } }
+      const area = (k: Kind) => { const [l, t, r, b] = mine![k]!; return (r - l) * (b - t) }, picks = ['browse', 'tonight', 'wall', 'cascade', 'lists'] as Kind[]
+      const all = (Object.keys(mine ?? s.tall) as Kind[]).filter((k) => k !== 'play' && k in PANES)
+      if (mine) all.sort((a, b) => Number(picks.includes(a)) - Number(picks.includes(b)) || area(b) - area(a))
+      const k = all[0] ?? 'songs', k2 = mine ? all.slice(1).find((x) => picks.includes(x)) : picks.includes(all[1]) ? all[1] : undefined, h = k2 ? Math.round((H - 196) * 0.42) : 0
+      want = { ...(k2 && { [k2]: { x: 8, y: 8, w: W - 16, h } }), [k]: { x: 8, y: k2 ? h + 16 : 8, w: W - 16, h: H - 188 - (k2 ? h + 8 : 0) }, play: { x: 8, y: H - 172, w: W - 16, h: 164 } }
     } else {
       // Now playing needs a certain height whatever the window's is, and the rest shares what's left.
-      const mine = own[slot()], up = Math.min(0.82, 1 - 160 / (H - M * 2)) / 0.82, at = (v: number) => (mine || v === 1 ? v : v * up)
-      want = Object.fromEntries(Object.entries(mine ?? s[W >= WIDE ? 'wide' : 'tall']).filter(([k]) => k in PANES).map(([k, f]) => { const [l, t, r, b] = f as Part; return [k, toRect([l, at(t), r, at(b)])] }))
+      const up = Math.min(0.82, 1 - 160 / (H - M * 2)) / 0.82, at = (v: number) => (mine || v === 1 ? v : v * up)
+      want = Object.fromEntries(Object.entries(mine ?? s[shape()]).filter(([k]) => k in PANES).map(([k, f]) => { const [l, t, r, b] = f as Part; return [k, toRect([l, at(t), r, at(b)])] }))
     }
     for (const p of shown()) if (!want[p.k]) hide(p)
     for (const [k, r] of Object.entries(want) as [Kind, Rect][]) { const p = pane(k); p.e.style.zIndex = '1'; show(p, r) }
-    if (ready) backend.save('set', set)
     light()
   }
+  const picks = () => pickArrangement({
+    all: () => ({ came: Object.keys(SETS).map((id) => ({ id, name: setName(id), plan: SETS[id].wide, on: id === set && !edited(now), changed: id === set && edited(now) })), yours: yours.map((o) => ({ id: o.id, name: o.name, plan: o.wide ?? o.tall ?? SETS[o.base].wide, on: o.id === set })) }),
+    name: () => free(called()), pick: (id) => glide(() => arrange(id)), save: store, rename: (id, name) => { byId(id)!.name = name; commit() }, remove: forget, undo: (again) => (again ? step(after, before) : step(before, after)),
+  })
   /** Puts something else in a pane. If it's already on screen, the two trade places. */
   function swap(p: Pane, k: Kind) {
     if (p.k === k) return
@@ -263,7 +328,7 @@ export function frame(root: HTMLElement) {
   function add(k: Kind) {
     unfill()
     const p = pane(k), L = PANES[k].least
-    if (narrow) { const m = shown().find((q) => q.k !== 'play'); return m ? swap(m, k) : arrange() }
+    if (narrow) { const m = shown().find((q) => q.k !== 'play'); return m ? swap(m, k) : lay() }
     let r: Rect | null = null
     for (const q of shown().sort((a, b) => b.w * b.h - a.w * a.h)) {
       const [lw, lh] = PANES[q.k].least
@@ -294,12 +359,19 @@ export function frame(root: HTMLElement) {
     narrow = w < 640
     root.classList.toggle('narrow', narrow)
     // Every arrangement is kept as parts of the window, so a new size is just the same parts again.
-    arrange(); if (big) { const { p } = big; big = null; fill(p) }
+    lay(); if (big) { const { p } = big; big = null; fill(p) }
   }
   return {
-    sets: Object.keys(SETS), arrange: (name?: string) => glide(() => arrange(name)),
+    /** Every arrangement there is, yours first. */
+    get sets() { return [...yours.map((o) => ({ id: o.id, name: o.name })), ...Object.keys(SETS).map((id) => ({ id, name: setName(id) }))] },
+    arrange: (id: string) => glide(() => arrange(id)),
+    /** Has a certain pane on screen. If somebody's made their own version of the arrangement it's usually in, that's the one. */
+    bring: (k: Kind, base: string) => { if (!P.get(k)?.on) glide(() => arrange(yours.find((o) => o.base === base && k in (planned(o) ?? SETS[base][shape()]))?.id ?? base)) },
     /** What the right-click menus offer: something more to look at, or everything laid out another way. */
-    tail: (): Item[] => [{ say: 'Add pane…', run: () => choose() }, { say: 'Arrangement', more: () => [...Object.keys(SETS).map((k): Item => ({ say: setName(k), on: k === set, run: () => glide(() => arrange(k)) })), ...(own[slot()] ? ['-' as const, { say: `Reset ${setName(set)}`, run: () => glide(() => arrange(set, true)) }] : [])] }],
+    tail: (): Item[] => [{ say: 'Add pane…', run: () => choose() }, { say: 'Arrangements…', run: picks }],
+    /** When the last thing that can be taken back was done, and when the last thing taken back was. Nothing counts while the panes are out of sight. */
+    get undoAt() { return (!resting && before.at(-1)?.at) || 0 }, get redoAt() { return (!resting && after.at(-1)?.at) || 0 },
+    undo: () => step(before, after), redo: () => step(after, before),
     /** Puts one more pane on screen. */
     add: (k: Kind) => glide(() => add(k)),
     /** Paints what's behind the panes again. */
@@ -308,11 +380,13 @@ export function frame(root: HTMLElement) {
     has(k: Kind) { return !!P.get(k)?.on },
     /** Nothing here is on screen, so nothing here does any work. Afterwards everything catches up. */
     rest(on: boolean) { if (resting === on) return; resting = on; if (on) { for (const s of small) s.on([]); for (const p of shown()) hear(p, 'rest'); return } tint(player.track?.album.palette ?? []); backdrop(back); size(); for (const p of shown()) hear(p, 'size', 'fresh', 'track', 'tick'); light() },
-    start(first: string | undefined, panes: string | undefined) {
-      try { Object.assign(own, JSON.parse(panes ?? '{}')) } catch { /* an arrangement that can't be read is just forgotten */ }
-      set = first && first in SETS ? first : 'Browser'
+    /** `arranged` is everything about the arrangements. Before that there was only `panes`. */
+    start(first: string | undefined, panes: string | undefined, arranged: string | undefined) {
+      let had = false
+      try { if (arranged) { read(arranged); had = true } } catch { yours = [] }
+      if (!had) { adopt(panes); set = first && first in SETS ? first : 'Browser'; const o = byId(`own-${set}`); now = o ?? { base: set }; if (o) set = o.id }
       tint(player.track?.album.palette ?? [])
-      backdrop(back); size(); ready = true; light()
+      backdrop(back); size(); ready = true; light(); last = state(); if (!had && yours.length) save()
       new ResizeObserver(size).observe(area)
     },
   }

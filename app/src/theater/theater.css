@@ -3,6 +3,8 @@
 /* A little larger than the window, because everything moves by a pixel now and then for the sake of OLED screens. */
 .hall { position: fixed; inset: -2px; z-index: 9000; overflow: hidden; background: var(--stage); color: var(--stage-text);
   .view, .view > * { position: absolute; inset: 0; } .view canvas { display: block; }
+  /* Not quite solid: the browser doesn't paint what's behind something solid, and then it'd have to do it all while this fades. */
+  &.going { opacity: .999; will-change: opacity; pointer-events: none; }
   &.idle { cursor: none; }
   .cap { position: absolute; left: clamp(20px, 4vw, 90px); bottom: clamp(20px, 5vh, 64px); max-width: min(60vw, 1000px); transition: opacity .6s, translate .6s cubic-bezier(.2, 0, .1, 1); text-shadow: 0 1px 12px var(--stage);
     h1 { font-size: clamp(26px, 3.6vw, 76px); line-height: 1.04; font-weight: 600; text-wrap: balance; } p { font-size: clamp(17px, 1.5vw, 30px); color: var(--stage-dim); margin-top: .3em; } &.off { opacity: 0; } }

@@ -11,7 +11,7 @@ import { desk } from './desk'
 import { theater } from './theater'
 import { $, $$, el, html, icon, many, tell } from './dom'
 import { frameItems } from './experiments/frames'
-import { frame, setName } from './frame'
+import { frame } from './frame'
 import { float } from './float'
 import { flip, nextPreset, toggleEq } from './eqedit'
 import { everywhere, stationHit } from './everywhere'
@@ -135,12 +135,12 @@ changed.add((kind, k) => { if (kind === 'prefs' && k === 'tiny' && size !== 'ful
 const dress = (k: LookId) => { wear(k); backend.save('look', k) }
 const spin = wheel(app, () => ({
   looks: Object.entries(LOOKS).map(([k, l]) => ({ name: l.name, sub: 'Look', run: () => dress(k as LookId) })),
-  sets: stage.sets.map((k) => ({ name: setName(k), sub: 'Arrangement', run: () => { hall.close(); stage.arrange(k) } })),
+  sets: stage.sets.slice(0, 13).map((k) => ({ name: k.name, sub: 'Arrangement', run: () => { hall.close(); stage.arrange(k.id) } })),
   sizes: [...(['slim', 'mini'] as const).map((k) => ({ name: k === 'slim' ? 'Slim' : 'Mini', sub: 'Small window', run: () => void resize(k) })), { name: 'Theater', sub: 'Full screen', run: () => hall.show() }],
 }), () => size === 'full')
 $('[data-do=settings]').onclick = () => set.open(); $('[data-do=small]').onclick = small;
 for (const b of $$('[data-w]')) b.onclick = () => backend.window(b.dataset.w as 'min' | 'max' | 'close')
-pods.bring = () => { front(); if (!stage.has('pods')) stage.arrange('Podcasts') }
+pods.bring = () => { front(); stage.bring('pods', 'Podcasts') }
 luna.settings = () => set.open('lunaris')
 words.karaoke = () => void watch(() => hall.show(true))
 words.settings = () => set.open('lyrics', 'Online lookup')
@@ -201,15 +201,15 @@ onColors(drift); drift()
 
 // ---- what the keys do, here and anywhere
 /** Songs have to be on screen to be shown there. */
-const listed = () => { front(); if (!(['songs', 'ridge', 'booklet'] as const).some((k) => stage.has(k))) stage.arrange('Browser') }
-const find = () => { front(); if (!$$('.mp:not([hidden]) input[type=search]').length) stage.arrange('Browser'); setTimeout(() => ($('.mp:not([hidden]) input[type=search]') as HTMLInputElement | null)?.select(), 80) }
+const listed = () => { front(); if (!(['songs', 'ridge', 'booklet'] as const).some((k) => stage.has(k))) stage.bring('songs', 'Browser') }
+const find = () => { front(); if (!$$('.mp:not([hidden]) input[type=search]').length) stage.bring('songs', 'Browser'); setTimeout(() => ($('.mp:not([hidden]) input[type=search]') as HTMLInputElement | null)?.select(), 80) }
 /** What a key can do is listed as an action, not again as the setting for its key. */
 const keyed = { has: (name: string) => Object.values(ACTS).some((a) => a.name === name) }
 const search = everywhere({ show: listed, groups: [
   { name: 'Playlists', most: 4, all: () => lib.lists.map((l) => ({ name: l.name, sub: many(lib.songs(l).length, 'song'), icon: 'queue', does: ['Show', () => { listed(); lib.only('list', l) }], also: ['Play', () => player.play(lib.songs(l))], menu: () => listMenu(l) })) },
   { name: 'Stations', most: 3, all: () => player.kept.map(stationHit) },
   { name: 'Podcasts', most: 3, all: () => pods.shows.map((s) => ({ name: s.name, sub: s.by, icon: 'pods', ...(s.cover && { img: backend.cover(s.cover, 128) }), does: ['Show', () => { pods.bring(); pods.see(s) }] })) },
-  { name: 'Arrangements', most: 3, all: () => stage.sets.map((k) => ({ name: setName(k), icon: 'lay', does: ['Open', () => { front(); stage.arrange(k) }] })) },
+  { name: 'Arrangements', most: 3, all: () => stage.sets.map((k) => ({ name: k.name, icon: 'lay', does: ['Open', () => { front(); stage.arrange(k.id) }] })) },
   { name: 'Panes', most: 3, all: () => KINDS.filter((k) => !stage.has(k)).map((k) => ({ name: PANES[k].name, words: PICTURES[k].also, icon: 'lay', does: ['Add', () => { front(); stage.add(k) }] })) },
   { name: 'Looks', most: 3, all: () => Object.entries(LOOKS).map(([k, l]) => ({ name: l.name, icon: 'look', does: ['Wear', () => dress(k as LookId)] })) },
   { name: 'Settings', most: 5, all: () => [...set.pages.map((p) => ({ name: p.name, sub: 'Settings', icon: p.icon, does: ['Open', () => set.open(p.id)] satisfies [string, () => void] })), ...set.list().filter((r) => !keyed.has(r.name) || r.page !== 'keys').map((r) => ({ name: r.name, sub: r.in, words: r.also, icon: r.icon, does: ['Open', () => set.open(r.page, r.name)] satisfies [string, () => void] }))] },
@@ -222,11 +222,11 @@ act('Playing', {
   toggle: ['Play or pause', 'Space', () => player.toggle()], next: ['Next song', 'Ctrl+ArrowRight', () => player.go(1)], prev: ['Previous song', 'Ctrl+ArrowLeft', () => player.go(-1)],
   ahead: ['Seek forward', 'ArrowRight', () => player.seek(player.t + P().skip)], back: ['Seek back', 'ArrowLeft', () => player.seek(player.t - P().skip)],
   far: ['Seek forward 30 s', 'Shift+ArrowRight', () => player.seek(player.t + 30)], farBack: ['Seek back 30 s', 'Shift+ArrowLeft', () => player.seek(player.t - 30)],
-  radio: ['Toggle radio', 'KeyR', () => { if (!radio.swap()) { front(); stage.arrange('Radio') } }],
-  lunaris: [who.name, 'KeyT', () => { front(); if (!stage.has('lunaris')) stage.arrange('Lunaris'); setTimeout(() => $('.mp:not([hidden]) .lu textarea')?.focus(), 60) }],
-  history: ['History', 'KeyH', () => { front(); if (!stage.has('history')) stage.arrange('History') }],
+  radio: ['Toggle radio', 'KeyR', () => { if (!radio.swap()) { front(); stage.bring('radio', 'Radio') } }],
+  lunaris: [who.name, 'KeyT', () => { front(); stage.bring('lunaris', 'Lunaris'); setTimeout(() => $('.mp:not([hidden]) .lu textarea')?.focus(), 60) }],
+  history: ['History', 'KeyH', () => { front(); stage.bring('history', 'History') }],
   pods: ['Toggle podcast', 'KeyP', () => { if (!pods.swap()) pods.bring() }], faster: ['Podcast faster', 'BracketRight', () => pods.step(1)], slower: ['Podcast slower', 'BracketLeft', () => pods.step(-1)],
-  shuffle: ['Shuffle', '', () => player.setShuffle(!player.shuffle)], repeat: ['Repeat', '', nextRepeat], last: ['Stop after this song', '', () => player.stopAfter(!player.last)], undo: ['Undo queue change', 'Ctrl+KeyZ', () => player.undo()],
+  shuffle: ['Shuffle', '', () => player.setShuffle(!player.shuffle)], repeat: ['Repeat', '', nextRepeat], last: ['Stop after this song', '', () => player.stopAfter(!player.last)], undo: ['Undo', 'Ctrl+KeyZ', () => (stage.undoAt > player.undoAt ? stage : player).undo()], redo: ['Redo', 'Ctrl+Shift+KeyZ', () => (stage.redoAt > player.redoAt ? stage : player).redo()],
 })
 act('Voice', { talk: ['Hold to talk', 'KeyV', () => {}] })
 act('Volume', { louder: ['Volume up', 'Ctrl+ArrowUp', () => hall.volume(1)], quieter: ['Volume down', 'Ctrl+ArrowDown', () => hall.volume(-1)], mute: ['Mute', 'KeyM', () => player.mute()] })
@@ -263,7 +263,7 @@ backend.on('given', given)
 
 await document.fonts.ready
 hello.check()
-stage.start(saved['ui.set'], saved['ui.panes'])
+stage.start(saved['ui.set'], saved['ui.panes'], saved['ui.arranged'])
 // Back from the tray, it's as big as it was, and picks up what's on by now.
 if (was !== 'full') await resize(was)
 await backend.ready()

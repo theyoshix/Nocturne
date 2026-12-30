@@ -287,7 +287,9 @@ class Player {
   /** Songs someone put in the queue themselves. They stay next when something else is played. */
   private asked: Track[] = []
   /** The queue as it was, before each of the last few changes to it. `whole` if what was playing changed too. */
-  private before: { queue: Track[]; source: Track[]; asked: Track[]; i: number; t: number; on: boolean; shuffle: boolean; whole: boolean }[] = []
+  private before: { queue: Track[]; source: Track[]; asked: Track[]; i: number; t: number; on: boolean; shuffle: boolean; whole: boolean; at: number }[] = []
+  /** The same for what was taken back. */
+  private after: Player['before'] = []
   private told = ''
   /** The added songs that haven't had their turn, in the order they'll come. */
   get waiting(): Track[] {
@@ -296,19 +298,27 @@ class Player {
     return this.queue.slice(this.i + 1).filter((t) => { const k = left.indexOf(t); if (k >= 0) left.splice(k, 1); return k >= 0 })
   }
   get undoable() { return this.before.length > 0 }
+  /** When the queue was last changed, and when a change was last taken back. */
+  get undoAt() { return this.before.at(-1)?.at ?? 0 } get redoAt() { return this.after.at(-1)?.at ?? 0 }
+  private now(whole: boolean): Player['before'][number] {
+    return { queue: this.queue, source: this.source, asked: [...this.asked], i: this.i, t: this.aside ? this.rest : this.t, on: this.on && !this.aside, shuffle: this.shuffle, whole, at: performance.now() }
+  }
   private note(whole = false) {
     if (!this.queue.length) return
-    this.before.push({ queue: this.queue, source: this.source, asked: [...this.asked], i: this.i, t: this.aside ? this.rest : this.t, on: this.on && !this.aside, shuffle: this.shuffle, whole })
+    this.before.push(this.now(whole)); this.after = []
     if (this.before.length > 10) this.before.shift()
   }
   /** Puts the queue back to how it was. If another song was playing then, that's back as well, where it was. */
-  undo() {
-    const p = this.before.pop()
+  undo() { this.back(this.before, this.after) }
+  redo() { this.back(this.after, this.before) }
+  private back(from: Player['before'], to: Player['before']) {
+    const p = from.pop()
     if (!p) return
     const map = (l: Track[]) => l.flatMap((t) => lib.byId.get(t.id) ?? []), now = this.queue[this.i]?.id, was = p.queue[p.i]?.id
     const queue = map(p.queue), lost = p.queue.length - queue.length, place = (id?: number) => queue.findIndex((t, k) => t.id === id && k >= p.i - lost)
     const here = p.whole ? -1 : place(now)
     if (!queue.length) return
+    to.push(this.now(p.whole))
     if (here < 0) { this.part(true); this.aloud(); this.picks++ }
     this.queue = queue; this.source = map(p.source); this.asked = map(p.asked)
     if (this.shuffle !== p.shuffle) { this.shuffle = p.shuffle; backend.save('shuffle', String(p.shuffle)) }

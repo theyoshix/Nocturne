@@ -5,7 +5,7 @@ use crate::{App, Big, Shape, audio::{engine::{Cmd, Route, Signal}, live::About},
 use serde::{Deserialize, Serialize};
 use std::{sync::{Mutex, MutexGuard, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WebviewWindowBuilder};
-use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19};
+use webview2_com::{Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_REASON, ICoreWebView2_19, ICoreWebView2ProcessFailedEventArgs2}, ProcessFailedEventHandler};
 use windows::{Win32::{Foundation::HWND, UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement, SW_HIDE, SetWindowLongPtrW, SetWindowPlacement, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED, WS_MAXIMIZE, WS_MINIMIZE}}, core::Interface};
 
 /// How long the window's left alone in the tray before it's asked to go, and how long until it's asked again if it couldn't.
@@ -26,7 +26,7 @@ pub struct Plan { ids: Vec<i64>, source: Vec<i64>, more: Vec<i64>, /** Whether t
 pub struct Back { bag: String, live: Live, vol: f64, hush: f64 }
 
 #[derive(Default)]
-pub struct Away { live: Mutex<Live>, alone: Mutex<Option<Plan>>, big: Mutex<Option<Big>>, turn: AtomicU64, lean: AtomicBool, building: AtomicBool, show: AtomicBool, /** It fills the screen as soon as it's shown again. */ pub filled: AtomicBool, /** What was pressed and has to wait for the window. */ wait: Mutex<Vec<String>>, noted: Mutex<Option<Instant>> }
+pub struct Away { died: Mutex<Died>, live: Mutex<Live>, alone: Mutex<Option<Plan>>, big: Mutex<Option<Big>>, turn: AtomicU64, lean: AtomicBool, building: AtomicBool, show: AtomicBool, /** It fills the screen as soon as it's shown again. */ pub filled: AtomicBool, /** What was pressed and has to wait for the window. */ wait: Mutex<Vec<String>>, noted: Mutex<Option<Instant>> }
 fn open<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 fn is_song(id: i64) -> bool { (1..EPISODE).contains(&id) }
 
@@ -73,9 +73,12 @@ fn settle(w: &WebviewWindow) -> bool {
 #[tauri::command(async)]
 pub fn leave(h: AppHandle, app: State<App>, w: WebviewWindow, plan: Plan) {
     if w.is_visible().unwrap_or(true) || !app.opts().rest || app.away.alone() { return }
+    go(&h, &app, &w, plan)
+}
+fn go(h: &AppHandle, app: &App, w: &WebviewWindow, plan: Plan) {
     app.away.filled.store(false, Relaxed);
-    let max = settle(&w);
-    keep_spot(&w);
+    let max = settle(w);
+    keep_spot(w);
     let now = || Some(Big { size: w.inner_size().ok()?.to_logical(w.scale_factor().ok()?), at: w.outer_position().ok()?, max });
     *open(&app.away.big) = open(&app.big).take().or_else(now);
     *open(&app.slim) = Shape::Full;
@@ -85,7 +88,7 @@ pub fn leave(h: AppHandle, app: State<App>, w: WebviewWindow, plan: Plan) {
     { let mut l = open(&app.away.live); (l.id, l.i, l.at) = (plan.id, plan.i, plan.at); }
     *open(&app.away.alone) = Some(plan);
     if let Err(e) = w.destroy() { eprintln!("letting go of the window: {e}"); *open(&app.away.alone) = None; return }
-    tell(&h);
+    tell(h);
 }
 
 /// The page starts over, with the window where it is. Until it's back this looks after the music, as it does when the window's gone.
@@ -94,6 +97,65 @@ pub fn swap(app: State<App>, plan: Plan) {
     if app.away.alone() { return }
     { let mut l = open(&app.away.live); (l.id, l.i, l.at) = (plan.id, plan.i, plan.at); }
     *open(&app.away.alone) = Some(plan);
+}
+
+// ---- when the page goes by itself
+/// The page runs in processes of its own, and one of those can die. The music isn't in any of them. The page starts over and goes on from here, unless
+/// it's only just done that: then whatever's wrong would only go wrong again. What happened is written down in `problems.txt`, beside the library.
+pub fn watch(h: &AppHandle, w: &WebviewWindow) {
+    let h = h.clone();
+    let _ = w.with_webview(move |v| {
+        let died = ProcessFailedEventHandler::create(Box::new(move |_, e| {
+            let Some(e) = e else { return Ok(()) };
+            let (mut kind, mut why, mut code) = (COREWEBVIEW2_PROCESS_FAILED_KIND::default(), COREWEBVIEW2_PROCESS_FAILED_REASON::default(), 0);
+            unsafe { e.ProcessFailedKind(&mut kind)?; if let Ok(e) = e.cast::<ICoreWebView2ProcessFailedEventArgs2>() { let _ = e.Reason(&mut why); let _ = e.ExitCode(&mut code); } }
+            let h = h.clone();
+            std::thread::spawn(move || failed(&h, kind.0, why.0, code));
+            Ok(())
+        }));
+        let _ = unsafe { v.controller().CoreWebView2().and_then(|c| c.add_ProcessFailed(&died, &mut 0)) };
+    });
+}
+fn failed(h: &AppHandle, kind: i32, why: i32, code: i32) {
+    let app = h.state::<App>();
+    let what = match kind { 0 => "browser", 1 => "page", 2 => "page not answering", 6 => "graphics", _ => "helper" };
+    let last = app.away.died.lock().unwrap_or_else(|e| e.into_inner()).again(kind);
+    let Some(again) = last else { return };
+    let done = match kind { 0 | 1 if again => "left as it is, it had only just started over", 0 | 1 => "started over", _ => "nothing to do" };
+    note_problem(&app.lib.dir.join("problems.txt"), &format!("{what} process, reason {why}, code {code:#x}: {done}"));
+    if kind > 1 || again || app.away.alone() { return }
+    let Some(w) = h.get_webview_window("main") else { return };
+    let saved = app.lib.saved().unwrap_or_default();
+    let vol = saved.get("ui.volume").and_then(|v| v.parse().ok()).unwrap_or(70.0);
+    // While nothing's playing the engine doesn't say where in the queue it is. The page wrote that down when it stopped.
+    if !app.engine.sh.lock().playing && let Some(at) = saved.get("ui.place").and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok()) {
+        let mut l = open(&app.away.live);
+        if l.id >= 0 && l.id < EPISODE { (l.i, l.at) = (at["i"].as_u64().unwrap_or(0) as usize, at["t"].as_f64().unwrap_or(0.0)); }
+    }
+    let shape = *open(&app.slim);
+    let plan = Plan { vol, hush: if vol > 0.0 { vol } else { 70.0 }, step: 5.0, bag: serde_json::json!({ "size": match shape { Shape::Full => "full", Shape::Slim => "slim", Shape::Mini => "mini" }, "q": "", "pick": {}, "talk": [] }).to_string(), shape, ..Default::default() };
+    if kind == 0 { let seen = w.is_visible().unwrap_or(true); go(h, &app, &w, plan); return back(h, seen) }
+    *open(&app.away.alone) = Some(plan);
+    if let Err(e) = w.reload() { eprintln!("starting the page over: {e}") }
+}
+/// When a process last died, by kind.
+#[derive(Default)]
+pub struct Died([Option<Instant>; 3]);
+impl Died {
+    /// Whether it had only just happened as well. Nothing if it's something small that needn't be written down again so soon.
+    fn again(&mut self, kind: i32) -> Option<bool> {
+        let n = match kind { 0 | 1 => 0, 2 => 1, _ => 2 };
+        let again = self.0[n].replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_secs(60));
+        if n > 0 && again { None } else { Some(again) }
+    }
+}
+/// The last hundred are plenty.
+fn note_problem(f: &std::path::Path, what: &str) {
+    let was = std::fs::read_to_string(f).unwrap_or_default();
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let t = format!("{}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    let l: Vec<&str> = was.lines().collect();
+    let _ = std::fs::write(f, format!("{}{}{t} v{} {what}\n", l[l.len().saturating_sub(99)..].join("\n"), if l.is_empty() { "" } else { "\n" }, env!("CARGO_PKG_VERSION")));
 }
 
 // ---- coming back
@@ -117,6 +179,7 @@ pub fn back(h: &AppHandle, show: bool) {
         let full = open(&app.away.alone).as_ref().is_none_or(|p| p.shape == Shape::Full);
         let made = h.config().app.windows.first().ok_or_else(|| "there's no window to make".to_string()).and_then(|c| WebviewWindowBuilder::from_config(&h, c).and_then(|b| b.always_on_top(!full).build()).map_err(|e| e.to_string()));
         let w = match made { Ok(w) => w, Err(e) => { eprintln!("the window: {e}"); app.away.building.store(false, Relaxed); return } };
+        watch(&h, &w);
         if let Some(Big { size, at, max }) = open(&app.away.big).take() {
             let _ = w.set_size(size);
             // Only if there's still a screen there.
