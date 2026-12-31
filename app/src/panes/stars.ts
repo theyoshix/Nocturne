@@ -1,6 +1,7 @@
 // Star map: the collection as a sky, and journeys through it. Where the stars go is worked out in galaxy.ts, and the songs of a journey in
 // journey.ts. This draws them, and listens for the mouse and the keys.
 import { act, newList, trackMenu } from '../actions'
+import { clock, clockTime, MOODS, THENS, timing, type Mood, type Then } from '../clock'
 import { $, $$, clamp, el, fit, follow, html, icon, long, many, tell } from '../dom'
 import { chart, PARTS, sunSize, type MapKind, type Sky, type Sun } from '../galaxy'
 import { FORMS, journey, LENGTHS, onwards, type Form } from '../journey'
@@ -23,14 +24,16 @@ export function stars(box: HTMLElement): View {
   box.append(
     el`<div class="map"><canvas></canvas><canvas class="over"></canvas><p class="none"></p>
       <div class="sky" tabindex="0" role="application" aria-label="Star map. Arrow keys go from star to star, Enter plays."></div>
-      <div class="tools"><div class="seg">${Object.entries(MAPS).map(([k, say]) => html`<button data-k="${k}">${say}</button>`)}</div><span class="asks" role="status" hidden></span><i class="gap"></i><button class="trip">${icon.trail}<span>Journey</span></button><button class="zo" aria-label="Zoom out" title="Zoom out">${icon.min}</button><button class="zi" aria-label="Zoom in" title="Zoom in">${icon.add}</button></div>
+      <div class="tools"><div class="seg">${Object.entries(MAPS).map(([k, say]) => html`<button data-k="${k}">${say}</button>`)}</div><span class="asks" role="status" hidden></span><button class="timer" hidden>Mood and time</button><i class="gap"></i><button class="trip">${icon.trail}<span>Journey</span></button><button class="zo" aria-label="Zoom out" title="Zoom out">${icon.min}</button><button class="zi" aria-label="Zoom in" title="Zoom in">${icon.add}</button></div>
       <div class="who" role="status" hidden></div></div>`,
-    el`<div class="deck" hidden><div class="opts"><div class="seg lasts">${Object.entries(LENGTHS).map(([k, say]) => html`<button data-k="${k}">${say}</button>`)}</div><div class="seg goes">${Object.entries(FORMS).map(([k, [say]]) => html`<button data-k="${k}">${say}</button>`)}</div><button class="pick" aria-haspopup="menu"></button><b></b><button class="go">Play</button><button class="next">Add to queue</button><button class="keep">Save…</button><button class="no" aria-label="Close" title="Close">${icon.close}</button></div><div class="run"><canvas></canvas></div></div>`,
+    el`<div class="deck" hidden><div class="opts"><div class="seg lasts">${Object.entries(LENGTHS).map(([k, say]) => html`<button data-k="${k}">${say}</button>`)}</div><div class="seg goes">${Object.entries(FORMS).map(([k, [say]]) => html`<button data-k="${k}">${say}</button>`)}</div><div class="seg moods">${Object.entries(MOODS).map(([k, [say]]) => html`<button data-k="${k}">${say}</button>`)}</div><button class="when" aria-haspopup="menu"></button><button class="then" aria-haspopup="menu"></button><button class="pick" aria-haspopup="menu"></button><b></b><button class="go">Play</button><button class="next">Add to queue</button><button class="keep">Save…</button><button class="no" aria-label="Close" title="Close">${icon.close}</button></div><div class="run"><canvas></canvas></div></div>`,
   )
-  const cv = $<HTMLCanvasElement>('canvas', box), over = $<HTMLCanvasElement>('.over', box), sky = $('.sky', box), none = $('.none', box), who = $('.who', box), tools = $('.tools', box), deck = $('.deck', box), run = $('.run', box), ask = $('.asks', box), trip = $('.trip', box)
+  const cv = $<HTMLCanvasElement>('canvas', box), over = $<HTMLCanvasElement>('.over', box), sky = $('.sky', box), none = $('.none', box), who = $('.who', box), tools = $('.tools', box), deck = $('.deck', box), run = $('.run', box), ask = $('.asks', box), trip = $('.trip', box), timer = $('.timer', box), go1 = $('.go', deck)
   let map: Sky = chart('systems', [], 1), all: Track[] = [], lit = new Set<Track>(), made = '', z = 1, cx = 0, cy = 0, W = 0, H = 0, F = 1, mid = 0, at: Track | null = null, sun: Sun | null = null
   // A journey: the stops you chose, everything on the way, and songs that were swapped for others.
   let stops: Track[] = [], way: Track[] = [], shun = new Set<Track>(), asking = false, thread: [number, number] | null = null
+  // One with a clock: a mood instead of a last song, and when to be there.
+  let timed = false, mood: Mood = 'calm', due = 0
   // Stars on their way from another map, and how much of the line's been drawn.
   let was: Map<Track, [number, number]> | null = null, k = 1, grown = 1, raf = 0, last = 0
   const P = () => store.prefs, kind = () => P().starMap, FAR = () => Math.max(8, 5 / F)
@@ -55,8 +58,9 @@ export function stars(box: HTMLElement): View {
     }
     const now = (t: Track | null) => (t && lib.byId.get(t.id)) ?? null
     at = now(at); sun = null; stops = stops.flatMap((t) => now(t) ?? []); way = way.flatMap((t) => now(t) ?? []); shun = new Set([...shun].flatMap((t) => now(t) ?? []))
+    if (timed) { stops = way.slice(0, 1); if (!way.length) leave() }
     none.hidden = !!all.length; none.textContent = 'No songs yet.'; sky.hidden = tools.hidden = !all.length
-    if (stops.length < 2 && way.length) leave()
+    if (!timed && stops.length < 2 && way.length) leave()
   }
   const go = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step) } }
   const step = (t: number) => {
@@ -182,11 +186,45 @@ export function stars(box: HTMLElement): View {
   // ---- a journey
   const mark = () => {
     $$('.tools .seg button', box).forEach((b) => (b.ariaPressed = String(b.dataset.k === kind()))); trip.ariaPressed = String(asking || way.length > 0)
-    ask.hidden = !asking; ask.textContent = stops.length ? 'Pick where it ends' : 'Pick where it starts'
+    ask.hidden = timer.hidden = !asking; deck.classList.toggle('timed', timed); slim(); ask.textContent = stops.length ? 'Pick where it ends' : 'Pick where it starts'
     $$('.lasts button', deck).forEach((b) => (b.ariaPressed = String(Number(b.dataset.k) === P().tripLength))); $$('.goes button', deck).forEach((b) => (b.ariaPressed = String(b.dataset.k === P().tripForm)))
+    if (timed) {
+      const { form, then } = running() ? clock : { form: P().tripForm, then: P().tripThen }
+      $$('.moods button', deck).forEach((b) => (b.ariaPressed = String(b.dataset.k === mood))); $$('.goes button', deck).forEach((b) => (b.ariaPressed = String(b.dataset.k === form)))
+      $('.when', deck).textContent = `By ${clockTime(due)}`; $('.then', deck).textContent = THENS[then]
+      go1.textContent = running() ? 'End' : 'Play'
+      $('.pick', deck).textContent = `${MOODS[mood][0]} by ${clockTime(due)}`
+      return
+    }
+    go1.textContent = 'Play'
     $('.pick', deck).textContent = `${LENGTHS[P().tripLength]}, ${FORMS[P().tripForm][0].toLowerCase()}`
   }
-  const leave = () => { stops = []; way = []; shun.clear(); asking = false; thread = null; if (!deck.hidden) { deck.hidden = true; measure() } mark(); draw() }
+  const running = () => timed && !!clock.mood
+  /** With more to choose from it needs more room. */
+  const slim = () => box.classList.toggle('thin', box.offsetWidth < (timed ? 1120 : 860))
+  /** The way there with a clock, or the one that's on already. */
+  const tick = () => {
+    asking = false; timed = true
+    if (clock.mood) { mood = clock.mood; due = clock.due; way = [...clock.way] } else {
+      // The first one is in an hour or a little more, on the quarter.
+      if (due < Date.now() + 300000) due = Math.ceil((Date.now() + 3600000) / 900000) * 900000
+      way = clock.plan(mood, due, P().tripForm, undefined, shun).filter((t) => map.at.has(t))
+    }
+    if (!way.some((t) => t.energy)) { leave(); return tell(unheard(), false) }
+    const opens = deck.hidden
+    stops = way.slice(0, 1); grown = moves() && !clock.mood ? 0 : 1; mark()
+    $('b', deck).textContent = `${many(way.length, 'song')}, ${long(total(way))}`
+    if (opens) { deck.hidden = false; measure() }
+    buttons(); draw(); if (grown < 1) go()
+  }
+  /** Something about it is to be different: right away if it's on, or else in the plan. */
+  const alter = (v: { mood?: Mood; due?: number; form?: Form; then?: Then }) => {
+    if (v.form) setPrefs({ tripForm: v.form }); if (v.then) setPrefs({ tripThen: v.then })
+    if (clock.mood) return clock.change(v)
+    mood = v.mood ?? mood; due = v.due ?? due
+    if (v.then) mark(); else tick()
+  }
+  const leave = () => { timed = false; stops = []; way = []; shun.clear(); asking = false; thread = null; if (!deck.hidden) { deck.hidden = true; measure() } mark(); draw() }
   const travel = () => {
     way = journey(stops, all.filter((t) => lit.has(t) && !shun.has(t)), P().tripLength, P().tripForm)
     asking = false; grown = moves() ? 0 : 1; mark()
@@ -206,11 +244,16 @@ export function stars(box: HTMLElement): View {
     if (stops.includes(t)) return
     stops = [...stops, t]; asking = stops.length < 2; if (asking) { mark(); top() } else travel()
   }
-  trip.onclick = () => { if (asking || way.length) return leave(); const now = player.mine; stops = now?.energy && map.at.has(now) ? [now] : []; asking = true; mark(); top(); sky.focus({ preventScroll: true }) }
+  timer.onclick = tick
+  clock.subs.add(() => { if (!timed) return; if (clock.mood) { if (cv.offsetWidth) tick() } else leave() })
+  trip.onclick = () => { if (asking || way.length) return leave(); if (clock.mood) return tick(); const now = player.mine; stops = now?.energy && map.at.has(now) ? [now] : []; asking = true; mark(); top(); sky.focus({ preventScroll: true }) }
   $$('.lasts button', deck).forEach((b) => (b.onclick = () => { setPrefs({ tripLength: Number(b.dataset.k) }); travel() }))
-  $$('.goes button', deck).forEach((b) => (b.onclick = () => { setPrefs({ tripForm: b.dataset.k as Form }); travel() }))
-  $('.pick', deck).onclick = (e) => openMenu({ items: [...Object.entries(LENGTHS).map(([v, say]): Item => ({ say, on: Number(v) === P().tripLength, run: () => { setPrefs({ tripLength: Number(v) }); travel() } })), '-', ...Object.entries(FORMS).map(([v, [say]]): Item => ({ say, on: v === P().tripForm, run: () => { setPrefs({ tripForm: v as Form }); travel() } })), ...(box.classList.contains('tiny') ? ['-' as const, { say: 'Add to queue', run: queue }, { say: 'Save…', run: save }] : [])] }, $('.pick', deck), e.detail === 0)
-  $('.go', deck).onclick = () => { player.play([...way]); top() }
+  $$('.goes button', deck).forEach((b) => (b.onclick = () => { if (timed) return alter({ form: b.dataset.k as Form }); setPrefs({ tripForm: b.dataset.k as Form }); travel() }))
+  $$('.moods button', deck).forEach((b) => (b.onclick = () => alter({ mood: b.dataset.k as Mood })))
+  const whens = () => timing(due, (at) => alter({ due: at })), thens = () => Object.entries(THENS).map(([v, say]): Item => ({ say, on: v === (running() ? clock.then : P().tripThen), run: () => alter({ then: v as Then }) }))
+  $('.when', deck).onclick = (e) => openMenu({ items: whens() }, $('.when', deck), e.detail === 0); $('.then', deck).onclick = (e) => openMenu({ items: thens() }, $('.then', deck), e.detail === 0)
+  $('.pick', deck).onclick = (e) => openMenu({ items: timed ? [...Object.entries(MOODS).map(([v, [say]]): Item => ({ say, on: v === mood, run: () => alter({ mood: v as Mood }) })), '-', { say: 'Arrive', note: clockTime(due), more: whens }, { say: 'Shape', note: FORMS[running() ? clock.form : P().tripForm][0], more: () => Object.entries(FORMS).map(([v, [say]]): Item => ({ say, on: v === (running() ? clock.form : P().tripForm), run: () => alter({ form: v as Form }) })) }, { say: 'Then', note: THENS[running() ? clock.then : P().tripThen], more: thens }] : [...Object.entries(LENGTHS).map(([v, say]): Item => ({ say, on: Number(v) === P().tripLength, run: () => { setPrefs({ tripLength: Number(v) }); travel() } })), '-', ...Object.entries(FORMS).map(([v, [say]]): Item => ({ say, on: v === P().tripForm, run: () => { setPrefs({ tripForm: v as Form }); travel() } })), ...(box.classList.contains('tiny') ? ['-' as const, { say: 'Add to queue', run: queue }, { say: 'Save…', run: save }] : [])] }, $('.pick', deck), e.detail === 0)
+  go1.onclick = () => { if (running()) return clock.end(); if (timed) return clock.start(way, mood, due, P().tripForm, P().tripThen); if (player.shuffle) player.setShuffle(false); player.play([...way]); top() }
   const queue = () => { player.add([...way]); tell(`${many(way.length, 'song')} added to the queue.`, false) }, save = () => void newList([...way], `${way[0].artist} to ${way.at(-1)!.artist}`)
   $('.next', deck).onclick = queue; $('.keep', deck).onclick = save
   $('.no', deck).onclick = leave
@@ -242,7 +285,7 @@ export function stars(box: HTMLElement): View {
   const under = (px: number, py: number) => (kind() === 'systems' ? map.suns.find((s) => (X(s.x) - px) ** 2 + (Y(s.y) - py) ** 2 < Math.max(9, sunSize * F * z) ** 2) : null) ?? null
   const visit = (s: Sun) => { z = clamp((Math.min(W, H - TOP) * 0.42) / (s.r * F), 1, FAR()); cx = s.x; cy = s.y; hold(); draw() }
   const play = (t: Track) => { const l = onwards(t, all.filter((x) => lit.has(x))); act(l, 0) }
-  const choose = (t: Track) => (asking || way.length ? stop(t) : play(t))
+  const choose = (t: Track) => (!timed && (asking || way.length) ? stop(t) : play(t))
   const see = (t: Track | null, s: Sun | null) => { if (t === at && s === sun) return; const orbits = kind() === 'systems' && (s !== sun || t?.album !== at?.album); at = t; sun = s; sky.style.cursor = t || s ? 'pointer' : ''; pointAt(sky, t ? { is: 'song', v: t } : s ? { is: 'songs', v: () => s.rings.flatMap((r) => r.songs) } : null); soon(orbits ? draw : top) }
   $('.zi', box).onclick = () => zoom(1.7); $('.zo', box).onclick = () => zoom(1 / 1.7)
   $$('.tools .seg button', box).forEach((b) => (b.onclick = () => { if (b.dataset.k === kind()) return; z = 1; cx = cy = 0; at = null; setPrefs({ starMap: b.dataset.k as MapKind }); mark(); plot(true); measure(); draw() }))
@@ -268,7 +311,8 @@ export function stars(box: HTMLElement): View {
 
   const menu = (t: Track, start: () => void) => {
     const m = trackMenu(t, start), now = player.mine, i = way.indexOf(t), more: Item[] = []
-    if (way.length) { if (stops.includes(t)) { if (stops.length > 2) more.push({ say: 'Remove stop', icon: 'trail', run: () => stop(t) }) } else if (i >= 0) more.push({ say: 'Swap song', icon: 'trail', run: () => { shun.add(t); travel() } }); else more.push({ say: 'Go through here', icon: 'trail', run: () => stop(t) }) }
+    if (timed) { if (!clock.mood && way.indexOf(t) > 0) more.push({ say: 'Swap song', icon: 'trail', run: () => { shun.add(t); tick() } }) }
+    else if (way.length) { if (stops.includes(t)) { if (stops.length > 2) more.push({ say: 'Remove stop', icon: 'trail', run: () => stop(t) }) } else if (i >= 0) more.push({ say: 'Swap song', icon: 'trail', run: () => { shun.add(t); travel() } }); else more.push({ say: 'Go through here', icon: 'trail', run: () => stop(t) }) }
     else if (now && now !== t && now.energy && t.energy && map.at.has(now)) more.push({ say: 'Journey here', icon: 'trail', run: () => { stops = [now]; stop(t) } })
     return more.length ? { ...m, items: [...m.items, ...more] } : m
   }
@@ -290,5 +334,5 @@ export function stars(box: HTMLElement): View {
   }
   aims.add(() => { if (cv.offsetWidth) soon(top) })
   const fresh = () => { plot(); mark(); draw() }
-  return { fresh, learned: fresh, marks: fresh, track: top, size() { box.classList.toggle('thin', box.offsetWidth < 860); box.classList.toggle('tiny', box.offsetWidth < 560); box.classList.toggle('low', box.offsetHeight < 380); plot(); measure(); buttons(); draw() }, skin() { buttons(); draw() } }
+  return { fresh, learned: fresh, marks: fresh, track() { if (timed && !clock.mood && !player.aside) tick(); else top() }, size() { slim(); box.classList.toggle('tiny', box.offsetWidth < 560); box.classList.toggle('low', box.offsetHeight < 380); plot(); measure(); buttons(); draw() }, skin() { buttons(); draw() } }
 }

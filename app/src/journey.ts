@@ -22,7 +22,7 @@ export const apart = (a: Track, b: Track) => (tempo(a.bpm, b.bpm) * 6) ** 2 + ((
 /** Whether two tempos are close enough to be mixed on the beat. Half or twice as fast is fine too. The same as `APART` in blend.rs. */
 export const meets = (a: number, b: number) => { const d = Math.abs(Math.log2(a / b)); return !!a && !!b && Math.min(d, Math.abs(d - 1)) <= Math.log2(1.06) }
 /** With Mix on, a journey would rather go through songs that can be. */
-const rough = (a: Track, b: Track) => (store.audio.between === 'mix' && !meets(a.bpm, b.bpm) ? 1.5 : 0)
+export const rough = (a: Track, b: Track) => (store.audio.between === 'mix' && !meets(a.bpm, b.bpm) ? 1.5 : 0)
 
 /** How many routes are kept at every step, and how many songs are tried for the next one. */
 const ROUTES = 36, TRIES = 70
@@ -55,7 +55,7 @@ export function journey(stops: Track[], from: Track[], minutes: number, form: Fo
   return out
 }
 /** The `n` with the lowest cost, best first, without sorting all of them. */
-function nearest(l: Track[], n: number, cost: (t: Track) => number): [Track, number][] {
+export function nearest(l: Track[], n: number, cost: (t: Track) => number): [Track, number][] {
   const out: [Track, number][] = []
   for (const t of l) { const c = cost(t); if (c === Infinity || (out.length === n && c >= out[n - 1][1])) continue; let i = out.length; while (i && out[i - 1][1] > c) i--; out.splice(i, 0, [t, c]); if (out.length > n) out.pop() }
   return out

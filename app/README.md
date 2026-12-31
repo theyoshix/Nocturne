@@ -238,7 +238,7 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
   Rust plays on by itself from the same queue. Settings > System > Memory saver turns this off
 - If the page's process dies, the page starts over in the same shape and the music goes on (`watch` in `away.rs`). Not twice within a minute. What happened is in `problems.txt`,
   beside the library
-- The window's asked first (`src/away.ts`), and it stays for whatever only it can do: a sleep timer, an episode, a download, a question that's
+- The window's asked first (`src/away.ts`), and it stays for whatever only it can do: a sleep timer, a Journey with a clock, an episode, a download, a question that's
   still open. Should Rust need it later on, it comes back without being shown
 - A minimized window asks its browser for less memory as well. `?tray` in the preview plays all of this through
 
@@ -292,6 +292,9 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 - `src/panes/stars.ts` is the Star map. `src/galaxy.ts` says where the stars go. Systems: artists are suns, their albums orbits, and genres regions.
   Yours: what you play and love is in the middle, and what you haven't in a while is at the edge
 - `src/journey.ts` picks the songs of a Journey: from one song to another, changing tempo, energy and key a little at a time. Drag from a star to another, or press Journey
+- `src/clock.ts` is a Journey with a clock: a mood to arrive at, and when. `toward` picks songs whose lengths add up to the time that's left, usually to a few seconds, and `clock`
+  steers. When a song starts, or somebody skips, pauses or changes the queue, it adds up what's left, and plans the rest again if that's off by more than a minute. No timer runs
+  for it, apart from one that ends it when the time comes while paused. Songs added by hand keep their turn, and playing something else ends the journey
 - Right-click the column titles in Songs to pick columns. Smart playlists, autoplay and Lunaris use all of this as well
 - `cargo test -- ears` makes ten songs with known tempos and keys and has them heard. `write_songs` and `files` are for trying it on real files
 

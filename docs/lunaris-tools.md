@@ -11,7 +11,8 @@ They're under `TOOLS` in [app/src/lunaris.ts](../app/src/lunaris.ts). `npm run c
 | `play_songs` | Playback or Queue | Songs she's found: now, next, or at the end of the queue | "Play something calm from the 90s" |
 | `playback` | Playback | Play, pause, next, previous, and back from the radio or a podcast to your own music | "Skip this" |
 | `adjust` | Playback, never asks | Volume, shuffle, repeat, a place in the song, a heart, stars, keeping a radio station, a sleep timer | "Turn it up a bit" |
-| `change_queue` | Queue | What comes after this song: calmer, livelier, similar, different, a journey to another song or artist, taking songs out, or nothing | "Calmer from here", "Take me from this to Daft Punk" |
+| `change_queue` | Queue | What comes after this song: calmer, livelier, similar, different, taking songs out, or nothing | "Calmer from here", "Less Halden" |
+| `journey` | Playback | A journey to a mood by a certain time, or to another song or artist. She can start one, change it, end it and say how it's going | "Calm by 11 pm", "Wake me up over 30 minutes", "Take me from this to Daft Punk" |
 | `make_playlist` | Playlists | A new playlist | "An hour of rainy night songs" |
 | `make_smart_playlist` | Playlists | A playlist made of rules, which keeps itself up to date | "Always have my loved songs I haven't heard in a month" |
 | `add_to_playlist` | Playlists | More songs on a playlist you have | "Add those to Late drive" |
@@ -63,7 +64,7 @@ better for long ones.
 
 ## Adding a tool
 
-1. **See if one she has can do it.** Small models choose worse the longer the list is, so it should stay at about 18.
+1. **See if one she has can do it.** Small models choose worse the longer the list is, so it should stay at about 19.
 2. Add it to `TOOLS`. `can` is the permission it's under, `say` tells the model when to use it, and `args` what it takes. Whatever comes in is checked against `args`.
 3. Have `run` say what really happened, in a sentence, or what's wrong and what would work instead. She can only be as right as that is.
 4. If it changes something, hand it to `luna.offer` as a card with an Undo. If it's tiny, use `luna.did` with an Undo.

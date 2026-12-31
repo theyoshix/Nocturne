@@ -1,6 +1,7 @@
 // After a while in the tray the window goes altogether, and gives its memory back. Rust looks after the music until the window's wanted
 // again (`away.rs`), and then it picks up where it was: the same songs, search, size and chat.
 import { backend, type Shape } from './backend'
+import { clock } from './clock'
 import { lib, type Pick } from './library'
 import { luna, type Bit } from './lunaris'
 import { player } from './player'
@@ -9,8 +10,8 @@ import { pods } from './podcasts'
 /** What the window leaves for itself. Albums and playlists go by their numbers. */
 interface Bag { size: Shape; q: string; pick: Partial<Record<Pick, string | number>>; talk: Bit[] }
 
-/** Things only the window knows about: a sleep timer, an episode that's playing, a download, a question, a half-filled form. */
-const busy = () => !!player.sleepAt || player.last || (player.on && !!player.pod) || luna.tied || pods.jobs.size > 0 || !!document.querySelector('dialog[open]:not(.prefs)')
+/** Things only the window knows about: a sleep timer, a journey with a clock, an episode that's playing, a download, a question, a half-filled form. */
+const busy = () => !!player.sleepAt || !!clock.mood || player.last || (player.on && !!player.pod) || luna.tied || pods.jobs.size > 0 || !!document.querySelector('dialog[open]:not(.prefs)')
 
 /** Everything it takes to go on from here. */
 export function pack(size: Shape, talk: Bit[]) {

@@ -2,8 +2,9 @@
 // None of them touches a file or a tag, and none deletes anything. Of the settings it's only what Nocturne shows, and a few about herself. Whatever she's not allowed to do she isn't even told about.
 import { cast, who } from './luna/who'
 import { backend, type Kind as Way, type Listen, type Station } from './backend'
+import { clock, clockTime, LEAST, MOODS, MOST as LONGEST, next as nextTime, THENS, type Mood, type Then } from './clock'
 import { long, many, tell, time } from './dom'
-import { apart, journey, onwards } from './journey'
+import { apart, FORMS, journey, onwards, type Form } from './journey'
 import { genreOf, lib, plainly, total, type SortKey, type Track } from './library'
 import { player } from './player'
 import { GENRES, place as radioPlace, places, radio } from './radio'
@@ -175,7 +176,8 @@ const TOOLS: Tool[] = [
     for (const x of [...(player.mine ? [player.mine] : []), ...next]) luna.seen.add(x.id)
     if (!t) return 'Nothing’s in the queue.'
     if (player.guest) return `${player.guest.g.name}, another app on this PC, is ${player.on ? 'playing' : 'paused on'}: ${clip(t.title)} | ${clip(t.artist)}${player.mine ? `\nThey have their own copy:\n${HEAD}\n${line(player.mine)}` : '\nIt’s not in their library.'}`
-    return player.aside ? `${player.live ? 'The radio' : 'A podcast'} is on: ${clip(t.title)} | ${clip(t.artist)}` : `${player.on ? 'Playing' : 'Paused'}, ${time(player.t)} in.\n${HEAD}\n${line(t)}\nNext, of ${player.queue.length - player.i - 1}:\n${next.map(line).join('\n') || 'Nothing.'}`
+    const trip = clock.mood ? `\nOn a journey: ${clock.says}, ${long(clock.left * 60)} to go.` : ''
+    return player.aside ? `${player.live ? 'The radio' : 'A podcast'} is on: ${clip(t.title)} | ${clip(t.artist)}` : `${player.on ? 'Playing' : 'Paused'}, ${time(player.t)} in.\n${HEAD}\n${line(t)}\nNext, of ${player.queue.length - player.i - 1}:\n${next.map(line).join('\n') || 'Nothing.'}${trip}`
   } },
   { name: 'listening_history', can: 'search', say: 'What was really heard, and how much: total time and the most played songs, artists and albums over a stretch of days. For questions about what they’ve been listening to. Give a time of day to get the songs one by one, in the order they were on.', args: {
     days: { is: 'number', say: 'How many days back to look, up to today. 30 unless you say.', min: 1, max: 5000 }, from: { is: 'text', say: 'The first day instead, in their words: today, yesterday or tuesday. Don’t work out a date for those. Only a date they gave is written like 2026-12-01.' }, to: { is: 'text', say: 'The last day, said the same way. Without it, a day that’s named is the only one, and a date goes up to today.' },
@@ -288,7 +290,7 @@ const TOOLS: Tool[] = [
     return luna.offer(when === 'now' ? playing(ids) : queueing(ids, when === 'next'), `${when === 'now' ? 'playing' : when === 'next' ? 'putting next' : 'adding to the end of the queue'} ${what}, ${summary(songs(ids))}`).then((s) => `${s}${part}${others ? ` That name also fits ${others}.` : ''}`)
   } },
   { name: 'change_queue', can: 'queue', say: 'Changes what comes after the current song, which keeps playing. For things like “calmer”, “more like this”, “less of this”, “keep this going for an hour” or “take out the slow ones by Halden”.', args: {
-    how: { is: 'text', say: 'calmer or livelier go that way from here. similar keeps to what’s on now. different gets away from it. journey travels from this song to another one through songs that fit in between. remove takes songs out. clear leaves nothing after this song.', of: ['calmer', 'livelier', 'similar', 'different', 'journey', 'remove', 'clear'], need: true }, minutes: { is: 'number', say: 'How long that should go on. 60 unless they say.', min: 5, max: 600 }, name: { is: 'text', say: 'For journey: the song or artist it ends with. For remove: the artist, album, song or genre to take out.' },
+    how: { is: 'text', say: 'calmer or livelier go that way from here. similar keeps to what’s on now. different gets away from it. remove takes songs out. clear leaves nothing after this song.', of: ['calmer', 'livelier', 'similar', 'different', 'remove', 'clear'], need: true }, minutes: { is: 'number', say: 'How long that should go on. 60 unless they say.', min: 5, max: 600 }, name: { is: 'text', say: 'For remove: the artist, album, song or genre to take out.' },
   }, run(a) {
     const how = String(a.how), next = player.queue.slice(player.i + 1), now = player.mine
     const card = (title: string, ids: number[], yes: string, done: string, make: (ids: number[]) => Track[]): Card => ({ what: 'queue', title, ids, yes, done, state: 'open', ...(!ids.length && { bare: true as const }), async run(c) {
@@ -308,13 +310,6 @@ const TOOLS: Tool[] = [
     }
     if (!now || player.aside) return 'None of their songs is playing, so there’s nothing to go on from. Search for songs and play those instead.'
     if (!now.energy) return 'This song hasn’t been listened to closely yet, so what goes with it isn’t known. Search for songs instead.'
-    if (how === 'journey') {
-      const to = a.name === undefined ? undefined : named(String(a.name), undefined, '').filter((x) => x.kind === 'song' || x.kind === 'artist').flatMap((x) => mix(x.songs())).find((t) => t.energy && t !== now)
-      if (!to) return a.name === undefined ? '“name” is missing: which song or artist should it end with?' : 'There’s no song or artist called that to end with.'
-      const way = journey([now, to], lib.all.filter((t) => t !== now), Number(a.minutes ?? 60), 'straight').slice(1)
-      for (const t of way.slice(0, 80)) luna.seen.add(t.id)
-      return luna.offer(card(`Journey to “${clip(to.title, 40)}”`, way.map((t) => t.id), 'Go', 'On the way', (ids) => songs(ids)), `a journey of ${summary(way)} from what’s on now to “${clip(to.title)}” by ${clip(to.artist)}`)
-    }
     const by = how === 'calmer' ? -1 : how === 'livelier' ? 1 : 0, goal = now.energy + by * 24, late = new Set(player.queue.slice(Math.max(0, player.i - 15), player.i + 1)), kept = player.waiting, want = Number(a.minutes ?? 60) * 60
     let pool = lib.all.filter((t) => t.energy && !late.has(t) && !kept.includes(t) && (t.energy - now.energy) * by >= (by ? 6 : 0))
     if (how === 'different') { const other = pool.filter((t) => t.artist !== now.artist && genreOf(t) !== genreOf(now)); pool = other.length > 9 ? other : pool.filter((t) => t.artist !== now.artist) }
@@ -326,6 +321,56 @@ const TOOLS: Tool[] = [
     const l = way.filter((t) => { if (s >= want - 60) return false; s += t.duration; return true })
     for (const t of l.slice(0, 80)) luna.seen.add(t.id)
     return luna.offer(card(({ calmer: 'Calmer from here', livelier: 'Livelier from here', similar: 'More like this', different: 'Something different' } as Record<string, string>)[how], l.map((t) => t.id), 'Change', 'Changed', (ids) => [...player.waiting, ...songs(ids)]), `${summary(l)} coming up after this one instead${kept.length ? `, behind the ${many(kept.length, 'song')} they added themself` : ''}`)
+  } },
+  { name: 'journey', can: 'play', say: 'A journey: songs that lead step by step to a mood by a certain time, or to another song or artist. For things like “calm by 11 pm”, “wake me up over 30 minutes” or “take me from this to Halden”. Also changes the one that’s on, says how it’s going, or ends it.', args: {
+    action: { is: 'text', say: 'start unless one’s on already and they want it different (change), ask how it’s going (status), or want it over (end).', of: ['start', 'change', 'status', 'end'], need: true },
+    to: { is: 'text', say: 'calm, steady or lively, or the name of a song or artist. Winding down and sleep are calm. Waking up and getting going are lively.' },
+    from: { is: 'text', say: 'Where it starts, only if they said, or calm when they’re waking up. Otherwise it goes on from the song that’s playing.', of: ['calm', 'steady', 'lively'] },
+    minutes: { is: 'number', say: 'How long it takes, if they said that and not a time.', min: LEAST, max: LONGEST }, by: { is: 'text', say: 'The time to be there, the way they said it, like 11 pm or 23:00. Not together with minutes.' },
+    shape: { is: 'text', say: 'straight unless they say. climb gets livelier on the way, dip calmer, waves goes up and down.', of: Object.keys(FORMS) }, then: { is: 'text', say: 'What happens once it’s there: stay plays on in that mood, stop stops the music. stay unless they say.', of: Object.keys(THENS) },
+  }, run(a) {
+    const mood = (x: unknown) => { const s = String(x ?? '').trim().toLowerCase(); return s in MOODS ? (s as Mood) : null }, form = a.shape as Form | undefined, then = a.then as Then | undefined, on = clock.mood
+    const how = () => { const l = player.queue.slice(player.i + 1).filter((t) => clock.way.includes(t)); return `${clock.says}. It’s ${clockTime(Date.now())} now, so ${long(clock.left * 60)} to go, with ${many(l.length, 'song')} left after this one. ${player.on ? 'It’s on time.' : 'The music’s paused. It’s planned again when it goes on, so it still gets there on time.'} ${clock.then === 'stop' ? 'The music stops then.' : 'It plays on in that mood after that.'}` }
+    if (a.action === 'status') return on ? how() : 'No journey with a time is on.'
+    if (a.action === 'end') return !on ? 'No journey with a time is on.' : luna.offer({ what: 'play', title: 'End the journey?', ids: [], bare: true, yes: 'End', done: 'Ended', state: 'open', async run() { clock.end(); return null } }, 'ending the journey. The songs stay in the queue')
+    if (a.by !== undefined && a.minutes !== undefined) delete a.minutes
+    const at = a.by !== undefined ? nextTime(String(a.by)) : a.minutes !== undefined ? Date.now() + Number(a.minutes) * 60000 : null, far = at ? (at - Date.now()) / 60000 : 0
+    if (a.by !== undefined && !at) return `“${clip(String(a.by), 20)}” isn’t a time. It has to be like 11 pm or 23:00.`
+    if (at && (far < LEAST - 0.1 || far > LONGEST)) return `${clockTime(at)} is ${far > LONGEST ? 'too far away' : 'too soon'}. It has to be ${LEAST} minutes to ${LONGEST / 60} hours from now.`
+    if (a.action === 'change') {
+      if (!on) return 'No journey with a time is on, so there’s nothing to change. Start one instead.'
+      const to = mood(a.to), was = { mood: on, due: clock.due, form: clock.form, then: clock.then }
+      if (a.to !== undefined && !to) return 'That one goes to a mood: calm, steady or lively. To end with a song or artist, start a new one.'
+      const v = { ...(to && { mood: to }), ...(at && { due: at }), ...(form && { form }), ...(then && { then }) }
+      if (!Object.keys(v).length) return 'Nothing to change was given: to, by, minutes, shape or then.'
+      const say = `${MOODS[to ?? on][0]} by ${clockTime(at ?? clock.due)}`
+      return luna.offer({ what: 'play', title: 'Change the journey', ids: [], bare: true, note: `${say}, ${FORMS[form ?? clock.form][0].toLowerCase()}. ${THENS[then ?? clock.then]}.`, yes: 'Change', done: 'Changed', state: 'open', async run() { if (!clock.mood) { tell('That journey’s over.'); return false } clock.change(v); return () => clock.change(was) } }, `changing the journey to ${say}`)
+    }
+    if (a.to === undefined) return '“to” is missing: calm, steady, lively, or a song or artist?'
+    const back = () => { const l = player.queue.slice(player.i + 1).map((t) => t.id); return () => { const now = player.queue[player.i]?.id; player.ahead(songs(l.slice(l.indexOf(now ?? -1) + 1))) } }
+    const to = mood(a.to), now = player.mine, start = mood(a.from)
+    // What's on isn't cut off when it's where they want to start anyway.
+    const from = start && !(now?.energy && Math.abs(now.energy - MOODS[start][1]) < 18) ? start : undefined
+    if (to) {
+      if (!lib.all.some((t) => t.energy)) return 'Their songs haven’t been listened to closely yet, so there’s no telling which are calm. Search for songs instead.'
+      const due = at ?? Date.now() + 3600000, shape = form ?? 'straight', way = clock.plan(to, due, shape, from)
+      if (!way.length) return 'There aren’t songs that would get there in that time.'
+      for (const t of way.slice(0, 80)) luna.seen.add(t.id)
+      const goes = way[0] === now
+      return luna.offer({ what: 'play', title: `${MOODS[to][0]} by ${clockTime(due)}`, ids: way.map((t) => t.id), yes: 'Go', done: 'On the way', state: 'open', async run(c) {
+        const l = songs(c.ids), undo = goes && l[0] === player.mine ? back() : () => player.undo()
+        if (due - Date.now() < 60000 || !l.length) { tell('It’s too late for that one.'); return false }
+        clock.start(l, to, due, shape, then ?? 'stay')
+        return () => { clock.end(); undo() }
+      } }, `a journey to ${to} by ${clockTime(due)}, ${summary(way)}${goes ? ', going on from what’s playing' : ''}. It stays on time by itself if they skip or pause`)
+    }
+    if (!now || player.aside) return 'None of their songs is playing, so there’s nothing to go on from. Search for songs and play those instead.'
+    if (!now.energy) return 'This song hasn’t been listened to closely yet, so what goes with it isn’t known. Search for songs instead.'
+    const end = named(String(a.to), undefined, '').filter((x) => x.kind === 'song' || x.kind === 'artist').flatMap((x) => mix(x.songs())).find((t) => t.energy && t !== now)
+    if (!end) return 'There’s no song or artist called that to end with. The moods are calm, steady and lively.'
+    const way = journey([now, end], lib.all.filter((t) => t !== now), at ? Math.max(LEAST, far) : 60, form ?? 'straight').slice(1)
+    for (const t of way.slice(0, 80)) luna.seen.add(t.id)
+    return luna.offer({ what: 'play', title: `Journey to “${clip(end.title, 40)}”`, ids: way.map((t) => t.id), yes: 'Go', done: 'On the way', state: 'open', async run(c) { const undo = back(); clock.end(); player.ahead(songs(c.ids)); return undo } }, `a journey of ${summary(way)} from what’s on now to “${clip(end.title)}” by ${clip(end.artist)}`)
   } },
   { name: 'adjust', can: 'play', say: 'Small things about what’s playing: volume, shuffle, repeat, where in the song it is, a heart or stars for the song, a heart to keep the radio station that’s on, and a timer to stop.', args: {
     what: { is: 'text', say: 'Which one.', of: ['volume', 'shuffle', 'repeat', 'jump_to', 'heart', 'stars', 'sleep_timer'], need: true }, to: { is: 'text', say: 'volume: up, down, or 0 to 100. shuffle and heart: on or off. repeat: off, all or one. jump_to: a time like 1:30, or +30 or -15 seconds. stars: 0 to 5. sleep_timer: minutes, or 0 for none.', need: true },

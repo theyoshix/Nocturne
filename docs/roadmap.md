@@ -66,6 +66,8 @@ file for each song, for karaoke. It needs the vocal model, so it's only offered 
 
 ## 4. Journeys with a clock
 
+Built on 2026-12-31 (`clock.ts`). In the Star map under Journey > Mood and time, or by asking Lunaris.
+
 "Calm by 11 pm", or "wake me up over 30 minutes". A Journey with a time to arrive and a mood to arrive at, instead of a last song.
 
 - Moods are a tempo and an energy: calm, steady, lively

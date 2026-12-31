@@ -1,5 +1,6 @@
 // Now playing, and the words.
 import { covers, marked, marks, nowMenu, stationMenu, stopping } from '../actions'
+import { clock, clockTime, MOODS, THENS, timing, type Mood, type Then } from '../clock'
 import { designed, designItems } from '../designs'
 import { $, el, fit, icon, time } from '../dom'
 import { cover, lib } from '../library'
@@ -134,7 +135,7 @@ export function play(box: HTMLElement): View {
     if (prev.dataset.of !== jumps) { prev.dataset.of = jumps; prev.innerHTML = p ? `<b>−${store.prefs.podBack}</b>` : icon.prev.html; next.innerHTML = p ? `<b>+${store.prefs.podAhead}</b>` : icon.next.html }
     if (prev.ariaLabel !== before) { prev.ariaLabel = prev.title = before; next.ariaLabel = next.title = after }
     if (p && d) end.textContent = `−${time((d - player.t) / player.speed)}`
-    const stop = player.last ? `Stops after this ${p ? 'episode' : 'song'}` : player.sleepAt ? `Stops in ${Math.max(1, Math.round((player.sleepAt - Date.now()) / 60000))} min` : ''
+    const stop = player.last ? `Stops after this ${p ? 'episode' : 'song'}` : player.sleepAt ? `Stops in ${Math.max(1, Math.round((player.sleepAt - Date.now()) / 60000))} min` : clock.says
     const r = stop || (l && signal()) || route(); how.classList.toggle('soon', !!stop); if (how.textContent !== r) how.textContent = r
     const say = player.on ? 'Pause' : 'Play'
     if (pp.ariaLabel !== say) { pp.ariaLabel = say; pp.innerHTML = (player.on ? icon.pause : icon.play).html }
@@ -155,7 +156,7 @@ export function play(box: HTMLElement): View {
     if (m && (!player.pod || store.audio.level !== 'off')) wantShapes('play', [m])
     getWords(); tick()
   }
-  how.onclick = () => { if (player.last || player.sleepAt) openMenu({ items: (stopping() as { more(): Item[] }).more() }, how) }
+  how.onclick = () => { if (clock.mood && !player.sleepAt) openMenu({ title: clock.says, items: [{ say: 'Arrive', note: clockTime(clock.due), more: () => timing(clock.due, (due) => clock.change({ due })) }, ...(Object.keys(MOODS) as Mood[]).map((mood): Item => ({ say: MOODS[mood][0], on: mood === clock.mood, run: () => clock.change({ mood }) })), '-', ...(Object.entries(THENS) as [Then, string][]).map(([then, say]): Item => ({ say, on: then === clock.then, run: () => clock.change({ then }) })), '-', { say: 'End the journey', run: () => clock.end() }] }, how); else if (player.last || player.sleepAt) openMenu({ items: (stopping() as { more(): Item[] }).more() }, how) }
   return { tick, track, fresh: track, marks: given, size: () => { if (scene.on) scene.moved(); else draw(true) }, skin: () => draw(true), rest: scene.rest }
 }
 
