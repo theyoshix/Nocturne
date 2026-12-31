@@ -76,14 +76,7 @@ Built on 2026-12-31 (`clock.ts`). In the Star map under Journey > Mood and time,
 
 ## 5. New rooms
 
-Each the way Hologram and LoFi were made: one picture with its lights off, two edits of it with white lights on for `relight.py`, and matching panes. In order:
-
-1. **Orbit:** an observation deck above a planet. The cover colors the nebula and the aurora outside, which suits the Star map and its journeys
-2. **Deep Station:** an art deco lounge at the bottom of the sea. The cover colors the water, the jellyfish and the lamps
-3. **Sky Garden:** a glass greenhouse on top of a megacity, by day, with light panes
-4. **Night Train:** a cabin with the city going by. Last, because the view has to move, and only while music plays
-
-Orbit and Deep Station are in, as looks of their own with matching panes (2026-12-31). The other two wait for pictures.
+Done on 2026-12-31: Orbit and Deep Station, as looks of their own with matching panes. Sky Garden and Night Train are under Later.
 
 ## 6. Mascots that can do more
 
@@ -96,6 +89,11 @@ Today only Lunaris has these, and her shapes are built into the scripts. In orde
 [pixel-mascots.md](pixel-mascots.md) is for people who'd like one in an app of their own.
 
 ## Later
+
+- **Sky Garden:** a room in a glass greenhouse on top of a megacity, by day, with light panes. Overcast or early, so the cover's colors show in the plants and the grow lights
+- **Night Train:** a room in a cabin with the city going by. Last, because the view has to move, and only while music plays
+
+New rooms are made the way the others were: one picture with its lights off, two edits of it with white lights on for `relight.py`, and matching panes.
 
 - A time machine: a date slider on the Yours map
 - An Android app

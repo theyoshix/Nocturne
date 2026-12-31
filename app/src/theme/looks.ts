@@ -48,16 +48,6 @@ export const LOOKS = {
     key: { back: '#03100f', panel: '#0a1b1bae', head: '#1c3b37dc', sunk: '#04110fd9', text: '#f6f5e8', dim: '#d0dbcc', accent: '#ead494', 'accent-deep': '#38a598', 'on-accent': '#1f1805', spark: '#ff9f8a', edge: '#cdb675b0', rule: '#ead49426' },
     part: { menu: '#081817', 'strip-air': '#0c2a2c', 'strip-low': '#1f5a55', 'holo-air': '#041110', 'holo-low': '#12393a', 'holo-ray': '#f0dfae', hill: '#17443f', 'hill-foot': '#061413', 'room-dark': '#07181a', 'room-wall': '#1f4a47', 'room-sky': '#12383f', 'room-dusk': '#8fc4b8', 'room-floor': '#3a5a50', lamp: '#4fd8cc', 'lamp-low': '#ffdc9a' },
   },
-  night: {
-    name: 'Night OS', dark: true, shape: { corner: '4px 20px', cut: 'bevel', edge: '3px', small: '9px', smallCut: 'bevel', display: 'Tektur', backdrop: 'words', rays: false },
-    key: { back: '#06040d', panel: '#07070cf5', head: 'var(--album-a)', sunk: '#000000', text: '#ffffff', dim: '#c9c7d6', accent: 'var(--album-a)', 'accent-deep': 'var(--album-a)', 'on-accent': '#000000', spark: '#ffffff', edge: 'var(--album-a)', rule: '#ffffff24' },
-    part: { 'strip-air': '#251c3e', 'strip-low': '#532d6c', 'holo-air': '#0c0a1f', 'holo-low': '#2a1c4e', 'holo-ray': '#a9b8ff', 'on-head': '#000000', 'head-stripe': '#000000b0', 'sheen-a': 'transparent', 'sheen-b': 'transparent', glow: 'transparent', 'selected-a': 'var(--accent)', bar: '#000000', 'bar-edge': 'var(--accent)', menu: '#07070c', 'haze-b': 'color-mix(in srgb, var(--album-b) 55%, transparent)', block: '#15131f' },
-  },
-  terminals: {
-    name: 'Terminals', dark: true, shape: { corner: '16px', cut: 'bevel', edge: '1.3px', small: '9px', smallCut: 'bevel', display: "'Saira Semi Condensed'", backdrop: 'haze', rays: false },
-    key: { back: '#161a19', panel: '#101312ee', head: '#1b1e1b', sunk: '#0a0c0bd9', text: '#fffaf0', dim: '#cbbfa9', accent: '#e2d8c4', 'accent-deep': '#b9ae98', 'on-accent': '#14120d', spark: '#ffb347', edge: '#f6ecd9c8', rule: '#f6ecd924' },
-    part: { 'strip-air': '#34211c', 'strip-low': '#7b4a25', 'holo-air': '#120d0a', 'holo-low': '#33241a', 'holo-ray': '#ffd9a0', glow: 'transparent', 'sheen-a': '#f6ecd912', 'sheen-b': 'transparent', 'selected-a': '#6a4a17', 'selected-b': '#3b2e18', 'on-selected': '#ffe9c4', menu: '#141614', hill: '#39362e', 'hill-foot': '#12130f', 'haze-a': '#6b4a28c0', 'haze-b': '#2f5f69d0' },
-  },
   // For OLED screens, where black is off: nothing's lit but the words, the covers and thin lines, and only the corners of a pane are drawn.
   blackout: {
     name: 'Blackout', dark: true, shape: { ...CORNERS.brackets, edge: '2px', display: 'Tektur', backdrop: 'plain', rays: false, drift: true },

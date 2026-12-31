@@ -25,7 +25,7 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
 
 - `src/theme/tokens.ts` is the list of every color: 12 **keys** each look must choose, and the **parts**, worked out from the keys
   unless a look or the person changes them. Settings > Look is built from this file, so a new token shows up there by itself.
-- `src/theme/looks.ts` has the looks (Hologram, LoFi, Orbit, Deep Station, Night OS, Terminals, Blackout for OLED screens, Daylight). A look also has a shape: corners, edges,
+- `src/theme/looks.ts` has the looks (Hologram, LoFi, Orbit, Deep Station, Blackout for OLED screens, Daylight). A look also has a shape: corners, edges,
   fonts, backdrop. `CORNERS` in `tokens.ts` lists the ways a corner can be cut; any look can wear any of them (Settings > Look).
 - CSS uses `var(--token)`. Drawings use `ink('token')`.
 - `npm run check` fails on a color written anywhere else, a token that doesn't exist, or one nothing uses. Measurements that a pane
