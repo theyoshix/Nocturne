@@ -19,7 +19,7 @@ export interface Band { on: boolean; kind: 'bell' | 'lowshelf' | 'highshelf' | '
 export interface Audio {
   device: string | null; mode: 'shared' | 'exclusive'; timing: 'event' | 'poll'; buffer_ms: number; rate: number | null
   level: 'off' | 'smart' | 'track' | 'album'; preamp: number; no_clip: boolean; unknown: number
-  between: 'straight' | 'cross' | 'mix' | 'gap'; cross: number; /** For how long two songs are mixed. */ mix: 'auto' | 'short' | 'long'; gap: number; cross_skip: boolean; cross_album: boolean; trim: boolean; fade_ms: number
+  between: 'straight' | 'cross' | 'mix' | 'gap'; cross: number; /** For how long two songs are mixed. */ mix: 'auto' | 'short' | 'long'; /** In a mix, one singer stops before the next begins. */ hand: boolean; gap: number; cross_skip: boolean; cross_album: boolean; trim: boolean; fade_ms: number
   eq_on: boolean; bands: Band[]; eq_pre: number; eq_room: boolean; balance: number; mono: boolean; /** How much each side hears of the other, 0 to 1. */ feed: number
   /** Seconds of a station to gather before it's heard. */
   radio: number

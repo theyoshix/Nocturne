@@ -910,9 +910,9 @@ pub fn run() {
             let set = AudioSettings::read(lib.saved()?.get("audio"));
             let (tx, rx) = channel();
             let engine = Engine::start(set, tx);
-            let l = lib.clone();
-            let _ = engine.sh.blend.set(Arc::new(audio::blend::Blend::new(move |id| l.going(id).ok().map(|(score, key)| audio::blend::Heard { score, key }))));
             if let Ok(exe) = std::env::current_exe() { let _ = engine.sh.choir.set(Arc::new(choir::Choir::new(lib.dir.join("karaoke"), exe))); }
+            let (l, c) = (lib.clone(), engine.sh.choir.get().cloned());
+            let _ = engine.sh.blend.set(Arc::new(audio::blend::Blend::new(move |id| l.going(id).ok().map(|(score, key)| audio::blend::Heard { score, key }), move |p, from, to, go| c.as_ref()?.part(p, from, to, go))));
             let (ear, air) = (Arc::new(Mutex::new(Ear::new(lib.clone()))), Arc::new(Mutex::new(Air::default())));
             let (h, l, sh, e2, a2) = (a.handle().clone(), lib.clone(), engine.sh.clone(), ear.clone(), air.clone());
             let shapes = Arc::new((Mutex::new(vec![]), Condvar::new()));

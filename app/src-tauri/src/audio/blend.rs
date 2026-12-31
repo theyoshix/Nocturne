@@ -1,8 +1,12 @@
 //! Mixes the end of one song into the start of the next, on the beat. It's worked out and mixed while the first one plays, and the engine only
 //! puts it in the right place. The tempo slides from one song's to the other's while both are heard: the first starts at its own speed and
 //! the second arrives at its own, so neither is touched anywhere else. The pitch slides along, as on a turntable, which keeps drums whole.
+//!
+//! With handoffs on, one singer stops before the next begins. The singing in the overlap is found once the mix is there, and if there's any
+//! need for it, a second mix takes the first one's place. Only the music changes speed and swaps its bass in that one: a voice that did would
+//! sound like somebody else's. Without it, or if it's late, the first one stands.
 use super::{decode::Source, ears::Score, engine::{Item, Length}, format::{OutFormat, Rate, remix}};
-use std::{f64::consts::FRAC_PI_2, path::PathBuf, sync::{Arc, Mutex, MutexGuard}};
+use std::{f64::consts::FRAC_PI_2, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard}};
 
 /// How far apart two tempos can be, and how many seconds an overlap may take.
 const APART: f64 = 1.06;
@@ -23,22 +27,29 @@ pub struct Heard { pub score: Score, pub key: Option<u8> }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Side { pub id: i64, pub path: PathBuf, pub secs: f64, pub gain: f32 }
 #[derive(Clone, PartialEq, Debug)]
-pub struct Want { pub a: Side, pub b: Side, pub out: OutFormat, pub length: Length }
+pub struct Want { pub a: Side, pub b: Side, pub out: OutFormat, pub length: Length, /** One singer stops before the next begins. */ pub hand: bool }
 
 /// The mix itself. It takes over at `from` in the first song and hands back at `to` in the second, which is heard from frame `lead` on.
-pub struct Bridge { pub want: Want, pub from: f64, pub to: f64, pub lead: usize, pub data: Vec<f32>, /** Every so many frames: where the second song is, and how fast. */ pub marks: Vec<(usize, f64, f64)> }
+pub struct Bridge { pub want: Want, pub from: f64, pub to: f64, pub lead: usize, pub data: Vec<f32>, /** Every so many frames: where the second song is, and how fast. */ pub marks: Vec<(usize, f64, f64)>, /** How many seconds into the overlap one singer hands over to the other, if they do. */ pub hand: Option<f64> }
 
 /// Where two songs meet: when each one's first beat of the overlap is, how long its beats are, and how many there are.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plan { pub a: f64, pub b: f64, pub ga: f64, pub gb: f64, pub beats: usize }
+impl Plan {
+    /// Which part of each song is needed: a second extra on both sides, for looking around and for easing over.
+    pub fn reads(&self) -> [(f64, f64); 2] { [(self.a, self.ga), (self.b, self.gb)].map(|(t, g)| (((t - 1.0) / TICK).floor().max(0.0) * TICK, ((t + g * self.beats as f64 + 1.0) / TICK).ceil() * TICK)) }
+}
 
 type Ask = Box<dyn Fn(i64) -> Option<Heard> + Send + Sync>;
+/// Finds the singing in a file between two times, for as long as it's told to go on: left and right at `SUNG`.
+type Sing = Box<dyn Fn(&Path, f64, f64, &dyn Fn() -> bool) -> Option<Vec<f32>> + Send + Sync>;
+const SUNG: f64 = 44100.0;
 #[derive(Default)]
 struct Desk { want: Option<Want>, got: Option<(Want, Option<Arc<Bridge>>)>, busy: bool }
-pub struct Blend { ask: Ask, desk: Mutex<Desk> }
+pub struct Blend { ask: Ask, sing: Sing, desk: Mutex<Desk> }
 
 impl Blend {
-    pub fn new(ask: impl Fn(i64) -> Option<Heard> + Send + Sync + 'static) -> Blend { Blend { ask: Box::new(ask), desk: Mutex::default() } }
+    pub fn new(ask: impl Fn(i64) -> Option<Heard> + Send + Sync + 'static, sing: impl Fn(&Path, f64, f64, &dyn Fn() -> bool) -> Option<Vec<f32>> + Send + Sync + 'static) -> Blend { Blend { ask: Box::new(ask), sing: Box::new(sing), desk: Mutex::default() } }
     fn lock(&self) -> MutexGuard<'_, Desk> { self.desk.lock().unwrap_or_else(|e| e.into_inner()) }
 
     /// What's coming up. The work's done on a thread that's only there while there's some.
@@ -56,24 +67,38 @@ impl Blend {
     pub fn ready(&self) -> Option<Arc<Bridge>> { self.lock().got.as_ref().and_then(|g| g.1.clone()) }
     /// Whether it's been settled, one way or the other.
     #[cfg(test)]
-    pub fn settled(&self) -> bool { let d = self.lock(); d.want.is_none() || d.got.is_some() }
+    pub fn settled(&self) -> bool { let d = self.lock(); !d.busy && (d.want.is_none() || d.got.is_some()) }
 
     fn work(&self) {
         crate::calm();
         loop {
             let w = { let mut d = self.lock(); match d.want.clone() { Some(w) if d.got.is_none() => w, _ => { d.busy = false; return } } };
-            let r = super::decode::careful(|| Ok(self.make(&w))).ok().flatten().map(Arc::new);
+            let r = super::decode::careful(|| Ok(self.make(&w))).ok().flatten();
+            let p = r.as_ref().map(|r| r.0);
+            { let mut d = self.lock(); if d.want.as_ref() != Some(&w) { continue } d.got = Some((w.clone(), r.map(|r| Arc::new(r.1)))) }
+            let Some(p) = p.filter(|_| w.hand && w.out.ch == 2 && w.out.rate as f64 >= SUNG) else { continue };
+            let Some(r) = super::decode::careful(|| Ok(self.hand(&w, p))).ok().flatten() else { continue };
             let mut d = self.lock();
-            if d.want.as_ref() == Some(&w) { d.got = Some((w, r)) }
+            if d.want.as_ref() == Some(&w) { d.got = Some((w, Some(Arc::new(r)))) }
         }
     }
-    fn make(&self, w: &Want) -> Option<Bridge> {
+    /// The same mix with one singer at a time. None if they don't get in each other's way, or it isn't wanted anymore.
+    fn hand(&self, w: &Want, p: Plan) -> Option<Bridge> {
+        let go = || self.lock().want.as_ref() == Some(w);
+        let [a, b] = p.reads();
+        let one = (self.sing)(&w.a.path, a.0, a.1, &go)?;
+        // Nobody's singing, so there's nobody to wait for.
+        if one.iter().all(|s| s.abs() < 0.01) { return None }
+        let two = (self.sing)(&w.b.path, b.0, b.1, &go)?;
+        mix(w, p, Some([&one, &two])).ok().filter(|b| b.hand.is_some())
+    }
+    fn make(&self, w: &Want) -> Option<(Plan, Bridge)> {
         let a = (self.ask)(w.a.id)?;
         // Not worth listening to the next one if this one has nothing to line up with.
         if a.score.beats.len() < 32 || self.lock().want.as_ref() != Some(w) { return None }
         let b = (self.ask)(w.b.id)?;
         let p = plan(&a, w.a.secs, &b, w.b.secs, w.length)?;
-        mix(w, p).ok()
+        Some((p, mix(w, p, None).ok()?))
     }
 }
 
@@ -285,12 +310,76 @@ fn bass(v: &[f32], ch: usize, rate: u32) -> Vec<f32> {
     out
 }
 
-pub fn mix(w: &Want, p: Plan) -> Result<Bridge, String> {
+/// How long a singer takes to go or to come in.
+const BREATH: f64 = 0.12;
+/// When one singer should hand over to the other, in seconds, for what's sung in the overlap by each, both ends of it already fading. None if
+/// they take turns by themselves.
+fn turn(a: &[f32], b: &[f32], rate: f64) -> Option<f64> {
+    const STEP: f64 = 0.02;
+    let hop = (rate * STEP) as usize * 2;
+    let level = |v: &[f32]| -> Vec<f64> { v.chunks(hop).map(|c| (c.iter().map(|s| (s * s) as f64).sum::<f64>() / c.len() as f64).sqrt()).collect() };
+    let l = [level(a), level(b)];
+    let n = l[0].len();
+    let top = [0, 1].map(|i| l[i].iter().copied().fold(0.0, f64::max));
+    // What the model finds where nobody sings is far below a voice.
+    let on = |i: usize, k: usize| l[i][k] > (top[i] * 0.1).max(0.01);
+    let edge = (BREATH / STEP) as usize + 1;
+    if n < edge * 4 { return None }
+    // How long somebody would be cut off for, if it were at every step.
+    let (mut cut, mut lost) = ((0..n).filter(|k| on(0, *k)).count() as f64 * STEP, vec![]);
+    for k in 0..n { lost.push(cut); if on(0, k) { cut -= STEP } if on(1, k) { cut += STEP } }
+    if lost[edge..n - edge].iter().copied().fold(f64::MAX, f64::min) < 0.3 { return None }
+    // Best between two words, and not too far from the middle.
+    let near = |i: usize, r: std::ops::Range<usize>| l[i][r].iter().copied().fold(0.0, f64::max) / top[i].max(1e-9);
+    let cost = |k: usize| lost[k] + 0.8 * (near(0, k - edge + 1..k + 1) + near(1, k..k + edge)) + 0.15 * n as f64 * STEP * (2.0 * k as f64 / n as f64 - 1.0).powi(2);
+    (edge..n - edge).min_by(|x, y| cost(*x).total_cmp(&cost(*y))).map(|k| k as f64 * STEP)
+}
+
+/// The frames of a voice that go with places in a song which is a little faster or slower than it should be, so that the voice keeps its pitch.
+/// It runs at its own speed, and wherever it's gone too far ahead or behind, it goes over to a spot nearby that sounds the same. It starts
+/// right on the first place. Left and right.
+fn steady(v: &[f32], places: &[f64], rate: f64) -> Vec<f32> {
+    // How far off it may get, how long it takes to go over, and how much is compared: a whole wave of the lowest voice.
+    let (far, over, look) = ((rate * 0.008) as i64, (rate * 0.01) as i64, (rate * 0.014) as i64);
+    let n = v.len() as i64 / 2;
+    let get = |i: i64, c: usize| if i >= 0 && i < n { v[i as usize * 2 + c] } else { 0.0 };
+    let mid = |i: i64| get(i, 0) + get(i, 1);
+    let mut at = places.first().map_or(0, |p| p.round() as i64);
+    let mut next: Option<(i64, i64)> = None;
+    let mut out = Vec::with_capacity(places.len() * 2);
+    for p in places {
+        if next.is_none() && (at as f64 - p).abs() > far as f64 {
+            let p = p.round() as i64;
+            let alike = |q: i64, step: usize| { let (mut xy, mut yy) = (0.0f64, 1e-9f64); for i in (0..look).step_by(step) { let (x, y) = (mid(at + i) as f64, mid(q + i) as f64); xy += x * y; yy += y * y } xy / yy.sqrt() };
+            let best = |l: &mut dyn Iterator<Item = i64>, step: usize| l.map(|q| (alike(q, step), q)).max_by(|a, b| a.0.total_cmp(&b.0)).map_or(p, |b| b.1);
+            // Roughly first, then to the frame.
+            let q = best(&mut (p - far..=p + far).step_by(4), 4);
+            next = Some((best(&mut (q - 4..=q + 4), 1), 0));
+        }
+        match &mut next {
+            Some((q, k)) => {
+                let x = (*k as f32 + 0.5) / over as f32;
+                for c in 0..2 { out.push(get(at, c) * (1.0 - x) + get(*q, c) * x) }
+                (*q, *k) = (*q + 1, *k + 1);
+                if *k >= over { at = *q; next = None } else { at += 1 }
+            }
+            None => { for c in 0..2 { out.push(get(at, c)) } at += 1 }
+        }
+    }
+    out
+}
+/// The same, but right on the last place.
+fn steady_to(v: &[f32], places: &[f64], rate: f64) -> Vec<f32> {
+    let turned = |v: &[f32]| -> Vec<f32> { v.chunks_exact(2).rev().flatten().copied().collect() };
+    let last = v.len() as f64 / 2.0 - 1.0;
+    turned(&steady(&turned(v), &places.iter().rev().map(|p| last - p).collect::<Vec<_>>(), rate))
+}
+
+/// `sung` is the singing in what's read of both, for handing over from one to the other.
+pub fn mix(w: &Want, p: Plan, sung: Option<[&[f32]; 2]>) -> Result<Bridge, String> {
     let (out, r, ch, n) = (w.out, w.out.rate as f64, w.out.ch, p.beats as f64);
-    // A second extra on both sides, for looking around and for easing over.
-    let (from, start) = ([p.a, p.b].map(|t| ((t - 1.0) / TICK).floor().max(0.0) * TICK)).into();
-    let va = read(&w.a, out, from, ((p.a + p.ga * n + 1.0) / TICK).ceil() * TICK)?;
-    let vb = read(&w.b, out, start, ((p.b + p.gb * n + 1.0) / TICK).ceil() * TICK)?;
+    let [(from, a1), (start, b1)] = p.reads();
+    let (va, vb) = (read(&w.a, out, from, a1)?, read(&w.b, out, start, b1)?);
     // Where the overlap starts in each, in frames of what was read. The first song's has to be a whole one.
     let sa = snap(&va, out, p.a - from, p.ga, p.beats);
     let sb = snap(&vb, out, p.b - start, p.gb, p.beats);
@@ -309,6 +398,37 @@ pub fn mix(w: &Want, p: Plan) -> Result<Bridge, String> {
     let tone = Sinc::new();
     let (mut a, mut b) = (Vec::with_capacity(beats.len() * ch), Vec::with_capacity(beats.len() * ch));
     for x in &beats { tone.at(&va, ch, a0 + x * p.ga * r, &mut a); tone.at(&vb, ch, b0 + x * p.gb * r, &mut b) }
+    let mut hand = None;
+    // Both singers as they'll be heard, once there's a handoff.
+    let mut voices: Option<Vec<f32>> = None;
+    if let Some([one, two]) = sung {
+        // The singing goes through the same change of speed, so taking it away leaves the rest as it was.
+        let k = SUNG / r;
+        let (mut sa, mut sb) = (Vec::with_capacity(a.len()), Vec::with_capacity(b.len()));
+        for x in &beats { tone.at(one, 2, (a0 + x * p.ga * r) * k, &mut sa); tone.at(two, 2, (b0 + x * p.gb * r) * k, &mut sb) }
+        for s in &mut sa { *s *= w.a.gain }
+        for s in &mut sb { *s *= w.b.gain }
+        // As loud as they'd be in the mix.
+        let faded = |v: &[f32], up: bool| -> Vec<f32> { v.iter().enumerate().map(|(i, s)| { let (hi, ho) = (beats[i / 2] / n * FRAC_PI_2).sin_cos(); s * if up { hi } else { ho } as f32 }).collect() };
+        hand = turn(&faded(&sa, false), &faded(&sb, true), r);
+        if let Some(t) = hand {
+            let soft = |x: f64| { let x = x.clamp(0.0, 1.0); (x * x * (3.0 - 2.0 * x)) as f32 };
+            for (a, s) in a.iter_mut().zip(&sa) { *a -= s }
+            for (b, s) in b.iter_mut().zip(&sb) { *b -= s }
+            // At the device's rate, but nowhere near the song's changing speed. One leaves the first song without a seam, the other joins the second.
+            let even = |v: &[f32], long: usize, gain: f32| { let mut o = Vec::with_capacity(long * 2); for i in 0..long { tone.at(v, 2, i as f64 * k, &mut o) } for s in &mut o { *s *= gain } o };
+            let one = steady(&even(one, va.len() / 2, w.a.gain), &beats.iter().map(|x| a0 + x * p.ga * r).collect::<Vec<_>>(), r);
+            // The last frame of the overlap is the one before the second song goes on by itself.
+            let off = end as f64 - 1.0 - (b0 + beats[beats.len() - 1] * p.gb * r);
+            let two = steady_to(&even(two, vb.len() / 2, w.b.gain), &beats.iter().map(|x| b0 + x * p.gb * r + off).collect::<Vec<_>>(), r);
+            voices = Some((0..beats.len() * 2).map(|j| {
+                let i = j / 2;
+                let now = i as f64 / r;
+                let (up, down) = (beats[i] / n * FRAC_PI_2).sin_cos();
+                one[j] * down as f32 * (1.0 - soft((now - t) / BREATH + 1.0)) + two[j] * up as f32 * soft((now - t) / BREATH)
+            }).collect());
+        }
+    }
     let (la, lb) = (bass(&a, ch, out.rate), bass(&b, ch, out.rate));
 
     // Handing over on both sides happens on a tick.
@@ -322,10 +442,11 @@ pub fn mix(w: &Want, p: Plan) -> Result<Bridge, String> {
         let ((hi, ho), (li, lo)) = (curve(x / n), curve(x - n / 2.0 + 0.5));
         for k in i * ch..(i + 1) * ch { data.push((a[k] - la[k]) * ho + la[k] * lo + (b[k] - lb[k]) * hi + lb[k] * li) }
     }
+    if let Some(v) = voices { for (d, v) in data[lead * ch..].iter_mut().zip(v) { *d += v } }
     data.extend_from_slice(&vb[end * ch..tail.max(end) * ch]);
     let tail = tail.max(end);
     let marks = (0..beats.len()).step_by(2048).map(|i| (lead + i, start + (b0 / r) + beats[i] * p.gb, p.gb / long(beats[i]))).chain([(lead + beats.len(), start + end as f64 / r, 1.0)]).collect();
-    Ok(Bridge { want: w.clone(), from: from + head as f64 / r, to: start + tail as f64 / r, lead, data, marks })
+    Ok(Bridge { want: w.clone(), from: from + head as f64 / r, to: start + tail as f64 / r, lead, data, marks, hand })
 }
 
 impl Side { pub fn of(i: &Item, gain: f32) -> Side { Side { id: i.id, path: i.path.clone(), secs: i.secs, gain } } }

@@ -117,12 +117,15 @@ export function pages(win: Win): Page[] {
   }
 
   // ---- playing
+  // Handing over takes the vocal model, so that's only there for those who have it.
+  singer.subs.add(win.refresh); void singer.look()
   const a = () => store.audio
   const playing: Page = {
     id: 'playing', name: 'Playback', icon: 'play', say: () => ({ straight: 'Gapless', cross: `${a().cross} s crossfade`, mix: 'Mix', gap: `${a().gap} s gap` })[a().between], stage: stage.joining, cards: [
       { title: 'Transitions', rows: [
         row('Between songs', '', aud('between'), (b) => choice(b, [['straight', 'Gapless'], ['cross', 'Crossfade'], ['mix', 'Mix'], ['gap', 'Gap']]), { under: true, also: 'gapless crossfade silence gap transition mix beatmatch dj' }),
         row('Mix length', 'Lines up the beats of songs with a similar tempo. Others are crossfaded, and so is everything with Karaoke on.', aud('mix'), (b) => choice(b, [['auto', 'Auto'], ['short', 'Short'], ['long', 'Long']]), { under: true, when: () => a().between === 'mix', also: 'mix beatmatch bars dj' }),
+        row('Vocal handoff', 'One singer stops before the next begins.', aud('hand'), toggle, { when: () => a().between === 'mix' && singer.have, also: 'mix vocals singing overlap' }),
         row('Crossfade length', '', aud('cross'), (b) => slider(b, { min: 1, max: 15, step: 0.5, say: secs }), { under: true, when: () => a().between === 'cross' || a().between === 'mix', also: 'crossfade seconds' }),
         row('Gap length', '', aud('gap'), (b) => slider(b, { min: 0.5, max: 15, step: 0.5, say: secs }), { under: true, when: () => a().between === 'gap', also: 'silence gap seconds' }),
         row('Apply within albums', 'Off keeps albums as recorded.', aud('cross_album'), toggle, { when: () => a().between !== 'straight', also: 'crossfade album gapless' }),
@@ -276,7 +279,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('Delay', 'Bluetooth often needs about 0.2 s. For one song only, right-click its lyrics.', pref('late'), (b) => slider(b, { min: 0, max: 0.6, step: 0.02, say: (v) => (v ? `${v.toFixed(2)} s` : 'Off') }), { under: true, also: 'bluetooth delay sync latency offset' }),
       ] },
       { title: 'Karaoke', rows: [
-        doing('Vocal model', () => (singer.at !== null ? `${Math.round(singer.at * 100)}% of ${singer.size} downloaded.` : singer.have ? `Kim Vocal 2 by Kimberley Jensen, from the UVR project. Runs while karaoke is on, and once per song for Lunaris on stage.` : `Removes vocals much more cleanly. ${singer.size}, from GitHub.`), () => { singer.subs.add(win.refresh); void singer.look(); return button(() => (singer.at !== null ? 'Stop' : singer.have ? 'Remove' : 'Download'), () => void (singer.at !== null || singer.have ? singer.drop(true) : singer.fetch()).catch(oops)) }, { also: 'karaoke vocals singing instrumental remove uvr' }),
+        doing('Vocal model', () => (singer.at !== null ? `${Math.round(singer.at * 100)}% of ${singer.size} downloaded.` : singer.have ? `Kim Vocal 2 by Kimberley Jensen, from the UVR project. Runs while karaoke is on, once per song for Lunaris on stage, and for Vocal handoff in a mix.` : `Removes vocals much more cleanly. ${singer.size}, from GitHub.`), () => { singer.subs.add(win.refresh); void singer.look(); return button(() => (singer.at !== null ? 'Stop' : singer.have ? 'Remove' : 'Download'), () => void (singer.at !== null || singer.have ? singer.drop(true) : singer.fetch()).catch(oops)) }, { also: 'karaoke vocals singing instrumental remove uvr' }),
         doing('Processed songs', () => `${singer.kept}, up to 1 GB. The oldest go first.`, () => button('Clear', () => void singer.drop(false).catch(oops), () => !singer.songs || singer.at !== null), { when: () => singer.have, also: 'karaoke cache storage' }),
       ] },
     ],

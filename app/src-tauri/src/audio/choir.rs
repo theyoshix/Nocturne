@@ -24,6 +24,8 @@ pub const SIZE: u64 = 66_759_214;
 const SUM: &str = "ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b";
 /// What starts the helper, in place of the player.
 const ARG: &str = "--karaoke";
+/// The same for only a part of one song, which it hands over and is gone.
+const PART: &str = "--singing";
 
 /// It was taught at this rate, in pieces of this many frames, seen through windows of `N` that are `HOP` apart.
 const RATE: u32 = 44100;
@@ -213,10 +215,36 @@ impl Track {
 /// Fades from the end of one piece into the start of the next.
 fn blend(old: &[f32], new: &mut [f32]) { for (i, (o, n)) in old.chunks_exact(2).zip(new.chunks_exact_mut(2)).enumerate() { let k = (i as f32 + 0.5) / OVER as f32; for c in 0..2 { n[c] = o[c] * (1.0 - k) + n[c] * k } } }
 
+/// Finds the singing in part of a song, and writes it out as it goes. It takes the model, the song, and the frames it starts and ends at.
+fn part(a: &[std::ffi::OsString]) -> Res<()> {
+    let [model, song, from, to] = a else { return Err("four things are needed".into()) };
+    let n = |s: &std::ffi::OsString| s.to_str().and_then(|s| s.parse::<i64>().ok()).ok_or("not a number");
+    let (mut s, to) = (n(from)?, n(to)?);
+    let (ear, mut r) = (Ear::new(Path::new(model))?, Reader::open(Path::new(song), (s - TRIM as i64).max(0))?);
+    let mut tail: Option<Vec<f32>> = None;
+    while s < to {
+        let mut v = ear.hear(&r.read(s - TRIM as i64, s - TRIM as i64 + PIECE as i64)?)?;
+        let next = v.split_off(STEP * 2);
+        if let Some(t) = tail.replace(next) { blend(&t, &mut v[..OVER * 2]) }
+        let b: Vec<u8> = v[..(to - s).min(STEP as i64) as usize * 2].iter().flat_map(|x| x.to_le_bytes()).collect();
+        // Whoever asked may have changed their mind and hung up.
+        let mut o = std::io::stdout().lock();
+        o.write_all(&b).and_then(|_| o.flush()).map_err(say)?;
+        s += STEP as i64;
+    }
+    Ok(())
+}
+
 /// Whether this copy of the program was started to help with karaoke. If so, it does that until whoever started it hangs up.
 pub fn helper() -> bool {
     let mut a = std::env::args_os().skip(1);
-    if a.next().is_none_or(|x| x != ARG) { return false }
+    let what = a.next();
+    if what.as_ref().is_some_and(|x| x == PART) {
+        let l: Vec<_> = a.collect();
+        if let Err(e) = part(&l) { eprintln!("{e}"); std::process::exit(1) }
+        return true
+    }
+    if what.is_none_or(|x| x != ARG) { return false }
     let Some(model) = a.next() else { return true };
     let asked = Arc::new((Mutex::new(None::<Vec<Job>>), Condvar::new()));
     let tell = asked.clone();
@@ -252,6 +280,8 @@ pub fn helper() -> bool {
 }
 
 // ---- the player's side
+/// No window, and everything else goes first.
+const QUIET: u32 = 0x0800_0000 | 0x0000_4000;
 /// How much room songs may take up on the drive. The ones that haven't been sung for longest go first.
 const ROOM: u64 = 1 << 30;
 /// The same for `lips`, which take about 6 KB a song.
@@ -289,6 +319,20 @@ impl Choir {
         lock(&self.book).lips.clear();
         if model { let _ = fs::remove_file(self.model()); }
         self.on(was);
+    }
+
+    /// The singing in part of a song, as left and right at 44100 Hz, for a mix. Both ends are on a hundredth of a second. A helper of its own
+    /// finds it, which has nothing to do with karaoke and is gone afterwards. It's sent away early when `go` says it isn't wanted anymore.
+    pub fn part(&self, song: &Path, from: f64, to: f64, go: &dyn Fn() -> bool) -> Option<Vec<f32>> {
+        if !self.able() || !go() { return None }
+        let at = |t: f64| (t * RATE as f64).round() as i64;
+        let n = (at(to) - at(from)).max(0) as usize * 8;
+        let mut c = Command::new(&self.exe).arg(PART).arg(self.model()).arg(song).arg(at(from).to_string()).arg(at(to).to_string()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(QUIET).spawn().ok()?;
+        let (mut b, mut buf) = (Vec::with_capacity(n), vec![0; 1 << 16]);
+        if let Some(mut o) = c.stdout.take() { while go() { match o.read(&mut buf) { Ok(k) if k > 0 => b.extend_from_slice(&buf[..k]), _ => break } } }
+        let _ = c.kill();
+        let _ = c.wait();
+        (b.len() == n && n > 0).then(|| b.chunks_exact(4).map(|x| f32::from_le_bytes([x[0], x[1], x[2], x[3]])).collect())
     }
 
     /// Karaoke was switched on or off. Off means the helper's gone, and its memory with it.
@@ -330,7 +374,6 @@ impl Choir {
         b.asked = todo;
     }
     fn wake(&self, b: &mut Book) -> Res<()> {
-        const QUIET: u32 = 0x0800_0000 | 0x0000_4000; // no window, and everything else goes first
         let mut c = Command::new(&self.exe).arg(ARG).arg(self.model()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(QUIET).spawn().map_err(say)?;
         let (i, o) = (c.stdin.take().ok_or("no way in")?, c.stdout.take().ok_or("no way out")?);
         b.turn += 1;
@@ -493,6 +536,20 @@ fn kernel() -> &'static [f32] {
         }
         k
     })
+}
+
+/// What the helper reads to find the singing in, all of it: as if everything in the song were sung.
+#[cfg(test)]
+pub fn everything(song: &Path, from: f64, to: f64) -> Vec<f32> {
+    let at = |t: f64| (t * RATE as f64).round() as i64;
+    let (mut s, to, mut out) = (at(from), at(to), vec![]);
+    let mut r = Reader::open(song, (s - TRIM as i64).max(0)).unwrap();
+    while s < to {
+        let x = r.read(s - TRIM as i64, s - TRIM as i64 + PIECE as i64).unwrap();
+        out.extend_from_slice(&x[TRIM * 2..][..(to - s).min(STEP as i64) as usize * 2]);
+        s += STEP as i64;
+    }
+    out
 }
 
 #[cfg(test)]

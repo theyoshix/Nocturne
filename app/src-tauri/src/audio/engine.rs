@@ -39,6 +39,8 @@ pub struct AudioSettings {
     pub between: Between,
     pub cross: f32,
     pub mix: Length,
+    /// In a mix, one singer stops before the next begins. It takes the model karaoke has.
+    pub hand: bool,
     pub gap: f32,
     /// Crossfade when skipping too, and inside albums too.
     pub cross_skip: bool,
@@ -77,7 +79,7 @@ impl Default for AudioSettings {
     fn default() -> Self {
         AudioSettings {
             device: None, mode: Mode::Shared, timing: Timing::Event, buffer_ms: 100, rate: None, level: Level::Off, preamp: 0.0, no_clip: true, unknown: -6.0,
-            between: Between::Straight, cross: 5.0, mix: Length::Auto, gap: 2.0, cross_skip: false, cross_album: false, trim: false, fade_ms: 150, radio: 2.0,
+            between: Between::Straight, cross: 5.0, mix: Length::Auto, hand: false, gap: 2.0, cross_skip: false, cross_album: false, trim: false, fade_ms: 150, radio: 2.0,
             eq_on: false, bands: vec![], eq: None, eq_pre: 0.0, eq_room: true, balance: 0.0, mono: false, feed: 0.0,
         }
     }
@@ -641,7 +643,7 @@ impl Feeder {
         if self.pair != Some((n.p.song, k)) {
             self.pair = Some((n.p.song, k));
             let (a, b) = (End::of(&self.items[self.i], n.gain), End::of(&self.items[k], self.gain(k, &self.items[k])));
-            self.wish = (b.id != a.id && self.items[k].live.is_none()).then_some(Want { a, b, out: n.p.fmt, length: self.set.mix });
+            self.wish = (b.id != a.id && self.items[k].live.is_none()).then_some(Want { a, b, out: n.p.fmt, length: self.set.mix, hand: self.set.hand && self.sh.choir.get().is_some_and(|c| c.able()) });
             blend.want(self.wish.clone());
         }
         let b = blend.ready().filter(|b| Some(&b.want) == self.wish.as_ref())?;

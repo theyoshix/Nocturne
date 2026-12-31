@@ -986,7 +986,7 @@ fn pair(rate: Option<u32>, set: AudioSettings, l: &[Item]) -> (Rig, std::sync::A
     let (paths, n): (Vec<_>, std::sync::Arc<std::sync::atomic::AtomicUsize>) = (l.iter().map(|x| x.path.clone()).collect(), Default::default());
     let n2 = n.clone();
     let mut r = rig(rate, set);
-    let _ = r.sh.blend.set(super::blend::Blend::new(move |id| { n2.fetch_add(1, std::sync::atomic::Ordering::SeqCst); Some(heard(&paths[id as usize - 1])) }).into());
+    let _ = r.sh.blend.set(super::blend::Blend::new(move |id| { n2.fetch_add(1, std::sync::atomic::Ordering::SeqCst); Some(heard(&paths[id as usize - 1])) }, |_, _, _, _| None).into());
     r.queue(l, 0, Some(0.0));
     (r, n)
 }
@@ -1132,6 +1132,205 @@ fn changing_your_mind_about_a_mix() {
     let both = r.finish();
     assert!(both[..one.len()] == one[..]);
     assert_eq!(both.len(), one.len() + all(&mut Source::open(&l[1].path).unwrap()).len());
+}
+
+/// Somebody holding a note: between these seconds, on one side only.
+fn singer(name: &str, side: usize, secs: f64, l: &[(f64, f64)]) -> (Item, Vec<f32>) {
+    let v: Vec<f32> = (0..(secs * 44100.0) as usize * 2).map(|i| { let t = (i / 2) as f64 / 44100.0; if i % 2 == side && l.iter().any(|p| t >= p.0 && t < p.1) { 0.3 * (t * 2000.0).sin() as f32 } else { 0.0 } }).collect();
+    let p = crate::tests_dir().join(format!("nocturne-{}-{name}.wav", std::process::id()));
+    write(&p, &v);
+    let mut b = std::fs::read(&p).unwrap();
+    b[24..28].copy_from_slice(&44100u32.to_le_bytes()); b[28..32].copy_from_slice(&352800u32.to_le_bytes());
+    std::fs::write(&p, b).unwrap();
+    (Item { path: p, secs, ..Default::default() }, v)
+}
+fn want(a: &Item, b: &Item, rate: u32) -> super::blend::Want { super::blend::Want { a: super::blend::Side::of(a, 0.8), b: super::blend::Side::of(b, 1.2), out: OutFormat { rate, ch: 2, kind: Kind::F32, exclusive: false }, length: Length::Auto, hand: true } }
+
+#[test]
+fn one_singer_stops_before_the_next_begins() {
+    use super::blend::{Plan, mix};
+    // They meet for 8 seconds, from 20 in the first song and from 4 in the second. The first has a breath at 23.6.
+    let p = Plan { a: 20.0, b: 4.0, ga: 0.5, gb: 0.5, beats: 16 };
+    let (a, va) = singer("singa", 0, 40.0, &[(10.0, 23.6), (24.0, 35.0)]);
+    let (b, vb) = singer("singb", 1, 40.0, &[(3.0, 30.0)]);
+    let part = |v: &[f32], from: f64| v[(from * 44100.0).round() as usize * 2..((from + 10.0) * 44100.0).round() as usize * 2].to_vec();
+    for rate in [44100, 48000, 96000] {
+        let w = want(&a, &b, rate);
+        let m = mix(&w, p, Some([&part(&va, 19.0), &part(&vb, 3.0)])).unwrap();
+        let t = m.hand.expect("handed over");
+        assert!((t - 3.7).abs() < 0.3, "{t}");
+        let at = |s: f64| (m.lead + (s * rate as f64) as usize) * 2;
+        let loud = |from: f64, to: f64, side: usize| m.data[at(from)..at(to)].iter().skip(side).step_by(2).fold(0f32, |m, s| m.max(s.abs()));
+        // Both of them there, but never at once.
+        println!("{rate}: at {t:.2}, first {:.4} then {:.5}, second {:.5} then {:.4}", loud(0.0, t - 0.2, 0), loud(t + 0.02, 7.9, 0), loud(0.0, t - 0.02, 1), loud(t + 0.2, 7.9, 1));
+        assert!(loud(0.0, t - 0.2, 0) > 0.15 && loud(t + 0.2, 7.9, 1) > 0.2);
+        assert!(loud(t + 0.02, 7.9, 0) < 0.002 && loud(0.0, t - 0.02, 1) < 0.002);
+        // Both ends are the same as ever.
+        let plain = mix(&w, p, None).unwrap();
+        assert_eq!((m.from, m.to, m.lead, m.data.len()), (plain.from, plain.to, plain.lead, plain.data.len()));
+        let end = m.marks.last().unwrap().0 * 2;
+        assert!(m.data[..m.lead * 2] == plain.data[..m.lead * 2] && m.data[end..] == plain.data[end..]);
+    }
+}
+
+#[test]
+fn singers_who_take_turns_are_left_alone() {
+    use super::blend::{Plan, mix};
+    let p = Plan { a: 20.0, b: 4.0, ga: 0.5, gb: 0.5, beats: 16 };
+    for (k, (x, y)) in [((10.0, 23.0), (9.0, 30.0)), ((10.0, 35.0), (20.0, 30.0)), ((1.0, 5.0), (3.0, 30.0))].into_iter().enumerate() {
+        let ((a, va), (b, vb)) = (singer(&format!("turn{k}a"), 0, 40.0, &[x]), singer(&format!("turn{k}b"), 1, 40.0, &[y]));
+        let w = want(&a, &b, 44100);
+        let part = |v: &[f32], from: usize| v[from * 88200..(from + 10) * 88200].to_vec();
+        let m = mix(&w, p, Some([&part(&va, 19), &part(&vb, 3)])).unwrap();
+        assert!(m.hand.is_none() && m.data == mix(&w, p, None).unwrap().data, "{k}");
+    }
+}
+
+#[test]
+fn a_late_or_missing_handoff_is_a_plain_mix() {
+    use super::blend::{Blend, Side};
+    use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst}};
+    let l = [tune(120.0, 0).save("latea", 48000.0), tune(124.0, 1).save("lateb", 48000.0)];
+    let (hang, asked, paths) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)), [l[0].path.clone(), l[1].path.clone()]);
+    let (h, n) = (hang.clone(), asked.clone());
+    let b = Arc::new(Blend::new(move |id| Some(heard(&paths[id as usize])), move |_, from, to, go| {
+        n.fetch_add(1, SeqCst);
+        // As long as it takes, until nobody wants it anymore.
+        while h.load(SeqCst) { if !go() { return None } std::thread::sleep(std::time::Duration::from_millis(2)) }
+        // Both sing all the time.
+        Some((0..((to - from) * 44100.0).round() as usize * 2).map(|i| 0.1 * ((i / 2) as f32 * 0.1).sin()).collect())
+    }));
+    let until = |f: &dyn Fn() -> bool| { let t = std::time::Instant::now(); while !f() { assert!(t.elapsed().as_secs() < 30); std::thread::sleep(std::time::Duration::from_millis(2)) } };
+    let mut w = want(&l[0], &l[1], 48000);
+    (w.a, w.b) = (Side { id: 0, ..w.a }, Side { id: 1, ..w.b });
+    b.want(Some(w.clone()));
+    // The plain one's there while the singing's still being looked for.
+    until(&|| b.ready().is_some() && asked.load(SeqCst) == 1);
+    assert!(b.ready().unwrap().hand.is_none());
+    // Something else comes next after all.
+    b.want(None);
+    until(&|| b.settled());
+    assert!(b.ready().is_none());
+    hang.store(false, SeqCst);
+    b.want(Some(w.clone()));
+    until(&|| b.settled());
+    assert!(b.ready().unwrap().hand.is_some());
+    // Switched off, nobody's asked.
+    let n = asked.load(SeqCst);
+    b.want(Some(super::blend::Want { hand: false, ..w }));
+    until(&|| b.settled());
+    assert!(b.ready().unwrap().hand.is_none() && asked.load(SeqCst) == n);
+}
+
+/// How strong one pitch is in a sound, and which pitch near another is strongest.
+fn tone_at(v: &[f32], side: usize, rate: f64, hz: f64) -> f64 {
+    let n = v.len() / 2;
+    let (mut re, mut im) = (0.0, 0.0);
+    for i in 0..n { let w = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos(); let p = std::f64::consts::TAU * hz * i as f64 / rate; re += v[i * 2 + side] as f64 * w * p.cos(); im += v[i * 2 + side] as f64 * w * p.sin() }
+    (re * re + im * im).sqrt() * 4.0 / n as f64
+}
+fn pitch_near(v: &[f32], side: usize, rate: f64, hz: f64) -> f64 { (-60..=60).map(|k| hz * 2f64.powf(k as f64 / 360.0)).max_by(|a, b| tone_at(v, side, rate, *a).total_cmp(&tone_at(v, side, rate, *b))).unwrap() }
+
+#[test]
+fn a_man_still_sounds_like_one_after_a_handoff() {
+    use super::blend::{Plan, mix};
+    // Low voices, one on each side: 110 and 120 Hz with everything above. The first stops early, so the second's on long before the middle.
+    let song = |name: &str, side: usize, hz: f64, from: f64, to: f64, wave: f64| {
+        let v: Vec<f32> = (0..40 * 88200).map(|i| { let t = (i / 2) as f64 / 44100.0; if i % 2 == side && t >= from && t < to { (1..20).map(|k| 0.12 / k as f64 * (std::f64::consts::TAU * hz * k as f64 * (t + wave * (t * 34.0).sin()) + (k * k) as f64).sin()).sum::<f64>() as f32 } else { 0.0 } }).collect();
+        let (i, _) = singer(name, side, 40.0, &[]);
+        let mut b = std::fs::read(&i.path).unwrap();
+        let head = b.len() - v.len() * 4;
+        b.truncate(head);
+        b.extend(v.iter().flat_map(|s| s.to_le_bytes()));
+        std::fs::write(&i.path, b).unwrap();
+        i
+    };
+    let (a, b) = (song("mana", 0, 110.0, 10.0, 22.5, 0.0), song("manb", 1, 120.0, 1.0, 35.0, 0.0));
+    // As far apart as they may be, both ways.
+    for (ga, gb) in [(0.5, 0.529), (0.529, 0.5)] {
+        let p = Plan { a: 20.0, b: 4.0, ga, gb, beats: 16 };
+        let w = want(&a, &b, 48000);
+        let [x, y] = p.reads();
+        let m = mix(&w, p, Some([&super::choir::everything(&a.path, x.0, x.1), &super::choir::everything(&b.path, y.0, y.1)])).unwrap();
+        let t = m.hand.unwrap();
+        let cut = |from: f64, to: f64| &m.data[(m.lead + (from * 48000.0) as usize) * 2..(m.lead + (to * 48000.0) as usize) * 2];
+        for (name, side, hz, from) in [("first", 0, 110.0, t - 0.7), ("second", 1, 120.0, t + 0.2)] {
+            let c = cut(from, from + 0.5);
+            let at = pitch_near(c, side, 48000.0, hz * 4.0) / 4.0;
+            // Against the tone two octaves up, which the bass has nothing to do with. It's a quarter as strong.
+            let low = 20.0 * (tone_at(c, side, 48000.0, at) / tone_at(c, side, 48000.0, at * 4.0) / 4.0).log10();
+            println!("{ga} into {gb}, at {t:.2} s: the {name} voice is {:+.2} semitones off, and its lowest tone {low:+.1} dB", 12.0 * (at / hz).log2());
+            assert!((12.0 * (at / hz).log2()).abs() < 0.1 && low.abs() < 1.5);
+        }
+    }
+    // With a waver in it there's nothing to go over to that's quite the same. It still doesn't click, there or where the song goes on by itself.
+    let b = song("manc", 1, 120.0, 1.0, 35.0, 0.0006);
+    let raw = all(&mut Source::open(&b.path).unwrap());
+    let jump = |v: &[f32]| v.chunks_exact(2).map(|f| f[1]).collect::<Vec<_>>().windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f32::max);
+    for (ga, gb) in [(0.5, 0.529), (0.529, 0.5)] {
+        let p = Plan { a: 20.0, b: 4.0, ga, gb, beats: 16 };
+        let w = want(&a, &b, 44100);
+        let [x, y] = p.reads();
+        let m = mix(&w, p, Some([&super::choir::everything(&a.path, x.0, x.1), &super::choir::everything(&b.path, y.0, y.1)])).unwrap();
+        let after = (m.to * 44100.0).round() as usize * 2;
+        let long = [m.data.clone(), raw[after..after + 2000].iter().map(|s| s * 1.2).collect()].concat();
+        let (now, was) = (jump(&long), jump(&raw[4 * 88200..12 * 88200]) * 1.2);
+        println!("sharpest corner {now:.4}, in the song itself {was:.4}");
+        assert!(now < was * 1.15);
+    }
+}
+
+/// How much of a song is left, against how loud it was, once everything in it is taken out as if it were sung. The first is gone after the
+/// handoff and the second isn't there before it, so all that's left is what didn't line up.
+fn left_over(a: &Item, b: &Item, rate: u32, at: [f64; 2], gaps: [f64; 2]) -> [f64; 2] {
+    use super::blend::{Plan, mix};
+    let p = Plan { a: at[0], b: at[1], ga: gaps[0], gb: gaps[1], beats: 16 };
+    let w = want(a, b, rate);
+    let [x, y] = p.reads();
+    let m = mix(&w, p, Some([&super::choir::everything(&a.path, x.0, x.1), &super::choir::everything(&b.path, y.0, y.1)])).unwrap();
+    let plain = mix(&w, p, None).unwrap();
+    let t = m.hand.expect("handed over");
+    let power = |v: &[f32], from: f64, to: f64, side: usize| v[(m.lead + (from * rate as f64) as usize) * 2..(m.lead + (to * rate as f64) as usize) * 2].iter().skip(side).step_by(2).map(|s| (s * s) as f64).sum::<f64>() + 1e-9;
+    [(t + 0.05, t + 1.5, 0), (t - 1.5, t - 0.05, 1)].map(|(from, to, side)| 10.0 * (power(&m.data, from, to, side) / power(&plain.data, from, to, side)).log10())
+}
+
+/// The songs are NOCTURNE_FILES, any kinds. Each one has its first song on the left, and x-b.* its second on the right.
+#[test]
+#[ignore]
+fn left_over_in_files() {
+    let dir = PathBuf::from(std::env::var("NOCTURNE_FILES").unwrap());
+    let mut l: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.file_stem().unwrap().to_str().unwrap().ends_with("-a")).collect();
+    l.sort();
+    for p in l {
+        let q = p.with_file_name(p.file_name().unwrap().to_str().unwrap().replace("-a.", "-b."));
+        let [a, b] = [&p, &q].map(|p| Item { path: p.clone(), secs: 40.0, ..Default::default() });
+        for rate in [44100, 48000, 96000] {
+            for (at, gaps) in [([20.0, 4.0], [0.5, 0.5]), ([20.13, 4.27], [0.5, 0.52]), ([20.0, 0.4], [0.5, 0.5])] {
+                let [x, y] = left_over(&a, &b, rate, at, gaps);
+                println!("{:<16} out {rate} {at:?} {gaps:?}: {x:6.1} dB, {y:6.1} dB{}", p.file_name().unwrap().to_str().unwrap(), if x.max(y) > -30.0 { "   <<<" } else { "" });
+            }
+        }
+    }
+}
+
+/// With the real model and helper: NOCTURNE_SONG and NOCTURNE_NEXT are two songs, with singing over music. Says how long it takes, and writes
+/// the overlap to NOCTURNE_OUT plainly and handed over, with every second of what's found.
+#[test]
+#[ignore]
+fn a_real_handoff() {
+    use super::blend::{Plan, mix};
+    let get = |k: &str| PathBuf::from(std::env::var(k).unwrap());
+    let c = super::choir::Choir::new(get("NOCTURNE_CHOIR"), get("NOCTURNE_EXE"));
+    let l = ["NOCTURNE_SONG", "NOCTURNE_NEXT"].map(|k| { let path = get(k); let mut s = Source::open(&path).unwrap(); let n = all(&mut s).len() as f64 / s.ch as f64 / s.rate as f64; Item { path, secs: n, ..Default::default() } });
+    let p = Plan { a: 11.0, b: 4.0, ga: 0.5, gb: 0.5, beats: 16 };
+    let t = std::time::Instant::now();
+    let [one, two] = [(&l[0], 10.0, 20.0), (&l[1], 3.0, 13.0)].map(|(i, from, to)| c.part(&i.path, from, to, &|| true).expect("found"));
+    println!("found in {:.1} s", t.elapsed().as_secs_f64());
+    for v in [&one, &two] { println!("{:?}", v.chunks(88200).map(|c| (c.iter().map(|s| s * s).sum::<f32>() / c.len() as f32).sqrt()).collect::<Vec<_>>()) }
+    let t = std::time::Instant::now();
+    assert!(c.part(&l[0].path, 0.0, 20.0, &|| t.elapsed().as_millis() < 300).is_none());
+    let w = super::blend::Want { a: super::blend::Side::of(&l[0], 1.0), b: super::blend::Side::of(&l[1], 1.0), ..want(&l[0], &l[1], 44100) };
+    for (m, name) in [(mix(&w, p, None).unwrap(), "plain"), (mix(&w, p, Some([&one, &two])).unwrap(), "hand")] { println!("{name}: {:?}, lead {}", m.hand, m.lead); write(&get("NOCTURNE_OUT").join(format!("{name}.wav")), &m.data) }
 }
 
 /// Downloads the real model, and stops halfway another time.

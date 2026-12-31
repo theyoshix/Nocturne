@@ -59,6 +59,8 @@ the overlap and the few seconds of easing back. Both get a test that compares th
 
 ## 3. Vocal handoffs
 
+Built on 2026-12-31 (`hand` and `turn` in `blend.rs`, `part` in `choir.rs`). It doesn't use karaoke's files: only the overlap is listened to.
+
 An option on top of Mix: one singer stops before the next begins. `choir.rs` already finds the singing ahead of time and keeps it in a
 file for each song, for karaoke. It needs the vocal model, so it's only offered to those who have it. Without the file in time, it's a plain mix.
 
