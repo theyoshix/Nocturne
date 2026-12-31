@@ -59,6 +59,38 @@ boots on for The Strip.
 | No music | Stretches, yawns, lies down, dreams. Waking up she rubs an eye and stretches |
 | The mouse needs what's behind her feet | Kneels until half a second after it's gone |
 
+## The exact method
+
+This is how all of small Lunaris was made, and it still makes every one of her pictures again, byte for byte. `python scripts/prove.py` shows that.
+**Don't improve it.** Every new way of reading her pictures so far has been worse. What's in `src/luna` is what anything new has to match.
+
+1. **Upscale.** A picture under 4096 pixels is made 4096 with nearest neighbor, never anything smooth. The first poses were done from 4K. The later scripts read
+   1K as it is, which comes to nearly the same, since they only look at the middle of each dot
+2. **Read the dots.** She's 200 by 200 of them. For each one, take the middle, from .3 to .7 of its width and height, and the median of that. The edges are where a
+   JPG mixes colors. Never leave out rows, average, or work out a different number of dots: her sleeping pictures are really drawn in 250, and reading them as 200
+   still looks better than anything else that was tried. Stage outfits are the exception, with 256: `idol.py`
+3. **Cut.** Green is `g > 90`, `g > 1.3 r` and `g > 1.3 b`. A dot is there or it isn't, never half. What's left has its green lowered to the larger of red and blue
+4. **Match the colors** to a finished picture of hers (`lstsq` over the dots that are the same in both). A new pose has nothing to compare with, and uses what was
+   found for another one: `RIGHT` in `napping.py`
+5. **Outline** that came out olive gets `(72, 40, 44)`. Skin at an edge gets the nearest color she really has: `snapped` in `changing.py`
+6. **Splice.** Only what's really different is taken from the new picture. The rest comes from the finished one, dot for dot, or she flickers
+7. **Cut into parts** and put them below each other in one lossless `.webp`. Boxes and rows are in the scripts and in `scripts/lunaris/*.json`
+8. **Animate** by moving whole dots: the tail and legs swing a row at a time, the head drops on the beat, and anything else is a picture per step. That's `sitting.ts`
+   and `sitting.rs`, and `idol.ts` on stage
+9. **Enlarge** by whole numbers with nearest neighbor only. The 4096 px cutouts are her 200 dots at 20 pixels each, not a cleaned-up JPG
+
+In which order, since some need what others made: `sitting.py` with `sitting`, `-socks` and `-bare`; `changing.py`; `sitting.py` with `sitting-change`; `stretching.py`,
+`faces.py`; `napping.py`. `idol.py` goes by itself. It was last proven with Python 3.14, numpy 2.5 and Pillow 13.
+
+`npm run check` fails if any finished picture of hers changes. A new one is added with `node scripts/check-art.mjs --add`.
+
+## Bringing in a new picture
+
+1. **Is there a finished one already?** Every pose she has is in `art/Lunaris Pixel/Outfits`, as 200 px and 4096 px cutouts. Use those, never the JPG they came from
+2. Otherwise run `dots.py` on it, **with the finished picture it was made from**. That's steps 1 to 3 and 6 above
+3. Match her colors and outline, steps 4 and 5
+4. Compare it with the finished picture dot by dot, and look at it enlarged next to the original. Only what was meant to change may be different
+
 ## Adding something
 
 **A face:** draw it from her usual one with the umbrella closed, changing only the face and ears. Add its name to the **end** of `FACES`, run `faces.py`, add its number in

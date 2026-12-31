@@ -20,6 +20,8 @@ From `app`: `npm run check` (types, no color written in by hand, and every tool 
 - Colors come from `app/src/theme/tokens.ts`: `var(--token)` in CSS, `ink('token')` in drawings. Never write one in.
 - Nothing's drawn while nothing changes. No timer or animation goes on when there's nothing to see.
 - Going online is always something the person turned on. Nothing's sent anywhere by itself.
+- **Never change Lunaris's finished pictures in `app/src/luna`, or how they're made.** The method is in [docs/lunaris.md](docs/lunaris.md#the-exact-method), and `python scripts/prove.py` proves it still works.
+- A new picture of Lunaris always comes in the way [docs/lunaris.md](docs/lunaris.md#bringing-in-a-new-picture) says: finished art first, `dots.py` with the picture it was made from, then compare every dot.
 - Small Lunaris is drawn twice, in `app/src/luna/sitting.ts` and `app/src-tauri/src/sitting.rs`. Keep them the same.
 - Keyboard outlines use `var(--at-ring)`, which only shows with Accessibility mode on.
 - No browser-default controls or tooltips, and labels are short and plain.

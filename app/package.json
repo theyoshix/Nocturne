@@ -9,7 +9,7 @@
     "app:build": "node scripts/tidy.mjs && tauri build --config src-tauri/tauri.installer.conf.json",
     "dev": "vite",
     "build": "npm run check && vite build",
-    "check": "tsc --noEmit && node scripts/check-colors.mjs && node scripts/check-tools.mjs"
+    "check": "tsc --noEmit && node scripts/check-colors.mjs && node scripts/check-tools.mjs && node scripts/check-art.mjs"
   },
   "dependencies": {
     "@fontsource/saira-semi-condensed": "^5.3.1",

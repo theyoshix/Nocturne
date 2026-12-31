@@ -18,6 +18,8 @@ def dots(path):
     if p.width != p.height: raise SystemExit(f'{path} is {p.width} by {p.height}, but it has to be square')
     if p.width < N: raise SystemExit(f'{path} is smaller than {N} dots')
     clear = p.mode in ('RGBA', 'LA', 'P') and p.convert('RGBA').getchannel('A').getextrema()[0] < 128
+    # At 1K a dot is 5.12 pixels wide, and what's next to it gets mixed in. Made 4K with nearest neighbor first, less of it does.
+    if p.width < 4096 and p.width % N: p = p.convert('RGBA').resize((4096, 4096), Image.NEAREST)
     a = np.asarray(p.convert('RGBA')).astype(float); k = p.width / N
     # Only the middle of each dot: the edges are where they run into each other.
     at = lambda v: slice(int((v + .3) * k), max(int((v + .3) * k) + 1, int((v + .7) * k) + 1))
