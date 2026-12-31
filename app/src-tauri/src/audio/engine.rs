@@ -637,13 +637,18 @@ impl Feeder {
     /// Where in this song a mix takes over, if there is one and it isn't too late for it. Asks for one if that hasn't been done.
     fn meet(&mut self, n: &Now) -> Option<(i64, Arc<Bridge>)> {
         let blend = self.sh.blend.get()?.clone();
-        // Karaoke needs to know where the singing is, and in a mix it doesn't. Songs of the same album stay the way they were made.
-        let next = if self.set.between == Between::Mix && !self.sing { self.after() } else { None }.filter(|k| *k != self.i && (self.set.cross_album || self.items[*k].album != n.p.album));
+        // Songs of the same album stay the way they were made.
+        let next = if self.set.between == Between::Mix { self.after() } else { None }.filter(|k| *k != self.i && (self.set.cross_album || self.items[*k].album != n.p.album));
         let Some(k) = next else { if self.wish.take().is_some() { blend.want(None) } self.pair = None; return None };
         if self.pair != Some((n.p.song, k)) {
             self.pair = Some((n.p.song, k));
             let (a, b) = (End::of(&self.items[self.i], n.gain), End::of(&self.items[k], self.gain(k, &self.items[k])));
-            self.wish = (b.id != a.id && self.items[k].live.is_none()).then_some(Want { a, b, out: n.p.fmt, length: self.set.mix, hand: self.set.hand && self.sh.choir.get().is_some_and(|c| c.able()) });
+            let able = self.sh.choir.get().is_some_and(|c| c.able());
+            // Without the model, karaoke makes its guess from the mix itself.
+            let mut w = Want { a, b, out: n.p.fmt, length: self.set.mix, hand: self.set.hand && able, sing: self.sing && able };
+            // One that was made for karaoke is the same mix, so it still does when that's switched off.
+            if !self.sing && able { w.sing = true; if blend.ready().is_none_or(|b| b.want != w) { w.sing = false } }
+            self.wish = (w.b.id != w.a.id && self.items[k].live.is_none()).then_some(w);
             blend.want(self.wish.clone());
         }
         let b = blend.ready().filter(|b| Some(&b.want) == self.wish.as_ref())?;
@@ -672,8 +677,12 @@ impl Feeder {
         self.enter(m, it.id);
         let ends = b.marks.iter().skip(1).map(|m| (m.0 - b.lead) * f.ch).chain([rest.len()]);
         let mut from = 0;
-        let l: Vec<Block> = b.marks.iter().zip(ends).map(|(&(_, at, speed), to)| { let data = rest[from..to].to_vec(); from = to; Block { age: self.age, song, at, speed, fmt: f, data, voice: vec![] } }).filter(|b| !b.data.is_empty()).collect();
-        self.queue(l);
+        let look = self.sing && f.ch >= 2;
+        let voice: &[f32] = if look { &b.voice } else { &[] };
+        let l: Vec<Block> = b.marks.iter().zip(ends).map(|(&(_, at, speed), to)| { let (data, voice) = (rest[from..to].to_vec(), voice.get(from / f.ch * 2..to / f.ch * 2).unwrap_or_default().to_vec()); from = to; Block { age: self.age, song, at, speed, fmt: f, data, voice } }).filter(|b| !b.data.is_empty()).collect();
+        if !look { self.queue(l) }
+        else if voice.is_empty() { for b in l { self.guess(b) } }
+        else { self.sure(l) }
         true
     }
 
@@ -769,14 +778,23 @@ impl Feeder {
         let mut b = Block { age: self.age, song: p.song, at: p.at(), speed: p.speed, fmt: p.fmt, data, voice: vec![] };
         p.sent += n as i64;
         if let Some(v) = known {
-            self.sung();
-            if std::mem::take(&mut self.flat) { let _ = self.tell.send(Event::Flat(false)); }
             b.voice = v;
-            return self.out(vec![b], true);
+            return self.sure(vec![b]);
         }
         if self.singer.as_ref().is_some_and(|s| !look || s.fmt != p.fmt) { self.sung() }
         if !look { return self.queue([b]) }
-        let s = self.singer.get_or_insert_with(|| Singer { voice: Voice::new(p.fmt.rate), fmt: p.fmt, wait: VecDeque::new(), found: VecDeque::new() });
+        self.guess(b)
+    }
+    /// Sends on sound whose singing is known.
+    fn sure(&mut self, l: Vec<Block>) {
+        self.sung();
+        if std::mem::take(&mut self.flat) { let _ = self.tell.send(Event::Flat(false)); }
+        self.out(l, true)
+    }
+    /// Has the singing in some sound guessed, and sends on what's ready.
+    fn guess(&mut self, b: Block) {
+        let f = b.fmt;
+        let s = self.singer.get_or_insert_with(|| Singer { voice: Voice::new(f.rate), fmt: f, wait: VecDeque::new(), found: VecDeque::new() });
         let ready = s.push(b);
         if s.voice.flat() != self.flat { self.flat = s.voice.flat(); let _ = self.tell.send(Event::Flat(self.flat)); }
         self.out(ready, false)

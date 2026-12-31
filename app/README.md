@@ -101,7 +101,9 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
 - Crossfade, a pause or a mix between songs. Songs that follow each other on an album run straight on unless told otherwise
 - `src-tauri/src/audio/blend.rs`: mixing. It listens to this song and the next while this one plays, picks where they meet, and mixes the
   overlap ahead of time. The tempo slides from one song's to the other's in there, so not a sample is changed on either side of it, and
-  `nothing_outside_a_mix_is_touched` proves it. What can't be lined up is crossfaded, and so is everything while Karaoke is on.
+  `nothing_outside_a_mix_is_touched` proves it. What can't be lined up is crossfaded.
+  While Karaoke is on, the singing goes through the same mix next to the music, so it can be turned down there too. It comes from the file Karaoke's
+  helper makes for each song. If that isn't there in time it's a crossfade, and without the vocal model it's guessed from the mix
   Vocal handoff listens to just the overlap with the vocal model, in a helper that's gone afterwards, and mixes it again with one singer at a time. The music changes speed there, and the voices don't
 - `src-tauri/src/desk.rs`: the icon by the clock, Windows' media panel and media keys, shortcuts that work in any program, starting with
   Windows, and noticing new music in the folders

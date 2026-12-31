@@ -5,6 +5,8 @@
 //! With handoffs on, one singer stops before the next begins. The singing in the overlap is found once the mix is there, and if there's any
 //! need for it, a second mix takes the first one's place. Only the music changes speed and swaps its bass in that one: a voice that did would
 //! sound like somebody else's. Without it, or if it's late, the first one stands.
+//!
+//! For karaoke, a mix comes with the singing that's in it, which has been through all the same things, so it can be turned down there too.
 use super::{decode::Source, ears::Score, engine::{Item, Length}, format::{OutFormat, Rate, remix}};
 use std::{f64::consts::FRAC_PI_2, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard}};
 
@@ -27,10 +29,10 @@ pub struct Heard { pub score: Score, pub key: Option<u8> }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Side { pub id: i64, pub path: PathBuf, pub secs: f64, pub gain: f32 }
 #[derive(Clone, PartialEq, Debug)]
-pub struct Want { pub a: Side, pub b: Side, pub out: OutFormat, pub length: Length, /** One singer stops before the next begins. */ pub hand: bool }
+pub struct Want { pub a: Side, pub b: Side, pub out: OutFormat, pub length: Length, /** One singer stops before the next begins. */ pub hand: bool, /** It's no use without the singing in it, for karaoke. */ pub sing: bool }
 
 /// The mix itself. It takes over at `from` in the first song and hands back at `to` in the second, which is heard from frame `lead` on.
-pub struct Bridge { pub want: Want, pub from: f64, pub to: f64, pub lead: usize, pub data: Vec<f32>, /** Every so many frames: where the second song is, and how fast. */ pub marks: Vec<(usize, f64, f64)>, /** How many seconds into the overlap one singer hands over to the other, if they do. */ pub hand: Option<f64> }
+pub struct Bridge { pub want: Want, pub from: f64, pub to: f64, pub lead: usize, pub data: Vec<f32>, /** The singing in it from the overlap on, left and right, if that was asked for. */ pub voice: Vec<f32>, /** Every so many frames: where the second song is, and how fast. */ pub marks: Vec<(usize, f64, f64)>, /** How many seconds into the overlap one singer hands over to the other, if they do. */ pub hand: Option<f64> }
 
 /// Where two songs meet: when each one's first beat of the overlap is, how long its beats are, and how many there are.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,7 +78,7 @@ impl Blend {
             let r = super::decode::careful(|| Ok(self.make(&w))).ok().flatten();
             let p = r.as_ref().map(|r| r.0);
             { let mut d = self.lock(); if d.want.as_ref() != Some(&w) { continue } d.got = Some((w.clone(), r.map(|r| Arc::new(r.1)))) }
-            let Some(p) = p.filter(|_| w.hand && w.out.ch == 2 && w.out.rate as f64 >= SUNG) else { continue };
+            let Some(p) = p.filter(|_| w.hand && !w.sing && w.out.ch == 2 && w.out.rate as f64 >= SUNG) else { continue };
             let Some(r) = super::decode::careful(|| Ok(self.hand(&w, p))).ok().flatten() else { continue };
             let mut d = self.lock();
             if d.want.as_ref() == Some(&w) { d.got = Some((w, Some(Arc::new(r)))) }
@@ -98,7 +100,12 @@ impl Blend {
         if a.score.beats.len() < 32 || self.lock().want.as_ref() != Some(w) { return None }
         let b = (self.ask)(w.b.id)?;
         let p = plan(&a, w.a.secs, &b, w.b.secs, w.length)?;
-        Some((p, mix(w, p, None).ok()?))
+        if !w.sing { return Some((p, mix(w, p, None).ok()?)) }
+        if w.out.ch != 2 || (w.out.rate as f64) < SUNG { return None }
+        let go = || self.lock().want.as_ref() == Some(w);
+        let [x, y] = p.reads();
+        let (one, two) = ((self.sing)(&w.a.path, x.0, x.1, &go)?, (self.sing)(&w.b.path, y.0, y.1, &go)?);
+        Some((p, mix(w, p, Some([&one, &two])).ok()?))
     }
 }
 
@@ -375,7 +382,7 @@ fn steady_to(v: &[f32], places: &[f64], rate: f64) -> Vec<f32> {
     turned(&steady(&turned(v), &places.iter().rev().map(|p| last - p).collect::<Vec<_>>(), rate))
 }
 
-/// `sung` is the singing in what's read of both, for handing over from one to the other.
+/// `sung` is the singing in what's read of both, for handing over from one to the other and for karaoke.
 pub fn mix(w: &Want, p: Plan, sung: Option<[&[f32]; 2]>) -> Result<Bridge, String> {
     let (out, r, ch, n) = (w.out, w.out.rate as f64, w.out.ch, p.beats as f64);
     let [(from, a1), (start, b1)] = p.reads();
@@ -401,6 +408,8 @@ pub fn mix(w: &Want, p: Plan, sung: Option<[&[f32]; 2]>) -> Result<Bridge, Strin
     let mut hand = None;
     // Both singers as they'll be heard, once there's a handoff.
     let mut voices: Option<Vec<f32>> = None;
+    // The same without a handoff: each on its own, the way it is in its song.
+    let mut each = None;
     if let Some([one, two]) = sung {
         // The singing goes through the same change of speed, so taking it away leaves the rest as it was.
         let k = SUNG / r;
@@ -410,7 +419,7 @@ pub fn mix(w: &Want, p: Plan, sung: Option<[&[f32]; 2]>) -> Result<Bridge, Strin
         for s in &mut sb { *s *= w.b.gain }
         // As loud as they'd be in the mix.
         let faded = |v: &[f32], up: bool| -> Vec<f32> { v.iter().enumerate().map(|(i, s)| { let (hi, ho) = (beats[i / 2] / n * FRAC_PI_2).sin_cos(); s * if up { hi } else { ho } as f32 }).collect() };
-        hand = turn(&faded(&sa, false), &faded(&sb, true), r);
+        hand = if w.hand { turn(&faded(&sa, false), &faded(&sb, true), r) } else { None };
         if let Some(t) = hand {
             let soft = |x: f64| { let x = x.clamp(0.0, 1.0); (x * x * (3.0 - 2.0 * x)) as f32 };
             for (a, s) in a.iter_mut().zip(&sa) { *a -= s }
@@ -428,6 +437,7 @@ pub fn mix(w: &Want, p: Plan, sung: Option<[&[f32]; 2]>) -> Result<Bridge, Strin
                 one[j] * down as f32 * (1.0 - soft((now - t) / BREATH + 1.0)) + two[j] * up as f32 * soft((now - t) / BREATH)
             }).collect());
         }
+        if w.sing && hand.is_none() { each = Some((sa, sb)) }
     }
     let (la, lb) = (bass(&a, ch, out.rate), bass(&b, ch, out.rate));
 
@@ -436,17 +446,30 @@ pub fn mix(w: &Want, p: Plan, sung: Option<[&[f32]; 2]>) -> Result<Bridge, Strin
     let tail = (((end as f64 / r) / TICK - 1e-6).ceil() * TICK * r).round() as usize;
     let lead = a0 as usize - head;
     let mut data = va[head * ch..a0 as usize * ch].to_vec();
-    for (i, x) in beats.iter().enumerate() {
+    let join = |[a, la, b, lb]: [&[f32]; 4], ch: usize, to: &mut Vec<f32>| for (i, x) in beats.iter().enumerate() {
         // Equal power, so the loudness holds steady. The bass changes over within a beat in the middle, so there's never two at once.
         let curve = |x: f64| { let (up, down) = (x.clamp(0.0, 1.0) * FRAC_PI_2).sin_cos(); (up as f32, down as f32) };
         let ((hi, ho), (li, lo)) = (curve(x / n), curve(x - n / 2.0 + 0.5));
-        for k in i * ch..(i + 1) * ch { data.push((a[k] - la[k]) * ho + la[k] * lo + (b[k] - lb[k]) * hi + lb[k] * li) }
+        for k in i * ch..(i + 1) * ch { to.push((a[k] - la[k]) * ho + la[k] * lo + (b[k] - lb[k]) * hi + lb[k] * li) }
+    };
+    join([&a, &la, &b, &lb], ch, &mut data);
+    if let Some(v) = &voices { for (d, v) in data[lead * ch..].iter_mut().zip(v) { *d += v } }
+    let mut voice = vec![];
+    if let Some([_, two]) = sung.filter(|_| w.sing) {
+        match (voices, each) {
+            (Some(v), _) => voice = v,
+            (_, Some((sa, sb))) => join([&sa, &bass(&sa, 2, out.rate), &sb, &bass(&sb, 2, out.rate)], 2, &mut voice),
+            _ => {}
+        }
+        // The bit of the second song that goes on the end, up to the tick.
+        let from = voice.len();
+        for i in end..tail.max(end) { tone.at(two, 2, i as f64 * SUNG / r, &mut voice) }
+        for s in &mut voice[from..] { *s *= w.b.gain }
     }
-    if let Some(v) = voices { for (d, v) in data[lead * ch..].iter_mut().zip(v) { *d += v } }
     data.extend_from_slice(&vb[end * ch..tail.max(end) * ch]);
     let tail = tail.max(end);
     let marks = (0..beats.len()).step_by(2048).map(|i| (lead + i, start + (b0 / r) + beats[i] * p.gb, p.gb / long(beats[i]))).chain([(lead + beats.len(), start + end as f64 / r, 1.0)]).collect();
-    Ok(Bridge { want: w.clone(), from: from + head as f64 / r, to: start + tail as f64 / r, lead, data, marks, hand })
+    Ok(Bridge { want: w.clone(), from: from + head as f64 / r, to: start + tail as f64 / r, lead, data, voice, marks, hand })
 }
 
 impl Side { pub fn of(i: &Item, gain: f32) -> Side { Side { id: i.id, path: i.path.clone(), secs: i.secs, gain } } }

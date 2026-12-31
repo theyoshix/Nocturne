@@ -322,11 +322,24 @@ impl Choir {
     }
 
     /// The singing in part of a song, as left and right at 44100 Hz, for a mix. Both ends are on a hundredth of a second. A helper of its own
-    /// finds it, which has nothing to do with karaoke and is gone afterwards. It's sent away early when `go` says it isn't wanted anymore.
+    /// finds it, which is gone afterwards. It's sent away early when `go` says it isn't wanted anymore. While karaoke's on, its own helper is
+    /// going through these songs already, so this waits for that instead.
     pub fn part(&self, song: &Path, from: f64, to: f64, go: &dyn Fn() -> bool) -> Option<Vec<f32>> {
         if !self.able() || !go() { return None }
         let at = |t: f64| (t * RATE as f64).round() as i64;
         let n = (at(to) - at(from)).max(0) as usize * 8;
+        let on = lock(&self.book).on;
+        if on && let Some(f) = self.file(song) {
+            while go() {
+                if let Some(v) = self.sung(&f, from, n / 8, RATE) { return Some(v) }
+                let b = lock(&self.book);
+                if !b.on || b.helper.is_none() || !b.asked.iter().any(|j| j.out == f) { break }
+                if b.mute.contains(&f.with_extension("lip")) { return None }
+                drop(b);
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            if !go() { return None }
+        }
         let mut c = Command::new(&self.exe).arg(PART).arg(self.model()).arg(song).arg(at(from).to_string()).arg(at(to).to_string()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(QUIET).spawn().ok()?;
         let (mut b, mut buf) = (Vec::with_capacity(n), vec![0; 1 << 16]);
         if let Some(mut o) = c.stdout.take() { while go() { match o.read(&mut buf) { Ok(k) if k > 0 => b.extend_from_slice(&buf[..k]), _ => break } } }

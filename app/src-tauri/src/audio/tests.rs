@@ -1144,7 +1144,7 @@ fn singer(name: &str, side: usize, secs: f64, l: &[(f64, f64)]) -> (Item, Vec<f3
     std::fs::write(&p, b).unwrap();
     (Item { path: p, secs, ..Default::default() }, v)
 }
-fn want(a: &Item, b: &Item, rate: u32) -> super::blend::Want { super::blend::Want { a: super::blend::Side::of(a, 0.8), b: super::blend::Side::of(b, 1.2), out: OutFormat { rate, ch: 2, kind: Kind::F32, exclusive: false }, length: Length::Auto, hand: true } }
+fn want(a: &Item, b: &Item, rate: u32) -> super::blend::Want { super::blend::Want { a: super::blend::Side::of(a, 0.8), b: super::blend::Side::of(b, 1.2), out: OutFormat { rate, ch: 2, kind: Kind::F32, exclusive: false }, length: Length::Auto, hand: true, sing: false } }
 
 #[test]
 fn one_singer_stops_before_the_next_begins() {
@@ -1220,6 +1220,88 @@ fn a_late_or_missing_handoff_is_a_plain_mix() {
     b.want(Some(super::blend::Want { hand: false, ..w }));
     until(&|| b.settled());
     assert!(b.ready().unwrap().hand.is_none() && asked.load(SeqCst) == n);
+}
+
+/// Two songs that are mixed while karaoke's on, or not.
+fn karaoke(rate: Option<u32>, set: AudioSettings, l: &[Item], c: Option<std::sync::Arc<super::choir::Choir>>, on: bool) -> Rig {
+    let mut l = l.to_vec();
+    for (i, x) in l.iter_mut().enumerate() { (x.id, x.album) = (i as i64 + 1, i as i64 + 1) }
+    let paths: Vec<_> = l.iter().map(|x| x.path.clone()).collect();
+    let mut r = rig(rate, set);
+    if let Some(c) = &c { let _ = r.sh.choir.set(c.clone()); }
+    let _ = r.sh.blend.set(super::blend::Blend::new(move |id| Some(heard(&paths[id as usize - 1])), move |p, from, to, go| c.as_ref()?.part(p, from, to, go)).into());
+    if on { r.f.act(Cmd::Sing(true)) }
+    r.queue(l, 0, Some(0.0));
+    settle(&mut r);
+    r
+}
+#[test]
+fn karaoke_goes_on_through_a_mix() {
+    let l = [tune(120.0, 0).save("kara", 44100.0), tune(124.0, 1).save("karb", 44100.0)];
+    let names: Vec<_> = l.iter().map(|x| x.path.to_str().unwrap()).collect();
+    let c = choir("mix", &names);
+    let loud = AudioSettings { level: Level::Track, unknown: -7.0, no_clip: false, ..mixing() };
+    for (what, rate, set) in [("plain", None, mixing()), ("at 48 kHz", Some(48000), mixing()), ("at 96 kHz", Some(96000), mixing()), ("evened out", Some(48000), loud), ("handed over", None, AudioSettings { hand: true, ..mixing() })] {
+        let mut r = karaoke(rate, set.clone(), &l, Some(c.clone()), true);
+        let m = r.sh.blend.get().unwrap().ready().expect("mixed");
+        assert_eq!(m.voice.len(), m.data.len() - m.lead * 2);
+        assert_eq!(m.hand.is_some(), set.hand);
+        let v = r.finish();
+        // All of it's sung, so there's nothing left without the singing. In the overlap alone as well.
+        let left = unsung(&r);
+        let over: Vec<(f32, f32)> = m.data[m.lead * 2..].iter().zip(&m.voice).map(|(d, v)| (*d, d - v)).collect();
+        let power = |f: fn(&(f32, f32)) -> f32| over.iter().map(|x| (f(x) as f64).powi(2)).sum::<f64>();
+        println!("{what}: {left:.0} dB, {:.0} in the overlap", 10.0 * (power(|x| x.1) / power(|x| x.0)).log10());
+        assert!(left < -55.0, "{what}: {left}");
+        // The music's the same as without karaoke, to the sample.
+        let mut r = karaoke(rate, set, &l, Some(c.clone()), false);
+        assert!(r.finish() == v, "{what}");
+        assert!(r.sh.lock().blocks.iter().all(|b| b.voice.is_empty()));
+    }
+    // Switched off again before they meet, it's still the same mix, and nothing's looked for in it.
+    let mut r = karaoke(None, mixing(), &l, Some(c.clone()), true);
+    let m = r.sh.blend.get().unwrap().ready().unwrap();
+    r.f.act(Cmd::Sing(false));
+    r.f.step();
+    assert!(std::sync::Arc::ptr_eq(&m, &r.sh.blend.get().unwrap().ready().unwrap()));
+    r.finish();
+    assert!(r.sh.lock().blocks.iter().filter(|b| b.song == 2).all(|b| b.voice.is_empty()));
+}
+/// With the real model and its helper: NOCTURNE_CHOIR is a folder with a copy of the model, and NOCTURNE_EXE the app.
+#[test]
+#[ignore]
+fn karaoke_hears_a_mix_for_real() {
+    let get = |k: &str| PathBuf::from(std::env::var(k).unwrap());
+    let l = [tune(120.0, 0).save("reala", 44100.0), tune(124.0, 1).save("realb", 44100.0)];
+    let c = std::sync::Arc::new(super::choir::Choir::new(get("NOCTURNE_CHOIR"), get("NOCTURNE_EXE")));
+    let t = std::time::Instant::now();
+    let r = karaoke(None, mixing(), &l, Some(c.clone()), true);
+    let m = r.sh.blend.get().unwrap().ready().expect("the singing came");
+    println!("mixed {:.1} s after it started, {} of voice for {} of sound", t.elapsed().as_secs_f64(), m.voice.len(), m.data.len());
+    assert_eq!(m.voice.len(), m.data.len() - m.lead * 2);
+    // It came from karaoke's own helper, which has been through that part of both.
+    let (a, b) = ((m.from * 44100.0) as i64, (m.to * 44100.0) as i64);
+    assert!(c.ready(&l[0].path).iter().any(|r| r.0 <= a && a < r.1) && c.ready(&l[1].path).iter().any(|r| r.0 < b && b <= r.1));
+}
+#[test]
+fn karaoke_without_the_model_still_mixes() {
+    let l = [tune(120.0, 0).save("nomoda", 48000.0), tune(124.0, 1).save("nomodb", 48000.0)];
+    let mut r = karaoke(None, mixing(), &l, None, true);
+    assert!(r.sh.blend.get().unwrap().ready().is_some());
+    let v = r.finish();
+    // Guessed all the way through, in the right order.
+    assert!(r.sh.lock().blocks.iter().all(|b| b.voice.len() == b.data.len()));
+    assert!(karaoke(None, mixing(), &l, None, false).finish() == v);
+}
+#[test]
+fn a_mix_nobody_knows_the_singing_of_is_a_crossfade() {
+    let l = [tune(120.0, 0).save("nosheeta", 48000.0), tune(124.0, 1).save("nosheetb", 48000.0)];
+    // The model's there, but the helper won't start.
+    let c = choir("nosheet", &["one.flac"]);
+    let mut r = karaoke(None, mixing(), &l, Some(c.clone()), true);
+    assert!(r.sh.blend.get().unwrap().ready().is_none());
+    let v = r.finish();
+    assert!(karaoke(None, AudioSettings { between: Between::Cross, ..Default::default() }, &l, Some(c), false).finish() == v);
 }
 
 /// How strong one pitch is in a sound, and which pitch near another is strongest.
