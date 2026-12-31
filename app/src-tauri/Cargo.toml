@@ -59,6 +59,7 @@ windows = { version = "0.62", features = ["Media_Core", "Media_Playback"] }
 
 # Line numbers in errors are all that's needed, and the rest takes gigabytes.
 [profile.dev]
+opt-level = 1
 debug = "line-tables-only"
 
 # Decoding audio files is slow without optimization, even while developing.

@@ -8,6 +8,7 @@ export const GUIDE: [about: string, how: string][] = [
   ['theater, visualizer, full screen', 'The Theater fills the screen with a visualizer, and the button at the bottom picks which. There’s a Visualizer pane as well.'],
   ['karaoke, sing, vocals', 'Karaoke is in the Theater. It turns down the singing and shows the lyrics. The first time, it asks before it downloads what it needs.'],
   ['journey, travel, between songs, star map', 'In the Star map pane, press Journey and pick two or more songs. It finds a way from one to the next through songs that sound right in between.'],
+  ['mix songs, beatmatch, dj, transition, crossfade', 'Settings > Playback > Between songs > Mix lines up the beats of one song with the next. Songs whose tempos are too far apart are crossfaded.'],
   ['small window, slim, mini, tiny', 'The button at the top right makes the window small. There are two, Slim and Mini. Slim can be clicked through, for playing over a game.'],
   ['search, find anything', 'Ctrl+F searches everything: songs, playlists, stations, settings and actions.'],
   ['queue, play next, undo', 'Right-click a song for “Play next” and “Add to queue”. Ctrl+Z takes back the last change to the queue.'],

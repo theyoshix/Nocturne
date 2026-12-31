@@ -26,6 +26,10 @@ Not measured: time to sound, an hour of use, a real integrated graphics chip, dr
 
 ## 2. Journeys that mix
 
+Built on 2026-12-31, for any queue, and off to begin with (`blend.rs`). Journeys go through songs that can be mixed when it's on. The tempo
+slides over the whole overlap instead of easing back after it, so nothing outside is touched. Still to do: pick the lengths by ear, and mix
+while Karaoke is on.
+
 A third way between songs, next to Crossfade and Gap: **Mix**. For Journeys first, then for any queue.
 
 What's there: every song's tempo, key, energy and beats (`ears.rs`), crossfades (`join` in `engine.rs`), and changing speed without

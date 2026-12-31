@@ -211,7 +211,7 @@ const OK: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nicy-metaint: 
 fn a_station_plays_pauses_and_carries_on() {
     let hung = Arc::new(AtomicUsize::new(0));
     let g = hung.clone();
-    let (url, calls) = station(move |k, _, c| { let _ = c.write_all(OK); let _ = c.write_all(&icy(&at("whole.mp3"), 8000, &["", if k == 0 { "One - Two" } else { "Three - Four" }])); let _ = c.read(&mut [0]); g.fetch_add(1, Relaxed); });
+    let (url, calls) = station(move |k, _, c| { let _ = c.write_all(OK); let _ = c.write_all(&icy(&at("whole.mp3").repeat(3), 8000, &["", if k == 0 { "One - Two" } else { "Three - Four" }])); let _ = c.read(&mut [0]); g.fetch_add(1, Relaxed); });
     let mut r = rig(AudioSettings { between: Between::Cross, trim: true, ..Default::default() });
     r.tune(&url);
     assert_eq!(r.until("On", 2.0), ["Tuning", "MP3", "On"]);

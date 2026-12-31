@@ -3,6 +3,7 @@ import { $, $$, el, fit, html, icon, long, many } from '../dom'
 import { backend } from '../backend'
 import { equalizer } from '../eqedit'
 import { ACTS, keyOf, sayKey, sayKeys } from '../keys'
+import { meets } from '../journey'
 import { cover, lib, total, type Track } from '../library'
 import { player, shapeOf, wantShapes } from '../player'
 import { pods } from '../podcasts'
@@ -45,16 +46,19 @@ export function shows(): Control {
 export function joining(): Control {
   const e = el`<div class="s-join"><canvas></canvas><p class="a"></p><p class="b"></p><p class="c"></p></div>`, cv = $<HTMLCanvasElement>('canvas', e), [a, b, says] = $$('p', e)
   const draw = () => {
-    const x = player.queue[player.i] ?? lib.items[0], y = player.queue[player.i + 1] ?? lib.items[lib.at(x) + 1], { between, cross, gap, cross_album } = store.audio
+    const x = player.queue[player.i] ?? lib.items[0], y = player.queue[player.i + 1] ?? lib.items[lib.at(x) + 1], { between, cross, mix, gap, cross_album } = store.audio
     a.textContent = x ? x.title : 'This song'; b.textContent = y ? y.title : 'The next one'
-    const same = !!x && !!y && x.album === y.album && !cross_album && between !== 'straight', over = same || between === 'straight' ? 0 : between === 'cross' ? cross : -gap
-    says.textContent = same ? 'Same album: gapless' : over > 0 ? `${over} s crossfade` : over < 0 ? `${gap} s gap` : 'Gapless'
+    const same = !!x && !!y && x.album === y.album && !cross_album && between !== 'straight', mixed = between === 'mix' && !!x && !!y && meets(x.bpm, y.bpm)
+    // How many bars it'll be is only settled once both have been listened to. This is what's usual.
+    const over = same || between === 'straight' ? 0 : mixed ? ({ short: 8, auto: 16, long: 32 }[mix] * 60) / x.bpm : between === 'gap' ? -gap : cross
+    says.textContent = same ? 'Same album: gapless' : mixed ? `Mix, ${{ short: '1 or 2', auto: '1 to 8', long: '4 or 8' }[mix]} bars` : between === 'mix' ? `${x?.bpm && y?.bpm ? 'Tempos too far apart' : 'No steady beat'}: ${cross} s crossfade` : over > 0 ? `${over} s crossfade` : over < 0 ? `${gap} s gap` : 'Gapless'
     if (x && y) wantShapes('join', [x, y])
     if (!cv.offsetWidth) return
     const [c, w, h] = fit(cv), SEEN = 46, mid = h / 2, k = w / SEEN, end = SEEN / 2 + over / 2, start = end - over, bar = 0.5
     const wave = (t: Track | undefined, at: number) => { const s = t && shapeOf(t); return t && s?.length ? (s[Math.min(s.length - 1, Math.max(0, Math.floor((at / t.duration) * s.length)))] / 255) : 0.12 + 0.3 * Math.abs(Math.sin(at * 1.7) * Math.cos(at * 0.6)) }
     const fade = (at: number) => (over > 0 && at > start && at < end ? (at - start) / over : at < end ? 0 : 1)
     if (over) { c.fillStyle = ink('curve-grid'); c.fillRect(Math.min(start, end) * k, 0, Math.abs(over) * k, h) }
+    if (mixed && !same) { c.fillStyle = ink('fade-new'); for (let t = start; t <= end + 0.01; t += 240 / x!.bpm) c.fillRect(Math.round(t * k), mid - 7, 2, 14) }
     for (let at = 0; at < SEEN; at += bar) {
       // This song above the line, the next one below it, so both can be seen where they overlap.
       if (at < end) { const v = wave(x, (x?.duration ?? 200) - (end - at)) * Math.cos((fade(at) * Math.PI) / 2) * (mid - 36); c.fillStyle = ink('fade-old'); c.fillRect(at * k, mid - 1 - v, bar * k - 2, v) }

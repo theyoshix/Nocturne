@@ -3,6 +3,7 @@
 import { clamp } from './dom'
 import { stretch } from './galaxy'
 import { fifth, type Track } from './library'
+import { store } from './store'
 
 export type Form = 'straight' | 'climb' | 'dip' | 'waves'
 /** How much livelier or calmer it gets on the way than a straight line would be. */
@@ -17,6 +18,11 @@ const tempo = (a: number, b: number) => (a && b ? stretch(a, b) : a === b ? 0 : 
 const steps = (a: Track, b: Track) => { if (a.key < 0 || b.key < 0) return 2; const d = Math.abs(fifth(a.key) - fifth(b.key)), n = Math.min(d, 12 - d); return n + (n && a.key < 12 !== b.key < 12 ? 0.5 : 0) }
 /** How far apart two songs sound. */
 export const apart = (a: Track, b: Track) => (tempo(a.bpm, b.bpm) * 6) ** 2 + ((a.energy - b.energy) / 22) ** 2 + steps(a, b) * 0.42
+
+/** Whether two tempos are close enough to be mixed on the beat. Half or twice as fast is fine too. The same as `APART` in blend.rs. */
+export const meets = (a: number, b: number) => { const d = Math.abs(Math.log2(a / b)); return !!a && !!b && Math.min(d, Math.abs(d - 1)) <= Math.log2(1.06) }
+/** With Mix on, a journey would rather go through songs that can be. */
+const rough = (a: Track, b: Track) => (store.audio.between === 'mix' && !meets(a.bpm, b.bpm) ? 1.5 : 0)
 
 /** How many routes are kept at every step, and how many songs are tried for the next one. */
 const ROUTES = 36, TRIES = 70
@@ -37,7 +43,7 @@ export function journey(stops: Track[], from: Track[], minutes: number, form: Fo
       for (const r of best) {
         const had = new Set<Track>(); for (let q: Route | null = r; q?.t; q = q.up) had.add(q.t)
         const last = r.t ?? a, before = r.up?.t ?? (r.t ? a : out.at(-2))
-        for (const [t, cost] of suit) if (!had.has(t)) next.push({ t, up: r, cost: r.cost + cost + apart(last, t) + (t.artist === last.artist || t.artist === before?.artist ? 3 : 0) + (t.genre === last.genre ? 0 : 0.5) + (i === many - 1 ? apart(t, b) + (t.artist === b.artist ? 3 : 0) : 0) })
+        for (const [t, cost] of suit) if (!had.has(t)) next.push({ t, up: r, cost: r.cost + cost + apart(last, t) + rough(last, t) + (t.artist === last.artist || t.artist === before?.artist ? 3 : 0) + (t.genre === last.genre ? 0 : 0.5) + (i === many - 1 ? apart(t, b) + rough(t, b) + (t.artist === b.artist ? 3 : 0) : 0) })
       }
       if (!next.length) break
       best = next.sort((p, q) => p.cost - q.cost).slice(0, ROUTES)

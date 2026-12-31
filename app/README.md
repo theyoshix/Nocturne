@@ -97,7 +97,10 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
   writes Equalizer APO's format, which Peace and AutoEq use. The live sound behind the curve is only worked out while someone's looking
 - `src/backdrop.ts`: what's behind the panes: the look's own scene, another look's, the album cover, Lunaris’s room or a picture of yours (Settings > Look).
   Pictures are copied into the data folder's `walls`, and dimmed and blurred once into a canvas, so they cost nothing while they're there
-- Crossfade or a pause between songs. Songs that follow each other on an album run straight on unless told otherwise
+- Crossfade, a pause or a mix between songs. Songs that follow each other on an album run straight on unless told otherwise
+- `src-tauri/src/audio/blend.rs`: mixing. It listens to this song and the next while this one plays, picks where they meet, and mixes the
+  overlap ahead of time. The tempo slides from one song's to the other's in there, so not a sample is changed on either side of it, and
+  `nothing_outside_a_mix_is_touched` proves it. What can't be lined up is crossfaded, and so is everything while Karaoke is on
 - `src-tauri/src/desk.rs`: the icon by the clock, Windows' media panel and media keys, shortcuts that work in any program, starting with
   Windows, and noticing new music in the folders
 - FLAC, ALAC, WavPack, APE, WAV, AIFF, DSD (DSF, DFF, and inside WavPack), MP3, AAC, WMA, Opus, Ogg Vorbis. Each kind of file has a

@@ -936,6 +936,204 @@ fn nothing_is_touched_while_karaoke_is_off() {
     }
 }
 
+// ---- mixing one song into the next
+/// A made-up song: kick, snare, hat, a bass line and chords, with a thin first and last few bars. The drums are only on one side, so two songs
+/// can be told apart when they're heard together.
+struct Tune { bpm: f64, bars: usize, thin: usize, root: f64, side: usize, /** Seconds before the first beat. */ from: f64, /** How far beats land from where they should. */ sloppy: f64 }
+impl Tune {
+    fn beat(&self, i: usize) -> f64 { let wobble = ((i * 7919 % 13) as f64 / 6.0 - 1.0) * self.sloppy; self.from + i as f64 * 60.0 / self.bpm + wobble }
+    fn secs(&self) -> f64 { self.beat(self.bars * 4) + 1.0 }
+    fn save(&self, name: &str, rate: f64) -> Item {
+        let n = (self.secs() * rate) as usize;
+        let mut v = vec![0f32; n * 2];
+        let tau = std::f64::consts::TAU;
+        let mut add = |at: f64, long: f64, side: Option<usize>, f: &dyn Fn(f64) -> f64| {
+            let k = (at * rate).ceil().max(0.0) as usize;
+            for i in k..(k + (long * rate) as usize).min(n) { let x = f(i as f64 / rate - at) as f32; for c in 0..2 { if side.is_none_or(|s| s == c) { v[i * 2 + c] += x } } }
+        };
+        let gap = 60.0 / self.bpm;
+        for i in 0..self.bars * 4 {
+            let (t, bar) = (self.beat(i), i / 4);
+            let full = bar >= self.thin && bar + self.thin < self.bars;
+            let noise = |t: f64| ((t * 91234.5).sin() * 43758.5453).fract();
+            if i % 2 == 0 { add(t, 0.18, Some(self.side), &|t| 0.5 * (tau * (50.0 * t + 2.2 * (1.0 - (-t * 45.0).exp()))).sin() * (-t * 16.0).exp()) }
+            else if full { add(t, 0.12, Some(self.side), &|t| 0.22 * noise(t) * (-t * 32.0).exp()) }
+            if full { for h in 0..2 { add(t + h as f64 * gap / 2.0, 0.03, Some(self.side), &|t| 0.05 * noise(t) * (-t * 160.0).exp()) } }
+            let step = [0.0, 5.0, 7.0, 3.0][bar / 2 % 4];
+            let hz = self.root * 2f64.powf(step / 12.0);
+            if self.root == 0.0 { continue }
+            if full && i % 2 == 1 { add(t, gap * 0.8, None, &|t| 0.12 * (tau * hz / 2.0 * t).sin() * (t * 200.0).min(1.0) * (-t * 3.0).exp()) }
+            if i % 4 == 0 { for x in [0.0, 4.0, 7.0] { add(t, gap * 4.0, None, &|t| 0.03 * (tau * hz * 2.0 * 2f64.powf(x / 12.0) * t).sin() * (t * 20.0).min(1.0) * ((gap * 4.0 - t) * 20.0).clamp(0.0, 1.0)) } }
+        }
+        let p = crate::tests_dir().join(format!("nocturne-{}-{name}.wav", std::process::id()));
+        write(&p, &v);
+        if rate != 48000.0 { let mut b = std::fs::read(&p).unwrap(); b[24..28].copy_from_slice(&(rate as u32).to_le_bytes()); b[28..32].copy_from_slice(&(rate as u32 * 8).to_le_bytes()); std::fs::write(&p, b).unwrap() }
+        Item { path: p, secs: self.secs(), ..Default::default() }
+    }
+}
+fn tune(bpm: f64, side: usize) -> Tune { Tune { bpm, bars: 32, thin: 8, root: 220.0, side, from: 0.35, sloppy: 0.0 } }
+fn heard(p: &Path) -> super::blend::Heard {
+    let mut s = Source::open(p).unwrap();
+    let mut e = super::ears::Ears::new(s.rate, s.ch);
+    while let Some(b) = s.next().unwrap() { e.push(&b) }
+    let r = e.finish(Some(-14.0), false, None, "");
+    super::blend::Heard { score: r.score, key: r.key }
+}
+/// Two songs one after the other, with everything there to mix them, and how often a song was listened to for it.
+fn pair(rate: Option<u32>, set: AudioSettings, l: &[Item]) -> (Rig, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let mut l = l.to_vec();
+    for (i, x) in l.iter_mut().enumerate() { (x.id, x.album) = (i as i64 + 1, i as i64 + 1) }
+    let (paths, n): (Vec<_>, std::sync::Arc<std::sync::atomic::AtomicUsize>) = (l.iter().map(|x| x.path.clone()).collect(), Default::default());
+    let n2 = n.clone();
+    let mut r = rig(rate, set);
+    let _ = r.sh.blend.set(super::blend::Blend::new(move |id| { n2.fetch_add(1, std::sync::atomic::Ordering::SeqCst); Some(heard(&paths[id as usize - 1])) }).into());
+    r.queue(l, 0, Some(0.0));
+    (r, n)
+}
+fn settle(r: &mut Rig) { r.f.step(); while !r.sh.blend.get().unwrap().settled() { std::thread::sleep(std::time::Duration::from_millis(5)) } }
+fn mixing() -> AudioSettings { AudioSettings { between: Between::Mix, ..Default::default() } }
+/// When each kick on one side starts, in seconds. Only for songs of nothing but drums, so there's only one of them on each side.
+fn hits(v: &[f32], side: usize, rate: f64) -> Vec<f64> {
+    let (mut l, mut last) = (vec![], -1.0);
+    for (i, f) in v.chunks_exact(2).enumerate() { let t = i as f64 / rate; if f[side].abs() > 0.03 { if t - last > 0.1 { l.push(t) } last = t } }
+    l
+}
+
+#[test]
+fn mixed_songs_are_on_the_beat() {
+    for (x, y, sloppy, rate, len) in [(120.0, 124.0, 0.0, None, Length::Auto), (124.0, 118.0, 0.0, Some(44100), Length::Long), (92.0, 90.0, 0.008, None, Length::Short), (87.0, 174.0, 0.0, None, Length::Auto)] {
+        let (a, b) = (Tune { sloppy, root: 0.0, ..tune(x, 0) }, Tune { sloppy, root: 0.0, from: 0.61, ..tune(y, 1) });
+        let l = [a.save(&format!("beat{x}a"), 48000.0), b.save(&format!("beat{y}b"), 48000.0)];
+        let (ha, hb) = (heard(&l[0].path), heard(&l[1].path));
+        let p = super::blend::plan(&ha, l[0].secs, &hb, l[1].secs, len).expect("they fit");
+        let (mut r, _) = pair(rate, AudioSettings { mix: len, ..mixing() }, &l);
+        settle(&mut r);
+        let m = r.sh.blend.get().unwrap().ready().expect("mixed");
+        // Each song alone, warped the same way, tells when its own hits come.
+        let hz = m.want.out.rate as f64;
+        let over = &m.data[m.lead * 2..];
+        let secs = m.marks.last().unwrap().0 as f64 / hz - m.lead as f64 / hz;
+        println!("{x} into {y}: {} beats over {secs:.1} s, from {:.2} to {:.2}, out at {:.2} of {:.2}, in at {:.2}, keys {:?} {:?}", p.beats, m.from, m.to, p.a, l[0].secs, p.b, ha.key, hb.key);
+        let both = [hits(over, 0, hz), hits(over, 1, hz)];
+        // Every kick of the first that has one of the second near it. Near is a fifth of a beat, so a miss would show.
+        let gaps: Vec<f64> = both[0].iter().filter(|t| **t < secs * 0.8).filter_map(|t| both[1].iter().map(|u| u - t).min_by(|p, q| p.abs().total_cmp(&q.abs()))).filter(|g| g.abs() < 0.12).collect();
+        let worst = gaps.iter().map(|g| g.abs()).fold(0.0, f64::max);
+        let heard: Vec<_> = both.iter().map(|l| l.iter().map(|t| format!("{t:.3}")).collect::<Vec<_>>().join(" ")).collect();
+        println!("  {}\n  {}", heard[0], heard[1]);
+        println!("  {} pairs, at most {:.1} ms apart, {:.1} on average", gaps.len(), worst * 1000.0, gaps.iter().sum::<f64>() / gaps.len().max(1) as f64 * 1000.0);
+        assert!(gaps.len() >= 2 && worst < 0.006 + sloppy * 2.0, "{gaps:?} {both:?}");
+    }
+}
+
+#[test]
+fn nothing_outside_a_mix_is_touched() {
+    let l = [tune(120.0, 0).save("edgea", 48000.0), Tune { root: 246.9, ..tune(123.0, 1) }.save("edgeb", 48000.0)];
+    let raw: Vec<Vec<f32>> = l.iter().map(|x| all(&mut Source::open(&x.path).unwrap())).collect();
+    let (mut r, n) = pair(None, mixing(), &l);
+    settle(&mut r);
+    let m = r.sh.blend.get().unwrap().ready().unwrap();
+    let v = r.finish();
+    let (from, to) = ((m.from * 48000.0).round() as usize * 2, (m.to * 48000.0).round() as usize * 2);
+    assert_eq!(v.len(), from + m.data.len() + raw[1].len() - to);
+    // The same numbers, not just close. In front of the overlap as well, and from its last beat on.
+    assert!(v[..from + m.lead * 2] == raw[0][..from + m.lead * 2]);
+    assert!(v[from + m.data.len()..] == raw[1][to..]);
+    let done = m.marks.last().unwrap();
+    let (i, at) = (from + done.0 * 2, (done.1 * 48000.0).round() as usize * 2);
+    assert!(v[i..i + 200] == raw[1][at..at + 200]);
+    // No click anywhere: nothing jumps by more than it does in the songs themselves.
+    let jump = |v: &[f32]| v.windows(3).step_by(2).map(|w| (w[2] - w[0]).abs()).fold(0.0, f32::max);
+    assert!(jump(&v) <= jump(&raw[0]).max(jump(&raw[1])) * 1.3);
+    assert!(v.iter().all(|s| s.abs() <= 1.0));
+    // The second song's said to be on from the overlap, and its time runs on into the rest without a step.
+    let q = r.sh.lock();
+    let mine: Vec<_> = q.blocks.iter().filter(|b| b.song == 2).collect();
+    assert!((mine[0].at - m.marks[0].1).abs() < 1e-9);
+    for w in mine.windows(2) { let end = w[0].at + (w[0].data.len() / 2) as f64 / 48000.0 * w[0].speed; assert!((end - w[1].at).abs() < 5e-4, "{end} {}", w[1].at) }
+    assert_eq!(n.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+#[test]
+fn mixing_at_another_rate_has_no_seam() {
+    let l = [tune(120.0, 0).save("ratea", 44100.0), tune(122.0, 1).save("rateb", 44100.0)];
+    let alone = |i: usize| { let mut r = rig(Some(48000), AudioSettings::default()); r.queue(vec![l[i].clone()], 0, Some(0.0)); r.finish() };
+    let (a, b) = (alone(0), alone(1));
+    let (mut r, _) = pair(Some(48000), mixing(), &l);
+    settle(&mut r);
+    let m = r.sh.blend.get().unwrap().ready().unwrap();
+    let v = r.finish();
+    let (from, to) = ((m.from * 48000.0).round() as usize * 2, (m.to * 48000.0).round() as usize * 2);
+    let off = |x: &[f32], y: &[f32]| x.iter().zip(y).map(|(x, y)| (x - y).abs()).fold(0.0, f32::max);
+    assert!(v[..from] == a[..from]);
+    let (x, y) = (off(&v[from..from + m.lead * 2], &a[from..]), off(&v[from + m.data.len() - 400..], &b[to - 400..]));
+    println!("off by at most {x} and {y}");
+    assert!(x < 1e-3 && y < 1e-3);
+}
+
+#[test]
+fn with_mixing_off_not_a_sample_changes() {
+    let l = [tune(120.0, 0).save("offa", 48000.0), tune(124.0, 1).save("offb", 48000.0)];
+    for between in [Between::Straight, Between::Cross, Between::Gap] {
+        let set = AudioSettings { between, ..Default::default() };
+        let (mut r, n) = pair(None, set.clone(), &l);
+        let with = r.finish();
+        let mut r = rig(None, set);
+        let mut l = l.to_vec();
+        for (i, x) in l.iter_mut().enumerate() { (x.id, x.album) = (i as i64 + 1, i as i64 + 1) }
+        r.queue(l, 0, Some(0.0));
+        assert!(r.finish() == with);
+        assert_eq!(n.load(std::sync::atomic::Ordering::SeqCst), 0, "nobody listens for it either");
+    }
+}
+
+#[test]
+fn songs_that_dont_fit_are_crossfaded() {
+    let cross = AudioSettings { between: Between::Cross, cross: 3.0, ..Default::default() };
+    let slow = tune(100.0, 1).save("fitb", 48000.0);
+    let hum = Item { secs: 40.0, ..flat("fitc", &[(40.0, 0.2)]) };
+    let one = tune(120.0, 0).save("fita", 48000.0);
+    for l in [[one.clone(), slow], [one.clone(), hum.clone()], [hum, one]] {
+        let (mut r, _) = pair(None, AudioSettings { between: Between::Mix, ..cross.clone() }, &l);
+        settle(&mut r);
+        assert!(r.sh.blend.get().unwrap().ready().is_none());
+        let v = r.finish();
+        let (mut r, _) = pair(None, cross.clone(), &l);
+        assert!(r.finish() == v);
+    }
+}
+
+#[test]
+fn changing_your_mind_about_a_mix() {
+    let l = [tune(120.0, 0).save("minda", 48000.0), tune(124.0, 1).save("mindb", 48000.0), tune(122.0, 1).save("mindc", 48000.0)];
+    let one = all(&mut Source::open(&l[0].path).unwrap());
+    // Told to stop after this song, it plays to its very end.
+    let (mut r, _) = pair(None, mixing(), &l[..2]);
+    settle(&mut r);
+    r.f.act(Cmd::Last(true));
+    assert!(r.finish() == one);
+    // Another song comes next now, so that's the one that's mixed in.
+    let (mut r, _) = pair(None, mixing(), &l);
+    settle(&mut r);
+    assert_eq!(r.sh.blend.get().unwrap().ready().unwrap().want.b.id, 2);
+    let mut other: Vec<Item> = [0, 2].map(|i| l[i].clone()).to_vec();
+    (other[0].id, other[0].album, other[1].id, other[1].album) = (1, 1, 3, 3);
+    r.f.act(Cmd::Queue { items: other, i: 0, at: None, play: true });
+    settle(&mut r);
+    assert_eq!(r.sh.blend.get().unwrap().ready().unwrap().want.b.id, 3);
+    // Past the place where they'd meet, this song goes on to its end and is faded out there.
+    r.f.act(Cmd::Seek(l[0].secs - 7.0));
+    let n = r.finish().len() / 2;
+    assert!((n as f64 / 48000.0 - (7.0 + l[2].secs - 5.0)).abs() < 0.02, "{n}");
+    // Songs of one album are left as they were made.
+    let mut same = l[..2].to_vec();
+    for x in &mut same { x.album = 4 }
+    (same[0].id, same[1].id) = (1, 2);
+    r.queue(same, 0, Some(0.0));
+    let both = r.finish();
+    assert!(both[..one.len()] == one[..]);
+    assert_eq!(both.len(), one.len() + all(&mut Source::open(&l[1].path).unwrap()).len());
+}
+
 /// Downloads the real model, and stops halfway another time.
 #[test]
 #[ignore]

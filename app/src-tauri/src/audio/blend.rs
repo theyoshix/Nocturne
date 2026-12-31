@@ -1,0 +1,331 @@
+//! Mixes the end of one song into the start of the next, on the beat. It's worked out and mixed while the first one plays, and the engine only
+//! puts it in the right place. The tempo slides from one song's to the other's while both are heard: the first starts at its own speed and
+//! the second arrives at its own, so neither is touched anywhere else. The pitch slides along, as on a turntable, which keeps drums whole.
+use super::{decode::Source, ears::Score, engine::{Item, Length}, format::{OutFormat, Rate, remix}};
+use std::{f64::consts::FRAC_PI_2, path::PathBuf, sync::{Arc, Mutex, MutexGuard}};
+
+/// How far apart two tempos can be, and how many seconds an overlap may take.
+const APART: f64 = 1.06;
+const LONGEST: f64 = 24.0;
+/// Beats further off an even row than this aren't steady enough to line anything up with.
+const LOOSE: f64 = 0.025;
+/// Everything under this belongs to the bass.
+const BASS: f64 = 160.0;
+/// Both ends of a mix are on a hundredth of a second, where every usual rate has a whole sample.
+const TICK: f64 = 0.01;
+/// A bit of the first song alone goes in front, to ease over into the mix.
+const LEAD: f64 = 0.02;
+
+/// How a song goes, and its key.
+#[derive(Clone, Default)]
+pub struct Heard { pub score: Score, pub key: Option<u8> }
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Side { pub id: i64, pub path: PathBuf, pub secs: f64, pub gain: f32 }
+#[derive(Clone, PartialEq, Debug)]
+pub struct Want { pub a: Side, pub b: Side, pub out: OutFormat, pub length: Length }
+
+/// The mix itself. It takes over at `from` in the first song and hands back at `to` in the second, which is heard from frame `lead` on.
+pub struct Bridge { pub want: Want, pub from: f64, pub to: f64, pub lead: usize, pub data: Vec<f32>, /** Every so many frames: where the second song is, and how fast. */ pub marks: Vec<(usize, f64, f64)> }
+
+/// Where two songs meet: when each one's first beat of the overlap is, how long its beats are, and how many there are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plan { pub a: f64, pub b: f64, pub ga: f64, pub gb: f64, pub beats: usize }
+
+type Ask = Box<dyn Fn(i64) -> Option<Heard> + Send + Sync>;
+#[derive(Default)]
+struct Desk { want: Option<Want>, got: Option<(Want, Option<Arc<Bridge>>)>, busy: bool }
+pub struct Blend { ask: Ask, desk: Mutex<Desk> }
+
+impl Blend {
+    pub fn new(ask: impl Fn(i64) -> Option<Heard> + Send + Sync + 'static) -> Blend { Blend { ask: Box::new(ask), desk: Mutex::default() } }
+    fn lock(&self) -> MutexGuard<'_, Desk> { self.desk.lock().unwrap_or_else(|e| e.into_inner()) }
+
+    /// What's coming up. The work's done on a thread that's only there while there's some.
+    pub fn want(self: &Arc<Self>, w: Option<Want>) {
+        let mut d = self.lock();
+        if d.want == w { return }
+        d.got = d.got.take().filter(|g| w.as_ref() == Some(&g.0));
+        d.want = w;
+        if d.want.is_none() || d.got.is_some() || d.busy { return }
+        d.busy = true;
+        let me = self.clone();
+        if std::thread::Builder::new().name("blend".into()).spawn(move || me.work()).is_err() { d.busy = false }
+    }
+    /// The mix that was asked for, once it's there.
+    pub fn ready(&self) -> Option<Arc<Bridge>> { self.lock().got.as_ref().and_then(|g| g.1.clone()) }
+    /// Whether it's been settled, one way or the other.
+    #[cfg(test)]
+    pub fn settled(&self) -> bool { let d = self.lock(); d.want.is_none() || d.got.is_some() }
+
+    fn work(&self) {
+        crate::calm();
+        loop {
+            let w = { let mut d = self.lock(); match d.want.clone() { Some(w) if d.got.is_none() => w, _ => { d.busy = false; return } } };
+            let r = super::decode::careful(|| Ok(self.make(&w))).ok().flatten().map(Arc::new);
+            let mut d = self.lock();
+            if d.want.as_ref() == Some(&w) { d.got = Some((w, r)) }
+        }
+    }
+    fn make(&self, w: &Want) -> Option<Bridge> {
+        let a = (self.ask)(w.a.id)?;
+        // Not worth listening to the next one if this one has nothing to line up with.
+        if a.score.beats.len() < 32 || self.lock().want.as_ref() != Some(w) { return None }
+        let b = (self.ask)(w.b.id)?;
+        let p = plan(&a, w.a.secs, &b, w.b.secs, w.length)?;
+        mix(w, p).ok()
+    }
+}
+
+// ---- where to meet
+/// An even row through some beats: when the first one is, and how long each takes. Those that landed far off don't count.
+fn row(l: &[f32]) -> Option<(f64, f64)> {
+    let fit = |l: &[(f64, f64)]| {
+        let n = l.len() as f64;
+        let (mx, my) = (l.iter().map(|p| p.0).sum::<f64>() / n, l.iter().map(|p| p.1).sum::<f64>() / n);
+        let g = l.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum::<f64>() / l.iter().map(|p| (p.0 - mx).powi(2)).sum::<f64>();
+        (my - g * mx, g)
+    };
+    let mut l: Vec<(f64, f64)> = l.iter().enumerate().map(|(i, t)| (i as f64, *t as f64)).collect();
+    if l.len() < 8 { return None }
+    let (t, g) = fit(&l);
+    let off = |p: &(f64, f64), t: f64, g: f64| (p.1 - t - g * p.0).abs();
+    l.sort_by(|p, q| off(p, t, g).total_cmp(&off(q, t, g)));
+    l.truncate((l.len() * 3).div_ceil(4));
+    let (t, g) = fit(&l);
+    let rms = (l.iter().map(|p| off(p, t, g).powi(2)).sum::<f64>() / l.len() as f64).sqrt();
+    (g > 0.1 && rms < LOOSE).then_some((t, g))
+}
+
+/// How loud a song is from moment to moment, and what it sounds like there.
+struct Look<'a> { s: &'a Score, usual: f64 }
+impl<'a> Look<'a> {
+    fn new(s: &'a Score) -> Look<'a> { let mut l = Look { s, usual: 1.0 }; l.usual = l.mean(0.0, 1e9).iter().sum::<f64>().max(1.0); l }
+    fn mean(&self, a: f64, b: f64) -> [f64; 8] {
+        let n = self.s.rows.len() / 8;
+        let at = |t: f64| ((t.max(0.0) * self.s.fps as f64) as usize).min(n);
+        let (a, b) = (at(a), at(b));
+        let mut m = [0.0; 8];
+        for r in self.s.rows[a * 8..b.max(a) * 8].chunks_exact(8) { for (m, v) in m.iter_mut().zip(r) { *m += *v as f64 / (b - a) as f64 } }
+        m
+    }
+    /// Against how loud the whole song is: 1 is as usual.
+    fn loud(&self, a: f64, b: f64) -> f64 { self.mean(a, b).iter().sum::<f64>() / self.usual }
+    /// How different it is after `t` from before, 0 to about 1.
+    fn turn(&self, t: f64, by: f64) -> f64 {
+        let (x, y) = (self.mean(t - by, t), self.mean(t, t + by));
+        x.iter().zip(&y).map(|(x, y)| (x - y).abs()).sum::<f64>() / x.iter().zip(&y).map(|(x, y)| x + y).sum::<f64>().max(1.0)
+    }
+}
+
+/// Steps around the circle of fifths between two keys, the second one `up` semitones higher. Those that aren't known are neither near nor far.
+fn steps(a: Option<u8>, b: Option<u8>, up: i32) -> i32 {
+    let (Some(a), Some(b)) = (a, b) else { return 2 };
+    // A minor key shares its notes with the major one three semitones up.
+    let fifth = |k: u8| (if k < 12 { k as i32 } else { k as i32 - 12 + 3 } * 7).rem_euclid(12);
+    let d = (fifth(a) - (fifth(b) + up * 7).rem_euclid(12)).abs();
+    d.min(12 - d)
+}
+
+/// Picks where to leave one song and enter the next, and for how many bars. None if they can't be lined up.
+pub fn plan(a: &Heard, la: f64, b: &Heard, lb: f64, length: Length) -> Option<Plan> {
+    let (sa, sb) = (&a.score, &b.score);
+    if sa.beats.len() < 32 || sb.beats.len() < 32 || sa.tempo <= 0.0 || sb.tempo <= 0.0 { return None }
+    // One may be counted twice as fast as the other. Every second beat of that one will do.
+    let r = sa.tempo / sb.tempo;
+    let (ja, jb) = if r > 1.4 { (2, 1) } else if r < 0.71 { (1, 2) } else { (1, 1) };
+    let (xa, xb) = (Look::new(sa), Look::new(sb));
+    let mut best: Option<(f64, Plan)> = None;
+    for bars in match length { Length::Auto => [8, 4, 2, 1].as_slice(), Length::Short => &[2, 1], Length::Long => &[8, 4] } {
+        let n = bars * 4;
+        // The rows are fitted over 16 beats at least, so one that's early or late doesn't tilt them.
+        let ends = |s: &Score, j: usize| -> Vec<usize> { (0..s.beats.len()).filter(|i| i % (4 * j) == s.first as usize % 4).collect() };
+        let every = |s: &Score, i: usize, j: usize, back: bool| {
+            let l: Vec<f32> = s.beats.iter().skip(i % j).step_by(j).copied().collect();
+            let (i, m) = (i / j, n.max(16));
+            let from = if back { (i + n).min(l.len()).saturating_sub(m) } else { i };
+            let (t, g) = row(l.get(from..(from + m).min(l.len()))?)?;
+            Some((t + g * (i as f64 - from as f64), g))
+        };
+        let mut outs: Vec<(f64, f64, f64, f64)> = vec![];
+        for i in ends(sa, ja) {
+            // The last beat may already be the one after the overlap.
+            if i + n * ja > sa.beats.len() || (sa.beats[i] as f64) < la * 0.5 { continue }
+            let Some((t, g)) = every(sa, i, ja, true) else { continue };
+            let end = t + g * n as f64;
+            if end + 0.1 > la || t < 1.0 { continue }
+            let (lost, loud) = ((la - end) * xa.loud(end, la), xa.loud(t, end));
+            outs.push((lost * 0.1 + loud * 0.8 - 1.6 * xa.turn(t, g * 16.0), loud, t, g));
+        }
+        let mut ins: Vec<(f64, f64, f64, f64)> = vec![];
+        for i in ends(sb, jb) {
+            if i + n * jb > sb.beats.len() || sb.beats[i] as f64 > (lb * 0.25).min(45.0) { break }
+            let Some((t, g)) = every(sb, i, jb, false) else { continue };
+            let end = t + g * n as f64;
+            if t < 0.0 || end > lb * 0.5 { continue }
+            let (lost, loud) = (t * xb.loud(0.0, t), xb.loud(t, end));
+            ins.push((lost * 0.25 + loud * 0.8 - 1.6 * xb.turn(end, g * 16.0), loud, t, g));
+        }
+        let most = LONGEST.min(la / 4.0).min(lb / 4.0);
+        for (ca, fa, ta, ga) in &outs {
+            for (cb, fb, tb, gb) in &ins {
+                if (ga / gb).max(gb / ga) > APART || ga.max(*gb) * n as f64 > most { continue }
+                // The pitch goes along with the speed, so they sound this many semitones closer or further apart than they are. Halfway between two
+                // notes is out of tune with everything.
+                let up = 12.0 * (gb / ga).log2();
+                let clash = (up - up.round()).abs() > 0.3 || steps(a.key, b.key, up.round() as i32) > 2;
+                // Two songs in full swing are only heard together for a moment, and the same goes for keys that don't get along.
+                let ideal = match fa * fb { x if x > 0.85 => 2.0, x if x > 0.45 => 4.0, _ => 8.0 } / if clash { 2.0 } else { 1.0 };
+                let cost = ca + cb + 0.7 * (*bars as f64 / ideal).log2().abs() + 6.0 * (ga / gb).ln().abs();
+                if best.is_none_or(|b| cost < b.0) { best = Some((cost, Plan { a: *ta, b: *tb, ga: *ga, gb: *gb, beats: n })) }
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+// ---- mixing
+/// Part of a song the way the device takes it. Both ends are on a `TICK`.
+fn read(s: &Side, out: OutFormat, from: f64, to: f64) -> Result<Vec<f32>, String> {
+    let mut src = Source::open(&s.path)?;
+    let start = (from - 0.1).max(0.0);
+    if start > 0.0 { src.seek(start)? }
+    let (skip, want) = (((from - start) * out.rate as f64).round() as usize * out.ch, ((to - from) * out.rate as f64).round() as usize * out.ch);
+    let mut rate = if src.rate != out.rate { Some(Rate::new(src.rate, out.rate, out.ch)?) } else { None };
+    let mut v = vec![];
+    while v.len() < skip + want {
+        let Some(mut b) = src.next()? else { if let Some(r) = rate.take() { v.extend(r.finish()?) } break };
+        if s.gain != 1.0 { for x in &mut b { *x *= s.gain } }
+        let b = remix(b, src.ch, out.ch);
+        match &mut rate { Some(r) => v.extend(r.push(&b)?), None => v.extend(b) }
+    }
+    v.drain(..skip.min(v.len()));
+    v.resize(want, 0.0);
+    Ok(v)
+}
+
+/// How many seconds the hits really are after the beats of a row, up to 40 ms either way. Finer than the row itself, which goes by 12 ms steps.
+fn snap(v: &[f32], out: OutFormat, first: f64, g: f64, n: usize) -> f64 {
+    let hop = (out.rate / 500).max(1) as usize;
+    // Only what's low or loud: hats fall in between as well.
+    let mut low = [0f32; 2];
+    let k = 1.0 - (-std::f32::consts::TAU * 200.0 / out.rate as f32).exp();
+    let power: Vec<[f32; 2]> = v.chunks(hop * out.ch).map(|c| {
+        let mut p = [1e-7f32; 2];
+        for f in c.chunks_exact(out.ch) { let m = f.iter().sum::<f32>() / out.ch as f32; low[0] += (m - low[0]) * k; low[1] += (low[0] - low[1]) * k; p[0] += low[1] * low[1] / hop as f32; p[1] += m * m / hop as f32 }
+        p
+    }).collect();
+    let top = power.iter().fold([1e-6f32; 2], |t, p| [t[0].max(p[0]), t[1].max(p[1])]);
+    // How much louder the next 8 ms are than the last 8.
+    let rise: Vec<f32> = (0..power.len()).map(|i| {
+        if i < 4 || i + 4 > power.len() { return 0.0 }
+        (0..2).map(|b| { let s = |r: std::ops::Range<usize>| power[r].iter().map(|p| p[b]).sum::<f32>() / 4.0 / top[b] + 1e-3; (s(i..i + 4) / s(i - 4..i)).ln().max(0.0) }).sum()
+    }).collect();
+    let step = hop as f64 / out.rate as f64;
+    let hits: Vec<(f64, f64)> = (-20i32..=20).map(|d| { let d = d as f64 * 0.002; (d, (0..n).filter_map(|i| rise.get(((first + i as f64 * g + d) / step).round().max(0.0) as usize)).map(|x| *x as f64).sum()) }).collect();
+    let mean = hits.iter().map(|h| h.1).sum::<f64>() / hits.len() as f64;
+    let (i, top) = hits.iter().enumerate().max_by(|a, b| a.1.1.total_cmp(&b.1.1)).map(|(i, h)| (i, h.1)).unwrap_or((20, 0.0));
+    // Nothing sticks out: the row knows best.
+    if top < mean * 1.6 || top <= 0.0 { return 0.0 }
+    // The middle of the peak.
+    let l = &hits[i.saturating_sub(2)..(i + 3).min(hits.len())];
+    l.iter().map(|h| h.0 * h.1).sum::<f64>() / l.iter().map(|h| h.1).sum::<f64>()
+}
+
+/// Sound between two samples. With `at` on a sample, it's exactly that one.
+struct Sinc { table: Vec<[f32; Sinc::WIDE]> }
+impl Sinc {
+    const WIDE: usize = 64;
+    const FINE: usize = 512;
+    fn new() -> Sinc {
+        let half = Sinc::WIDE as f64 / 2.0;
+        Sinc { table: (0..=Sinc::FINE).map(|f| std::array::from_fn(|i| {
+            let x = i as f64 - (half - 1.0) - f as f64 / Sinc::FINE as f64;
+            if x.abs() < 1e-9 { return 1.0 }
+            if x.abs() >= half || f % Sinc::FINE == 0 { return 0.0 }
+            let w = 0.42 + 0.5 * (std::f64::consts::PI * x / half).cos() + 0.08 * (2.0 * std::f64::consts::PI * x / half).cos();
+            ((std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x) * w) as f32
+        })).collect() }
+    }
+    fn at(&self, v: &[f32], ch: usize, at: f64, to: &mut Vec<f32>) {
+        let (i, f) = (at.floor() as i64, at.fract() * Sinc::FINE as f64);
+        let (k, part) = (f as usize, f.fract() as f32);
+        let (p, q) = (&self.table[k], &self.table[(k + 1).min(Sinc::FINE)]);
+        let first = i - (Sinc::WIDE as i64 / 2 - 1);
+        for c in 0..ch {
+            let mut s = 0.0;
+            for j in 0..Sinc::WIDE {
+                let n = (first + j as i64) * ch as i64 + c as i64;
+                if n >= 0 && (n as usize) < v.len() { s += v[n as usize] * (p[j] + (q[j] - p[j]) * part) }
+            }
+            to.push(s)
+        }
+    }
+}
+
+/// The bass alone. It goes through forwards and then backwards, so it isn't late and taking it away leaves exactly the rest.
+fn bass(v: &[f32], ch: usize, rate: u32) -> Vec<f32> {
+    let w = (std::f64::consts::PI * BASS / rate as f64).tan();
+    let norm = 1.0 / (1.0 + std::f64::consts::SQRT_2 * w + w * w);
+    let (b, a1, a2) = (w * w * norm, 2.0 * (w * w - 1.0) * norm, (1.0 - std::f64::consts::SQRT_2 * w + w * w) * norm);
+    let mut out = v.to_vec();
+    let n = v.len() / ch;
+    for c in 0..ch {
+        for back in [false, true] {
+            let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+            for i in 0..n {
+                let k = if back { n - 1 - i } else { i } * ch + c;
+                let x = out[k] as f64;
+                let y = b * (x + 2.0 * x1 + x2) - a1 * y1 - a2 * y2;
+                (x2, x1, y2, y1) = (x1, x, y1, y);
+                out[k] = y as f32;
+            }
+        }
+    }
+    out
+}
+
+pub fn mix(w: &Want, p: Plan) -> Result<Bridge, String> {
+    let (out, r, ch, n) = (w.out, w.out.rate as f64, w.out.ch, p.beats as f64);
+    // A second extra on both sides, for looking around and for easing over.
+    let (from, start) = ([p.a, p.b].map(|t| ((t - 1.0) / TICK).floor().max(0.0) * TICK)).into();
+    let va = read(&w.a, out, from, ((p.a + p.ga * n + 1.0) / TICK).ceil() * TICK)?;
+    let vb = read(&w.b, out, start, ((p.b + p.gb * n + 1.0) / TICK).ceil() * TICK)?;
+    // Where the overlap starts in each, in frames of what was read. The first song's has to be a whole one.
+    let sa = snap(&va, out, p.a - from, p.ga, p.beats);
+    let sb = snap(&vb, out, p.b - start, p.gb, p.beats);
+    let a0 = ((p.a - from + sa).max(LEAD + TICK) * r).round();
+    let mut b0 = (p.b - start + sb).max(0.0) * r;
+    // How many beats have gone by at every frame, while a beat gets longer or shorter.
+    let long = |b: f64| { let x = (b / n).clamp(0.0, 1.0); p.ga * (p.gb / p.ga).powf(x * x * (3.0 - 2.0 * x)) };
+    let mut beats = vec![];
+    let mut at = 0.0;
+    while at < n { beats.push(at); at += 1.0 / (long(at + 0.5 / (long(at) * r)) * r) }
+    // The second song goes on by itself from a whole frame. That moves it by half of one at most.
+    let end = b0 + at * p.gb * r;
+    b0 += end.round() - end;
+    let end = end.round() as usize;
+
+    let tone = Sinc::new();
+    let (mut a, mut b) = (Vec::with_capacity(beats.len() * ch), Vec::with_capacity(beats.len() * ch));
+    for x in &beats { tone.at(&va, ch, a0 + x * p.ga * r, &mut a); tone.at(&vb, ch, b0 + x * p.gb * r, &mut b) }
+    let (la, lb) = (bass(&a, ch, out.rate), bass(&b, ch, out.rate));
+
+    // Handing over on both sides happens on a tick.
+    let head = (((a0 / r - LEAD) / TICK + 1e-6).floor() * TICK * r).round() as usize;
+    let tail = (((end as f64 / r) / TICK - 1e-6).ceil() * TICK * r).round() as usize;
+    let lead = a0 as usize - head;
+    let mut data = va[head * ch..a0 as usize * ch].to_vec();
+    for (i, x) in beats.iter().enumerate() {
+        // Equal power, so the loudness holds steady. The bass changes over within a beat in the middle, so there's never two at once.
+        let curve = |x: f64| { let (up, down) = (x.clamp(0.0, 1.0) * FRAC_PI_2).sin_cos(); (up as f32, down as f32) };
+        let ((hi, ho), (li, lo)) = (curve(x / n), curve(x - n / 2.0 + 0.5));
+        for k in i * ch..(i + 1) * ch { data.push((a[k] - la[k]) * ho + la[k] * lo + (b[k] - lb[k]) * hi + lb[k] * li) }
+    }
+    data.extend_from_slice(&vb[end * ch..tail.max(end) * ch]);
+    let tail = tail.max(end);
+    let marks = (0..beats.len()).step_by(2048).map(|i| (lead + i, start + (b0 / r) + beats[i] * p.gb, p.gb / long(beats[i]))).chain([(lead + beats.len(), start + end as f64 / r, 1.0)]).collect();
+    Ok(Bridge { want: w.clone(), from: from + head as f64 / r, to: start + tail as f64 / r, lead, data, marks })
+}
+
+impl Side { pub fn of(i: &Item, gain: f32) -> Side { Side { id: i.id, path: i.path.clone(), secs: i.secs, gain } } }

@@ -119,13 +119,14 @@ export function pages(win: Win): Page[] {
   // ---- playing
   const a = () => store.audio
   const playing: Page = {
-    id: 'playing', name: 'Playback', icon: 'play', say: () => ({ straight: 'Gapless', cross: `${a().cross} s crossfade`, gap: `${a().gap} s gap` })[a().between], stage: stage.joining, cards: [
+    id: 'playing', name: 'Playback', icon: 'play', say: () => ({ straight: 'Gapless', cross: `${a().cross} s crossfade`, mix: 'Mix', gap: `${a().gap} s gap` })[a().between], stage: stage.joining, cards: [
       { title: 'Transitions', rows: [
-        row('Between songs', '', aud('between'), (b) => choice(b, [['straight', 'Gapless'], ['cross', 'Crossfade'], ['gap', 'Gap']]), { under: true, also: 'gapless crossfade silence gap transition' }),
-        row('Crossfade length', '', aud('cross'), (b) => slider(b, { min: 1, max: 15, step: 0.5, say: secs }), { under: true, when: () => a().between === 'cross', also: 'crossfade seconds' }),
+        row('Between songs', '', aud('between'), (b) => choice(b, [['straight', 'Gapless'], ['cross', 'Crossfade'], ['mix', 'Mix'], ['gap', 'Gap']]), { under: true, also: 'gapless crossfade silence gap transition mix beatmatch dj' }),
+        row('Mix length', 'Lines up the beats of songs with a similar tempo. Others are crossfaded, and so is everything with Karaoke on.', aud('mix'), (b) => choice(b, [['auto', 'Auto'], ['short', 'Short'], ['long', 'Long']]), { under: true, when: () => a().between === 'mix', also: 'mix beatmatch bars dj' }),
+        row('Crossfade length', '', aud('cross'), (b) => slider(b, { min: 1, max: 15, step: 0.5, say: secs }), { under: true, when: () => a().between === 'cross' || a().between === 'mix', also: 'crossfade seconds' }),
         row('Gap length', '', aud('gap'), (b) => slider(b, { min: 0.5, max: 15, step: 0.5, say: secs }), { under: true, when: () => a().between === 'gap', also: 'silence gap seconds' }),
         row('Apply within albums', 'Off keeps albums as recorded.', aud('cross_album'), toggle, { when: () => a().between !== 'straight', also: 'crossfade album gapless' }),
-        row('Crossfade on skip', '', aud('cross_skip'), toggle, { when: () => a().between === 'cross', also: 'crossfade manual next' }),
+        row('Crossfade on skip', '', aud('cross_skip'), toggle, { when: () => a().between === 'cross' || a().between === 'mix', also: 'crossfade manual next' }),
         row('Trim silence', 'At the start and end of songs.', aud('trim'), toggle, { also: 'trim remove silence' }),
       ] },
       { title: 'Queue', rows: [

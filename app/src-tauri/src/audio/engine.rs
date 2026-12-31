@@ -1,6 +1,6 @@
 //! Decides what plays next and decodes it a couple of seconds ahead. One song runs into the next with no gap, because the next one is
 //! already in the queue before the last one ends. Both threads here sleep whenever there's nothing to do.
-use super::{choir::Choir, decode::Source, dsp::{Band, MOST, Scope, TEN}, format::{OutFormat, Rate, remix}, live::{About, Air, Piece}, output, pulse::{Beat, Pulse}, stretch::Stretch, voice::Voice};
+use super::{blend::{Blend, Bridge, Side as End, Want}, choir::Choir, decode::Source, dsp::{Band, MOST, Scope, TEN}, format::{OutFormat, Rate, remix}, live::{About, Air, Piece}, output, pulse::{Beat, Pulse}, stretch::Stretch, voice::Voice};
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, VecDeque}, path::{Path, PathBuf}, sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, atomic::{AtomicBool, AtomicU32}, mpsc::Sender}};
 
@@ -10,7 +10,9 @@ choice! {
     Timing { Event, Poll }
     // Smart keeps an album's own ups and downs when it's played through, and evens out single songs otherwise.
     Level { Off, Smart, Track, Album }
-    Between { Straight, Cross, Gap }
+    // Mixing lines up the beats, and falls back on a crossfade where that can't be done.
+    Between { Straight, Cross, Mix, Gap }
+    Length { Auto, Short, Long }
     Repeat { Off, All, One }
     // What a band of the equalizer does, and to which side.
     Type { Bell, Lowshelf, Highshelf, Highpass, Lowpass, Notch, Bandpass }
@@ -36,6 +38,7 @@ pub struct AudioSettings {
     /// What happens where one song meets the next, and for how many seconds.
     pub between: Between,
     pub cross: f32,
+    pub mix: Length,
     pub gap: f32,
     /// Crossfade when skipping too, and inside albums too.
     pub cross_skip: bool,
@@ -74,7 +77,7 @@ impl Default for AudioSettings {
     fn default() -> Self {
         AudioSettings {
             device: None, mode: Mode::Shared, timing: Timing::Event, buffer_ms: 100, rate: None, level: Level::Off, preamp: 0.0, no_clip: true, unknown: -6.0,
-            between: Between::Straight, cross: 5.0, gap: 2.0, cross_skip: false, cross_album: false, trim: false, fade_ms: 150, radio: 2.0,
+            between: Between::Straight, cross: 5.0, mix: Length::Auto, gap: 2.0, cross_skip: false, cross_album: false, trim: false, fade_ms: 150, radio: 2.0,
             eq_on: false, bands: vec![], eq: None, eq_pre: 0.0, eq_room: true, balance: 0.0, mono: false, feed: 0.0,
         }
     }
@@ -162,10 +165,10 @@ impl Inner {
     }
 }
 
-pub struct Shared { m: Mutex<Inner>, pub feed: Condvar, pub out: Condvar, pub volume: AtomicU32, /** How far it's turned down while someone's talking, on top of the volume, and whether that's done here instead of by Windows. */ pub dip: AtomicU32, pub room: AtomicBool, /** Someone's giving an order, so the music makes way. */ pub hark: AtomicBool, /** How much of the singing is left in, for karaoke. */ pub sing: AtomicU32, /** What finds it properly. */ pub choir: OnceLock<Arc<Choir>>, pub scope: Scope }
+pub struct Shared { m: Mutex<Inner>, pub feed: Condvar, pub out: Condvar, pub volume: AtomicU32, /** How far it's turned down while someone's talking, on top of the volume, and whether that's done here instead of by Windows. */ pub dip: AtomicU32, pub room: AtomicBool, /** Someone's giving an order, so the music makes way. */ pub hark: AtomicBool, /** How much of the singing is left in, for karaoke. */ pub sing: AtomicU32, /** What finds it properly. */ pub choir: OnceLock<Arc<Choir>>, /** What mixes one song into the next. */ pub blend: OnceLock<Arc<Blend>>, pub scope: Scope }
 impl Shared {
     pub fn new(settings: AudioSettings) -> Arc<Shared> {
-        Arc::new(Shared { m: Mutex::new(Inner { settings, ..Default::default() }), feed: Condvar::new(), out: Condvar::new(), volume: AtomicU32::new(1f32.to_bits()), dip: AtomicU32::new(1f32.to_bits()), room: AtomicBool::new(false), hark: AtomicBool::new(false), sing: AtomicU32::new(1f32.to_bits()), choir: OnceLock::new(), scope: Scope::default() })
+        Arc::new(Shared { m: Mutex::new(Inner { settings, ..Default::default() }), feed: Condvar::new(), out: Condvar::new(), volume: AtomicU32::new(1f32.to_bits()), dip: AtomicU32::new(1f32.to_bits()), room: AtomicBool::new(false), hark: AtomicBool::new(false), sing: AtomicU32::new(1f32.to_bits()), choir: OnceLock::new(), blend: OnceLock::new(), scope: Scope::default() })
     }
     pub fn lock(&self) -> MutexGuard<'_, Inner> { self.m.lock().unwrap_or_else(|e| e.into_inner()) }
     pub fn send(&self, c: Cmd) { { let mut q = self.lock(); let n = q.pressed; q.cmds.push_back((n, c)); } self.feed.notify_one(); }
@@ -206,6 +209,8 @@ const SOON: f64 = 0.4;
 const KEPT: f64 = 0.15;
 /// Anything under this is silence: 60 dB down.
 const HUSH: f32 = 0.001;
+/// Frames over which a song slides into its own mix. What's in front of the overlap is longer than this at any rate.
+const EASE: usize = 128;
 /// This many files in a row that won't open means something bigger is wrong, such as a drive that's been unplugged.
 const LOST: usize = 25;
 
@@ -245,12 +250,17 @@ pub struct Feeder {
     sheets: HashMap<u64, (Arc<Path>, f32)>, edge: Option<(bool, [f32; 2])>,
     /// How often play or pause had been pressed when what's being done now was asked for.
     asked: Option<u64>,
+    /// For mixing: which song and which one after it that was last thought about, and what was asked for. Then the song that's being mixed in, and
+    /// until where in it, and whether the window still has to be told about its file.
+    pair: Option<(u64, usize)>, wish: Option<Want>, mixed: Option<(u64, f64)>, quiet: bool,
+    /// The frame of this song where a mix takes over.
+    stop: Option<i64>,
 }
 
 impl Feeder {
     pub fn new(sh: Arc<Shared>, tell: Sender<Event>, pick: Pick) -> Feeder {
         let set = sh.lock().settings.clone();
-        Feeder { sh, tell, pick, items: vec![], i: 0, now: None, count: 0, age: 0, repeat: Repeat::Off, last: false, rate: None, known: None, set, failed: 0, past: None, hold: VecDeque::new(), under: None, live: None, sing: false, singer: None, flat: false, sheets: HashMap::new(), edge: None, asked: None }
+        Feeder { sh, tell, pick, items: vec![], i: 0, now: None, count: 0, age: 0, repeat: Repeat::Off, last: false, rate: None, known: None, set, failed: 0, past: None, hold: VecDeque::new(), under: None, live: None, sing: false, singer: None, flat: false, sheets: HashMap::new(), edge: None, asked: None, pair: None, wish: None, mixed: None, quiet: false, stop: None }
     }
 
     pub fn run(mut self) {
@@ -275,6 +285,8 @@ impl Feeder {
     fn go(&self) -> bool { let mut q = self.sh.lock(); let was = q.playing; q.playing |= self.asked.is_none_or(|n| n == q.pressed); was }
 
     pub fn act(&mut self, c: Cmd) {
+        // Whatever it was, the next song may be another one now.
+        self.pair = None;
         match c {
             Cmd::Queue { items, i, at: Some(at), play } => {
                 self.items = items;
@@ -368,7 +380,7 @@ impl Feeder {
     /// Plays a song from its start. If skipping should crossfade, the one that's on runs into it.
     fn start(&mut self, i: usize) {
         let was = self.go();
-        if !(was && self.set.cross_skip && self.set.between == Between::Cross && self.slip(i)) { self.jump(i, 0.0) }
+        if !(was && self.set.cross_skip && self.fades() && self.slip(i)) { self.jump(i, 0.0) }
     }
     fn slip(&mut self, i: usize) -> bool {
         let Some(it) = self.items.get(i).cloned() else { return false };
@@ -404,7 +416,7 @@ impl Feeder {
             let song = q.taken.0;
             if self.live.is_some() || self.talk().is_some() || self.items.is_empty() || !all && self.now.as_ref().is_some_and(|n| n.p.song == song) { return }
             // Nothing's left to make again, or the end of the last song is still fading out under this one.
-            if all && (q.over && q.blocks.is_empty() || self.set.between == Between::Cross && q.taken.1 < self.set.cross as f64) { return }
+            if all && (q.over && q.blocks.is_empty() || self.mixed.is_some_and(|m| m.0 == song && q.taken.1 < m.1) || self.fades() && q.taken.1 < self.set.cross as f64) { return }
             let Some(&(i, _)) = q.songs.get(&song) else { return };
             self.i = i;
             let keep = q.blocks.front().map_or(0, |b| (KEPT * b.fmt.rate as f64) as usize);
@@ -425,6 +437,16 @@ impl Feeder {
 
     fn end(&mut self) { self.now = None; self.sung(); self.sh.lock().over = true; self.sh.out.notify_one(); }
 
+    /// Which item comes after this one.
+    fn after(&self) -> Option<usize> {
+        match self.repeat {
+            _ if self.last || self.talk().is_some() => None,
+            Repeat::One => Some(self.i),
+            _ if self.i + 1 < self.items.len() => Some(self.i + 1),
+            Repeat::All if !self.items.is_empty() => Some(0),
+            _ => None,
+        }
+    }
     /// On to whatever comes after this song.
     fn follow(&mut self) {
         loop {
@@ -434,11 +456,9 @@ impl Feeder {
                 return;
             }
             let next = match self.repeat {
-                _ if self.last || self.talk().is_some() || self.failed >= self.items.len().max(1) => None,
-                Repeat::One => (self.failed == 0).then_some(self.i),
-                _ if self.i + 1 < self.items.len() => Some(self.i + 1),
-                Repeat::All if !self.items.is_empty() => Some(0),
-                _ => None,
+                _ if self.failed >= self.items.len().max(1) => None,
+                Repeat::One if self.failed > 0 => None,
+                _ => self.after(),
             };
             let Some(k) = next else { return self.finish() };
             self.i = k;
@@ -467,22 +487,26 @@ impl Feeder {
     fn make(&mut self, i: usize, it: &Item, at: f64) -> Result<Now, Fail> {
         let src = Source::open(&it.path).and_then(|mut s| { if at > 0.0 { s.seek(at)? } Ok(s) }).map_err(Fail::File)?;
         let fmt = self.shape(src.rate, src.ch).map_err(Fail::Device)?;
-        let s = &self.set;
-        let beside = |k: Option<usize>| k.and_then(|k| self.items.get(k)).is_some_and(|x| x.album == it.album && x.id != it.id);
-        let album = s.level == Level::Album || s.level == Level::Smart && (beside(i.checked_sub(1)) || beside(Some(i + 1)));
-        let (g, peak) = if album { (it.album_gain.or(it.gain), it.album_peak.or(it.peak)) } else { (it.gain.or(it.album_gain), it.peak) };
+        let gain = self.gain(i, it);
         // It starts at the nearest sample there is.
         let odd = (at * src.rate as f64).round() / src.rate as f64 - at;
-        let mut gain = self.loud(g);
-        if s.no_clip && s.level != Level::Off { gain = gain.min(1.0 / peak.unwrap_or(1.0).max(1e-3)) }
         self.count += 1;
         // Close enough to its own speed is left exactly as it is.
         let speed = it.talk.map_or(1.0, |v| v.clamp(0.25, 4.0));
         let slow = ((speed - 1.0).abs() > 0.001).then(|| Stretch::new(src.rate, fmt.ch, speed));
         let speed = slow.as_ref().map_or(1.0, |s| s.speed);
-        Ok(Now { rate: src.rate, ch: src.ch, bits: src.bits, src: Some(src), slow, p: Place { song: self.count, album: it.album, from: at, sent: 0, fmt, speed, odd, over: None }, gain, secs: it.secs, hush: s.trim && at == 0.0 && it.talk.is_none(), skip: 0 })
+        Ok(Now { rate: src.rate, ch: src.ch, bits: src.bits, src: Some(src), slow, p: Place { song: self.count, album: it.album, from: at, sent: 0, fmt, speed, odd, over: None }, gain, secs: it.secs, hush: self.set.trim && at == 0.0 && it.talk.is_none(), skip: 0 })
     }
 
+    /// How much a song's turned up or down.
+    fn gain(&self, i: usize, it: &Item) -> f32 {
+        let s = &self.set;
+        let beside = |k: Option<usize>| k.and_then(|k| self.items.get(k)).is_some_and(|x| x.album == it.album && x.id != it.id);
+        let album = s.level == Level::Album || s.level == Level::Smart && (beside(i.checked_sub(1)) || beside(Some(i + 1)));
+        let (g, peak) = if album { (it.album_gain.or(it.gain), it.album_peak.or(it.peak)) } else { (it.gain.or(it.album_gain), it.peak) };
+        let gain = self.loud(g);
+        if s.no_clip && s.level != Level::Off { gain.min(1.0 / peak.unwrap_or(1.0).max(1e-3)) } else { gain }
+    }
     /// What the device wants sound like this to be turned into.
     fn shape(&mut self, rate: u32, ch: usize) -> Result<OutFormat, String> {
         if let Some((r, c, f)) = self.known && (r, c) == (rate, ch) { return Ok(f) }
@@ -495,9 +519,14 @@ impl Feeder {
 
     fn begin(&mut self, mut n: Now, id: i64) {
         self.join(&mut n);
+        self.enter(n, id);
+    }
+    fn enter(&mut self, n: Now, id: i64) {
         self.sheet(&n);
         { let mut q = self.sh.lock(); q.songs.retain(|k, _| k + 8 > n.p.song); q.songs.insert(n.p.song, (self.i, id)); }
-        self.route(&n);
+        // While a mix is on, the last song's file is still the one that's heard first.
+        self.quiet = self.mixed.is_some_and(|m| m.0 == n.p.song);
+        if !self.quiet { self.route(&n) }
         self.now = Some(n);
     }
 
@@ -506,7 +535,7 @@ impl Feeder {
     /// Seconds kept back from the end of what's been decoded.
     fn back(&self, f: OutFormat) -> usize {
         if self.talk().is_some() { return 0 }
-        let cross = if self.set.between == Between::Cross { self.set.cross.clamp(0.0, 15.0) } else { 0.0 };
+        let cross = if self.fades() { self.set.cross.clamp(0.0, 15.0) } else { 0.0 };
         (cross.max(if self.set.trim { 6.0 } else { 0.0 }) as f64 * f.rate as f64) as usize * f.ch
     }
 
@@ -515,7 +544,7 @@ impl Feeder {
         let Some(mut p) = self.past.take() else { return };
         let (f, s) = (p.fmt, self.set.clone());
         let (fits, album) = (f == n.p.fmt, p.album == n.p.album);
-        let (cross, gap, trim) = (fits && s.between == Between::Cross && (!album || s.cross_album), s.between == Between::Gap && !album, s.trim && !album);
+        let (cross, gap, trim) = (fits && self.fades() && (!album || s.cross_album), s.between == Between::Gap && !album, s.trim && !album);
         // The converter only carries on into the next song if that's just like this one.
         if cross || gap || trim || !fits || self.rate.as_ref().is_some_and(|r| r.from != n.rate) { self.flush() }
         if trim { let n = self.hold.iter().rposition(|s| s.abs() >= HUSH).map_or(0, |k| k / f.ch + 1); self.hold.truncate(n * f.ch) } else { n.hush = false }
@@ -540,6 +569,10 @@ impl Feeder {
     pub fn step(&mut self) {
         if self.live.is_some() { return self.listen() }
         let Some(mut n) = self.now.take() else { return };
+        if std::mem::take(&mut self.quiet) { self.route(&n) }
+        let stop = self.meet(&n);
+        if let Some((s, b)) = &stop && *s == n.p.sent && self.hold.len() >= EASE * n.p.fmt.ch && self.cross(&mut n, b) { return }
+        self.stop = stop.map(|s| s.0).filter(|s| *s > n.p.sent);
         let Some(src) = &mut n.src else { return };
         match src.next() {
             Ok(Some(v)) => { self.failed = 0; if self.pass(&mut n, v) { self.now = Some(n) } }
@@ -589,8 +622,56 @@ impl Feeder {
         self.hold.extend(v);
         let short = (self.sh.lock().queued as f64) < SOON * fmt.rate as f64;
         let ready = if short { self.hold.len() } else { self.hold.len().saturating_sub(back) };
+        // Nothing goes out past the place where a mix takes over.
+        let ready = self.stop.map_or(ready, |s| ready.min((s - n.p.sent).max(0) as usize * fmt.ch));
         let d = self.hold.drain(..ready).collect();
         self.put(&mut n.p, d);
+        true
+    }
+
+    // ---- mixing
+    /// Whether the end of a song is kept back for a crossfade. A mix that can't be done becomes one.
+    fn fades(&self) -> bool { matches!(self.set.between, Between::Cross | Between::Mix) }
+    /// Where in this song a mix takes over, if there is one and it isn't too late for it. Asks for one if that hasn't been done.
+    fn meet(&mut self, n: &Now) -> Option<(i64, Arc<Bridge>)> {
+        let blend = self.sh.blend.get()?.clone();
+        // Karaoke needs to know where the singing is, and in a mix it doesn't. Songs of the same album stay the way they were made.
+        let next = if self.set.between == Between::Mix && !self.sing { self.after() } else { None }.filter(|k| *k != self.i && (self.set.cross_album || self.items[*k].album != n.p.album));
+        let Some(k) = next else { if self.wish.take().is_some() { blend.want(None) } self.pair = None; return None };
+        if self.pair != Some((n.p.song, k)) {
+            self.pair = Some((n.p.song, k));
+            let (a, b) = (End::of(&self.items[self.i], n.gain), End::of(&self.items[k], self.gain(k, &self.items[k])));
+            self.wish = (b.id != a.id && self.items[k].live.is_none()).then_some(Want { a, b, out: n.p.fmt, length: self.set.mix });
+            blend.want(self.wish.clone());
+        }
+        let b = blend.ready().filter(|b| Some(&b.want) == self.wish.as_ref())?;
+        let at = ((b.from - n.p.from - n.p.odd) * n.p.fmt.rate as f64).round() as i64;
+        (at >= n.p.sent && n.skip == 0 && !n.hush && self.under.is_none()).then_some((at, b))
+    }
+    /// Puts the mix in, and goes on with the next song from where it ends. False if that one won't open, or comes out differently.
+    fn cross(&mut self, n: &mut Now, b: &Bridge) -> bool {
+        let Some((_, k)) = self.pair else { return false };
+        let (it, at, f) = (self.items[k].clone(), (b.to - 0.1).max(0.0), n.p.fmt);
+        let made = self.make(k, &it, at);
+        let Some(mut m) = made.ok().filter(|m| m.p.fmt == f) else { self.wish = None; return false };
+        (m.hush, m.skip) = (false, ((b.to - at) * f.rate as f64).round() as usize);
+        m.p.odd += m.p.from + m.skip as f64 / f.rate as f64 - b.to;
+        m.p.from = b.to;
+        let mut data = b.data.clone();
+        // It's the same sound on both sides, give or take part of a sample.
+        for (i, (new, old)) in data.iter_mut().zip(self.hold.iter()).take(EASE * f.ch).enumerate() { let x = ((i / f.ch) as f32 + 0.5) / EASE as f32; if new != old { *new = old * (1.0 - x) + *new * x } }
+        let rest = data.split_off(b.lead * f.ch);
+        self.put(&mut n.p, data);
+        self.hold.clear();
+        (self.rate, self.past, self.stop) = (None, None, None);
+        self.i = k;
+        let song = m.p.song;
+        self.mixed = Some((song, b.to));
+        self.enter(m, it.id);
+        let ends = b.marks.iter().skip(1).map(|m| (m.0 - b.lead) * f.ch).chain([rest.len()]);
+        let mut from = 0;
+        let l: Vec<Block> = b.marks.iter().zip(ends).map(|(&(_, at, speed), to)| { let data = rest[from..to].to_vec(); from = to; Block { age: self.age, song, at, speed, fmt: f, data, voice: vec![] } }).filter(|b| !b.data.is_empty()).collect();
+        self.queue(l);
         true
     }
 
