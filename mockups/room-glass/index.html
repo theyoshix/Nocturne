@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Orbit and Deep Station glass mockup</title>
+<link rel="stylesheet" href="glass.css">
+<body>
+<canvas id="room"></canvas>
+<nav id="bar"><div class="seg" id="rooms"></div><div id="covers"></div><div class="seg" id="detail"></div><button id="light">Cover light</button><button id="deco">Deco titles</button></nav>
+<main>
+  <section class="pane" id="songs"><h1>Songs</h1><div class="body"></div></section>
+  <section class="pane" id="lyrics"><h1>Lyrics</h1><div class="body"></div></section>
+  <section class="pane" id="lists"><h1>Playlists</h1><div class="body"></div></section>
+  <section class="pane" id="play"><div class="body"><canvas class="art"></canvas>
+    <div class="tx"><h2></h2><p></p></div><div class="tri"><button data-go="-1"></button><button data-play></button><button data-go="1"></button></div>
+    <div class="wv"><canvas></canvas></div><div class="tt"><span></span><span></span></div></div></section>
+</main>
+<script src="../now-playing/room.js"></script><script src="glass.js"></script>
+</body>
+</html>

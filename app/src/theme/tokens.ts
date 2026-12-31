@@ -157,6 +157,11 @@ export const PARTS = {
   house: ['Houses', '#110e1d', 'Materials'],
   lit: ['Lit windows', '#ffcf8f', 'Materials'],
   lens: ['Instrument glass', '#07142a', 'Materials'],
+  visor: ['Visor glass', '#0a0e26', 'Materials'],
+  port: ['Porthole glass', '#08201f', 'Materials'],
+  brass: ['Brass', '#c4a05c', 'Materials'],
+  'brass-light': ['Brass, polished', '#f6e3b0', 'Materials'],
+  'brass-dark': ['Brass, in the dark', '#241b0c', 'Materials'],
 } satisfies Record<string, [name: string, from: string, group: string]>
 
 export type Key = keyof typeof KEYS
@@ -165,7 +170,7 @@ export type Token = Key | Part
 export const TOKENS = [...Object.keys(KEYS), ...Object.keys(PARTS)] as Token[]
 
 /** What can be behind the panes. Looks have one of the first four. */
-export type Backdrop = 'room' | 'words' | 'haze' | 'plain' | 'cover' | 'picture' | 'dome' | 'lofi'
+export type Backdrop = 'room' | 'words' | 'haze' | 'plain' | 'cover' | 'picture' | 'dome' | 'lofi' | 'orbit' | 'deep'
 /** What isn't a color but still belongs to a look. */
 export interface Shape {
   /** Pane corners, clockwise from the top left. */

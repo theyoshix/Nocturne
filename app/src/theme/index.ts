@@ -80,6 +80,8 @@ const mixed = (t: string, percent: number, own: string) => `color-mix(in srgb, v
 /** What goes back to being worked out from the main colors, where a look has chosen something else. */
 const LIT: Part[] = ['selected-a', 'selected-b', 'on-selected', 'hill', 'hill-line', 'hill-now', 'wave-left', 'block', 'block-now', 'moon-dark', 'moon-glow', 'lyric-now', 'room-wall', 'room-sky', 'room-dusk', 'room-floor', 'lamp', 'lamp-low']
 const glows = (id: LookId) => lit && !!album[0] && !takes(id)
+/** Whether the cover's what lights the room right now. */
+export const coverLit = () => glows(look)
 function glowing(t: Token, own: string, l: Look): string {
   if (t === 'accent') return 'var(--album-a)'
   if (t === 'accent-deep') return 'var(--album-b)'

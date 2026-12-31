@@ -2,6 +2,7 @@
 import { covers, marked, marks, nowMenu, stationMenu, stopping } from '../actions'
 import { clock, clockTime, MOODS, THENS, timing, type Mood, type Then } from '../clock'
 import { designed, designItems } from '../designs'
+import { moonAt, stuffOf } from '../dress'
 import { $, el, fit, icon, time } from '../dom'
 import { cover, lib } from '../library'
 import { onMenu, openMenu, type Item } from '../menu'
@@ -75,13 +76,15 @@ export function play(box: HTMLElement): View {
     if (player.pod) return ruler(force)
     const m = player.mine, s = m && shapeOf(m)
     if (player.guest && !s?.length) return marks10(force)
-    const n = Math.floor(cv.offsetWidth / 4), f = t?.duration ? player.t / t.duration : 0, key = `${t?.id}:${Math.round(f * n * 4)}`
+    const made = stuffOf(box), city = made === 'port', wide = city ? 9 : 4, n = Math.floor(cv.offsetWidth / wide), f = t?.duration ? player.t / t.duration : 0, key = `${t?.id}:${Math.round(f * n * 4)}`
     if (!force && key === drawn) return
     drawn = key
     const [c, w, h] = fit(cv), a = ink('wave-played'), b = ink('wave-left')
     const at = performance.now()
-    for (let i = 0; i < n; i++) { const v = Math.max(2, s?.length ? grown(i / n, at) * (s[Math.floor((i / n) * s.length)] / 255) * h * 0.94 : 2); c.fillStyle = i / n < f ? a : b; c.fillRect(i * 4, (h - v) / 2, 2.4, v) }
-    if (t) { c.fillStyle = ink('wave-head'); c.fillRect(f * w - 1, 0, 2.5, h) }
+    for (let i = 0; i < n; i++) { const v = Math.max(2, s?.length ? grown(i / n, at) * (s[Math.floor((i / n) * s.length)] / 255) * h * 0.94 : 2); c.fillStyle = i / n < f ? a : b
+      // In Deep Station it's the skyline outside: every tower goes up in whole floors, with a narrower top.
+      if (city) { const up = Math.max(1, Math.round((v / h) * 8)) * (h / 8); c.beginPath(); c.rect(i * 9, h - up * 0.82, 7, up * 0.82); c.rect(i * 9 + 2, h - up, 3, up * 0.18 + 0.5); c.fill() } else c.fillRect(i * 4, (h - v) / 2, 2.4, v) }
+    if (t && made === 'visor') { c.fillStyle = ink('wave-head'); c.shadowColor = ink('lamp'); c.shadowBlur = 14; c.beginPath(); c.arc(Math.min(w - 6, Math.max(6, f * w)), h / 2, 5.5, 0, 7); c.fill(); c.shadowBlur = 0 } else if (t) { c.fillStyle = ink('wave-head'); c.fillRect(f * w - 1, 0, 2.5, h) }
   }
   /** For the radio, a tuning scale instead, with the needle where the station is on your dial. Drawn once, then left alone. */
   const scale = (force: boolean) => {
@@ -123,7 +126,7 @@ export function play(box: HTMLElement): View {
   wordSubs.add(sing)
   const tick = () => {
     const t = player.track, d = t?.duration ?? 0, l = player.live, g = player.guest?.g
-    sing(); draw()
+    sing(); draw(); moonAt(art, d && !l ? player.t / d : 0)
     pos.hidden = !!l || (!!g && !g.seek)
     ;(prev as HTMLButtonElement).disabled = !!g && !g.prev; (next as HTMLButtonElement).disabled = !!g && !g.next
     if (document.activeElement !== pos || !pos.matches(':active')) pos.value = String(d ? (player.t / d) * 1000 : 0)

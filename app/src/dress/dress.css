@@ -47,3 +47,60 @@
   .k-lyrics .lines > button.on { text-shadow: 0 0 16px var(--glowing), 0 0 3px var(--glowing); } .k-tonight .bk.live { box-shadow: 0 0 20px -2px var(--glowing); } .k-radio .sign.lit { box-shadow: 0 0 20px var(--glowing); }
   .k-play .tri button:nth-child(2) { background: var(--lit); color: var(--house); box-shadow: 0 0 26px -4px var(--glowing); &:hover { background: var(--text); } }
 }
+
+/* ==== Orbit and Deep Station: the glass and its edge are drawn (see glass.ts). */
+:is([data-dress=orbit], [data-dress=deep]) .mp { border: 0; background: none; &::before { display: none; } > .thickglass { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } &:not(.drawn) { corner-shape: round; }
+  > .grip { background: none; border: 0; &::after { background: none; } } &.hit > .grip { background: var(--drop); } }
+
+/* ==== Orbit: a visor. Covers are planets, and what's on has a ring and leaves a trail. */
+[data-dress=orbit] {
+  --orbit-ring: radial-gradient(50% 14% at 50% 50%, transparent 82%, color-mix(in srgb, var(--lamp) 60%, var(--text)) 86% 95%, transparent 99%);
+  /* The far side of a ring goes behind its planet. */
+  --front: linear-gradient(var(--text) 0 0) 0 100% / 100% 50% no-repeat, linear-gradient(var(--text) 0 0) 0 0 / 17% 100% no-repeat, linear-gradient(var(--text) 0 0) 100% 0 / 17% 100% no-repeat;
+  --planet: radial-gradient(circle at 36% 30%, var(--text) 42%, color-mix(in srgb, var(--text) 42%, transparent) 86%);
+  .mp { padding: 6px; &:not(.drawn) { border-radius: 26px 9px; } > .grip .what { padding-left: 18px; border-radius: 16px 4px 4px 4px; } > .grip .shut { width: 40px; border-radius: 4px; } }
+  :is(.tl input, .tl button, .tl select) { border-radius: 14px 5px; }
+  :is(.rw, .sg) { border-radius: 17px 6px 17px 17px; } .hr img, .hp img, .rw img, .tune img { border-radius: 50%; mask: var(--planet); }
+  .rw.on:has(> img) { > img { scale: .74; } &::before { content: ''; position: absolute; left: 1px; top: 50%; width: 44px; height: 44px; translate: 0 -50%; rotate: -18deg; background: var(--orbit-ring); mask: var(--front); pointer-events: none; } }
+  .slight .rw.on:has(> img)::before { width: 52px; height: 52px; left: -1px; }
+  :is(.rw, .sg).on { background: linear-gradient(90deg, var(--selected-a), var(--selected-b)); :is(.st, .ht) { color: var(--star-off); b, &.lit { color: var(--star); } } }
+  .k-booklet .cv, .al img { border-radius: 18px 6px; }
+  /* Playlists are planets as well, and the one that's picked has the ring. */
+  :is(.k-lists, .k-wants) { .pc { position: relative; text-align: center; b { margin-top: 7px; } .mo { border-radius: 50%; box-shadow: 0 0 0 1.5px var(--edge); &::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset -9px -11px 22px var(--shade); pointer-events: none; } i { right: 50%; translate: 50% 0; z-index: 1; } }
+    &:hover .mo { box-shadow: 0 0 0 2.5px var(--hover-edge); } &[aria-pressed=true] { .mo { scale: .72; box-shadow: 0 0 0 1.5px var(--accent), 0 0 24px var(--glow); } &::before { content: ''; position: absolute; z-index: 1; inset: 0 0 auto; aspect-ratio: 1; rotate: -18deg; background: var(--orbit-ring); mask: var(--front); pointer-events: none; } } } }
+  .lg { border-radius: 50%; } :is(.sn, .fc) { border-radius: 18px 6px !important; }
+  .ln { border-radius: 14px 5px; &::after { height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--amount), var(--lamp-low)); } &[aria-pressed=true] { background: linear-gradient(90deg, var(--selected-a), var(--selected-b)); color: var(--text); } }
+  .k-browse .ty, .k-cascade .cl { border-radius: 18px 6px; } .k-tonight .bk { border-radius: 14px 5px; &.live { box-shadow: 0 0 20px var(--glow); } } .k-board :is(.dp, button) { border-radius: 14px 5px; }
+  /* A horizon, with the light of whatever's behind it. */
+  :is(.k-lyrics, .k-ridge, .k-tempo, .k-eq .graph) { background: radial-gradient(90% 60% at 50% 118%, color-mix(in srgb, var(--lamp) 26%, transparent), transparent); } .k-lyrics .lines > button.on { text-shadow: 0 0 18px var(--glow); }
+  .k-radio .dial .band { box-shadow: inset 60px 0 50px -40px var(--visor), inset -60px 0 50px -40px var(--visor); }
+  .k-play:not(.designed) .art:has(img:not([hidden])) { position: relative; isolation: isolate; overflow: visible; background: none; box-shadow: none; border-radius: 50%; img { position: absolute; inset: 15%; width: 70%; height: 70%; border-radius: 50%; mask: var(--planet); }
+    &::before { content: ''; position: absolute; inset: 0; z-index: 1; rotate: -18.3deg; background: var(--orbit-ring); mask: var(--front); } &::after { content: ''; position: absolute; z-index: var(--at-mz, 2); left: var(--at-mx, 50%); top: var(--at-my, 50%); width: 7%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: var(--text); box-shadow: 0 0 12px 2px var(--lamp); }
+    &:hover img { box-shadow: 0 0 0 2.5px var(--hover-edge); } }
+}
+
+/* ==== Deep Station: portholes. Everything's framed in brass, and what's on is an engraved plate of it. */
+[data-dress=deep] {
+  --plate: linear-gradient(var(--brass-light), color-mix(in srgb, var(--brass) 72%, var(--brass-light)) 48%, var(--brass) 52%, color-mix(in srgb, var(--brass) 78%, var(--brass-light)));
+  --metal: linear-gradient(135deg, var(--brass-light), var(--brass) 32%, color-mix(in srgb, var(--brass) 45%, var(--brass-dark)) 62%, var(--brass) 82%, var(--brass-dark));
+  --rim: 0 0 0 1px var(--brass-dark), 0 0 0 3.5px var(--brass), 0 0 0 4.5px var(--brass-dark);
+  --fan: repeating-conic-gradient(from -90deg at 50% 100%, color-mix(in srgb, var(--brass) 11%, transparent) 0 .5deg, transparent .5deg 11.25deg);
+  .mp { padding: 10px 14px 15px; &:not(.drawn) { border-radius: 0; } > .grip .what { padding-left: 14px; font-size: 18px; } > .grip .shut { width: 38px; } }
+  :is(.tl input, .tl button, .tl select, .ln, .bk, .dp, .k-board button, .k-browse .ty, .k-cascade .cl, .sn, .fc) { border-radius: 5px !important; corner-shape: notch; }
+  :is(.rw, .sg).on:not(.k-ridge *) { background: var(--plate); clip-path: polygon(5px 0, calc(100% - 5px) 0, calc(100% - 5px) 5px, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 5px calc(100% - 5px), 0 calc(100% - 5px), 0 5px, 5px 5px); .plus { color: var(--on-selected); } }
+  :is(.rw, .hr, .hp, .tune) img { border-radius: 50%; border: 2px solid var(--brass); }
+  .k-booklet .cv { border-radius: 0; box-shadow: var(--rim); } .al img { border-radius: 0; box-shadow: 0 0 0 1.5px var(--brass); }
+  /* Playlists are windows with an arch, like the big one in the room. */
+  :is(.k-lists, .k-wants) { .pl { padding-top: 14px; gap: 18px 18px; } .pc { text-align: center; b { margin-top: 9px; } } .mo { border-radius: 36% 36% 2px 2px; box-shadow: var(--rim); } .pc:hover .mo { box-shadow: 0 0 0 1px var(--brass-dark), 0 0 0 4px var(--hover-edge); } .pc[aria-pressed=true] .mo { box-shadow: 0 0 0 1px var(--brass-dark), 0 0 0 4.5px var(--brass-light), 0 0 22px 4px var(--lamp); } }
+  .lg { border-radius: 50%; box-shadow: 0 0 0 2px var(--brass); }
+  .ln { &::after { height: 4px; background: repeating-linear-gradient(90deg, var(--amount) 0 7px, transparent 7px 9px); } &[aria-pressed=true] { background: var(--plate); color: var(--on-selected); > * { color: inherit; } } }
+  :is(.k-ridge, .k-tempo, .k-eq .graph, .k-history .cal, .k-lunaris) { background: var(--fan); }
+  .k-tonight .bk.live { box-shadow: 0 0 20px var(--glow); } .k-board .dp { background: linear-gradient(var(--brass) 0 0) 0 0 / 3px 100% no-repeat, var(--board); }
+  .k-radio .dial .band { box-shadow: inset 0 2px var(--brass), inset 0 -2px var(--brass), inset 60px 0 50px -40px var(--port), inset -60px 0 50px -40px var(--port); }
+  .k-lyrics .lines > button.on { text-shadow: 0 0 16px var(--lamp); }
+  .k-play { .tri button { box-shadow: inset 0 0 0 2px var(--brass), inset 0 0 0 3.5px var(--brass-dark); &:nth-child(2) { background: var(--plate); color: var(--brass-dark); box-shadow: 0 0 0 1.5px var(--brass-dark), 0 0 0 3.5px var(--brass); &:hover { background: var(--brass-light); } } } }
+  /* The cover's behind a porthole, held by eight bolts. */
+  .k-play:not(.designed) .art { --bolt: radial-gradient(circle, var(--brass-light) 0 1.6px, var(--brass-dark) 2.2px 3.4px, transparent 3.8px); border-radius: 50%; padding: 7.5%; box-shadow: 0 0 0 1px var(--brass-dark), inset 0 0 0 1px var(--brass-light);
+    background: var(--bolt) 0 0 / 100% 7.5% no-repeat, var(--bolt) 0 100% / 100% 7.5% no-repeat, var(--bolt) 0 0 / 7.5% 100% no-repeat, var(--bolt) 100% 0 / 7.5% 100% no-repeat, var(--bolt) 12% 12% / 9% 9% no-repeat, var(--bolt) 88% 12% / 9% 9% no-repeat, var(--bolt) 12% 88% / 9% 9% no-repeat, var(--bolt) 88% 88% / 9% 9% no-repeat, var(--metal);
+    img { border-radius: 50%; box-shadow: 0 0 0 2px var(--brass-dark); } &:hover { box-shadow: 0 0 0 3px var(--hover-edge); } }
+}

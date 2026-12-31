@@ -74,9 +74,16 @@ Built on 2026-12-31 (`clock.ts`). In the Star map under Journey > Mood and time,
 - Skipping or pausing plans the rest again, so it still arrives on time
 - Lunaris gets a tool for it, under the same permission as Playback: from, to, minutes, shape and arrival. She can start one, change it and say how it's going
 
-## 5. A new room
+## 5. New rooms
 
-Night OS or Terminals, the way Hologram and LoFi were made: one picture, a mask for what the cover lights, matching panes. Waits for pictures.
+Each the way Hologram and LoFi were made: one picture with its lights off, two edits of it with white lights on for `relight.py`, and matching panes. In order:
+
+1. **Orbit:** an observation deck above a planet. The cover colors the nebula and the aurora outside, which suits the Star map and its journeys
+2. **Deep Station:** an art deco lounge at the bottom of the sea. The cover colors the water, the jellyfish and the lamps
+3. **Sky Garden:** a glass greenhouse on top of a megacity, by day, with light panes
+4. **Night Train:** a cabin with the city going by. Last, because the view has to move, and only while music plays
+
+Orbit and Deep Station are in, as looks of their own with matching panes (2026-12-31). The other two wait for pictures.
 
 ## 6. Mascots that can do more
 

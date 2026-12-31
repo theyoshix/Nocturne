@@ -35,6 +35,19 @@ export const LOOKS = {
     key: { back: '#110a0e', panel: '#1c1117cc', head: '#4a2a24dc', sunk: '#10080cd9', text: '#fff4e8', dim: '#dcc5b8', accent: '#ff9c8c', 'accent-deep': '#c9574f', 'on-accent': '#2b0c0b', spark: '#ffc56e', edge: '#d99a7cb0', rule: '#ffb79c26' },
     part: { menu: '#1e1218', 'strip-air': '#1c1a2e', 'strip-low': '#5a3040', 'holo-air': '#120b14', 'holo-low': '#3a1f2a', 'holo-ray': '#ffc9a0', 'selected-a': '#ffc0a8', hill: '#4a2329', 'hill-foot': '#160c11', 'room-dark': '#160d12', 'room-wall': '#4a2c2c', 'room-sky': '#2b2a44', 'room-dusk': '#c98a7c', 'room-floor': '#6b4030', lamp: '#6db9ff', 'lamp-low': '#ffc070' },
   },
+  // An observation deck above a planet. The nebula, the aurora and the projector take the cover's main color, and the light strips the other.
+  orbit: {
+    name: 'Orbit', dark: true, shape: { ...plain, corner: '26px 8px', small: '12px 4px', backdrop: 'orbit' },
+    key: { back: '#04060f', panel: '#0b1026ae', head: '#232a55d0', sunk: '#060918d9', text: '#f0f2ff', dim: '#ccd2ee', accent: '#b9bcff', 'accent-deep': '#7f74f2', 'on-accent': '#0e0c30', spark: '#ffd98a', edge: '#c6caffb0', rule: '#b9bcff2b' },
+    part: { menu: '#0a0e20', 'strip-air': '#0d1230', 'strip-low': '#3a2f6e', 'holo-air': '#05071a', 'holo-low': '#1b1d4a', 'holo-ray': '#c9ccff', hill: '#262c66', 'hill-foot': '#090c20', 'room-dark': '#080b1a', 'room-wall': '#2c3266', 'room-sky': '#1a2050', 'room-dusk': '#8f95d8', 'room-floor': '#3d4478', lamp: '#a184ff', 'lamp-low': '#6fdcff' },
+  },
+  // An art deco lounge at the bottom of the sea, in brass and dark green. The water takes the cover's main color, and the jukebox and the wall
+  // lamps the other. Without Cover light it's day up there.
+  deep: {
+    name: 'Deep Station', dark: true, shape: { ...plain, ...CORNERS.scoop, edge: '2px', display: 'Limelight', backdrop: 'deep', rays: false },
+    key: { back: '#03100f', panel: '#0a1b1bae', head: '#1c3b37dc', sunk: '#04110fd9', text: '#f6f5e8', dim: '#d0dbcc', accent: '#ead494', 'accent-deep': '#38a598', 'on-accent': '#1f1805', spark: '#ff9f8a', edge: '#cdb675b0', rule: '#ead49426' },
+    part: { menu: '#081817', 'strip-air': '#0c2a2c', 'strip-low': '#1f5a55', 'holo-air': '#041110', 'holo-low': '#12393a', 'holo-ray': '#f0dfae', hill: '#17443f', 'hill-foot': '#061413', 'room-dark': '#07181a', 'room-wall': '#1f4a47', 'room-sky': '#12383f', 'room-dusk': '#8fc4b8', 'room-floor': '#3a5a50', lamp: '#4fd8cc', 'lamp-low': '#ffdc9a' },
+  },
   night: {
     name: 'Night OS', dark: true, shape: { corner: '4px 20px', cut: 'bevel', edge: '3px', small: '9px', smallCut: 'bevel', display: 'Tektur', backdrop: 'words', rays: false },
     key: { back: '#06040d', panel: '#07070cf5', head: 'var(--album-a)', sunk: '#000000', text: '#ffffff', dim: '#c9c7d6', accent: 'var(--album-a)', 'accent-deep': 'var(--album-a)', 'on-accent': '#000000', spark: '#ffffff', edge: 'var(--album-a)', rule: '#ffffff24' },

@@ -25,7 +25,7 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
 
 - `src/theme/tokens.ts` is the list of every color: 12 **keys** each look must choose, and the **parts**, worked out from the keys
   unless a look or the person changes them. Settings > Look is built from this file, so a new token shows up there by itself.
-- `src/theme/looks.ts` has the looks (Hologram, LoFi, Night OS, Terminals, Blackout for OLED screens, Daylight). A look also has a shape: corners, edges,
+- `src/theme/looks.ts` has the looks (Hologram, LoFi, Orbit, Deep Station, Night OS, Terminals, Blackout for OLED screens, Daylight). A look also has a shape: corners, edges,
   fonts, backdrop. `CORNERS` in `tokens.ts` lists the ways a corner can be cut; any look can wear any of them (Settings > Look).
 - CSS uses `var(--token)`. Drawings use `ink('token')`.
 - `npm run check` fails on a color written anywhere else, a token that doesn't exist, or one nothing uses. Measurements that a pane
@@ -47,12 +47,13 @@ collection, `?empty` for a first run). `NOCTURNE_DATA` points the app at another
   and `src/theme/index.ts` lets the playing cover color the panes (Settings > Look > Cover light, on to begin with)
 - `python scripts/icon.py` draws the icon and makes every file with it in `src-tauri/icons`, the installer's pictures too. `icons/choices` has it in other
   colors: change `WORN` and run it again to swap. `face` in `desk.rs` gives Windows the sizes it asks for
-- `src/dome.ts` has the rooms behind Hologram and LoFi, whose own lamps take the colors of the cover. `scripts/relight.py` makes the two files of each
-  from three pictures of the same room, with its lights off, the main ones on, and the others on
+- `src/dome.ts` has the rooms behind Hologram, LoFi, Orbit and Deep Station, whose own lamps take the colors of the cover. `scripts/relight.py` makes the two files of each
+  from three pictures of the same room, with its lights off, the main ones on, and the others on. `scripts/water.py` goes first for Deep Station, whose water was too blue for warm covers.
+  It also has a picture for when the cover doesn't light it
 - `src/designs/`: other ways for Now playing to look (Settings > Look > Now playing). A design draws behind the pane's own names and buttons, round where
   the cover and the song's shape are, so it works at any size. `glass.ts` has the observatory's instruments, `rainy.ts` LoFi's rainy window.
 - `src/panes/spines.ts`: the shelf in Songs when it's sorted by album (Settings > Look > Album spines). Only spines that can be seen are there.
-- `src/dress/`: a version of every pane for Hologram and for LoFi (Settings > Look > Matching panes). `index.ts` says what each pane's made of and where the
+- `src/dress/`: a version of every pane for Hologram, LoFi, Orbit and Deep Station (Settings > Look > Matching panes). `glass.ts` draws the visors and portholes. `index.ts` says what each pane's made of and where the
   lamps are in each picture, `dress.css` has the shapes, `rain.ts` draws LoFi's rainy glass, and `src/theme/stuff.ts` has the colors.
 - `src/experiments/`: things being tried out, off to begin with (Settings > Experiments). `frames.ts` has outlines that aren't boxes, and says how to
   take them out again

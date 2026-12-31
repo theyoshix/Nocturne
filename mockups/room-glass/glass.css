@@ -1,0 +1,41 @@
+@font-face { font-family: 'Saira Semi Condensed'; font-weight: 400; src: url(../../app/node_modules/@fontsource/saira-semi-condensed/files/saira-semi-condensed-latin-400-normal.woff2); }
+@font-face { font-family: 'Saira Semi Condensed'; font-weight: 600; src: url(../../app/node_modules/@fontsource/saira-semi-condensed/files/saira-semi-condensed-latin-600-normal.woff2); }
+@font-face { font-family: 'Limelight'; src: url(../../node_modules/@fontsource/limelight/files/limelight-latin-400-normal.woff2); }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #04080f; }
+body { font: 400 17px/1.25 'Saira Semi Condensed', sans-serif; user-select: none; color: var(--text); }
+body.orbit { --text: #f0f2ff; --dim: #ccd2ee; --on: rgb(var(--a)); --ink: #0b0d24; --back: #080b1c; }
+body.deep { --text: #f6f5e8; --dim: #d0dbcc; --on: #e6cb8b; --ink: #1c1507; --back: #061413; }
+button { all: unset; box-sizing: border-box; cursor: pointer; } svg { fill: currentColor; display: block; }
+#room { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#bar { position: fixed; z-index: 5; top: 0; left: 50%; translate: -50% 0; height: 46px; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: var(--back); border-radius: 0 0 10px 10px; white-space: nowrap; }
+#bar button { height: 30px; padding: 0 12px; border-radius: 6px; color: var(--dim); display: flex; align-items: center; &:hover { color: var(--text); background: #ffffff18; } &[aria-pressed=true] { color: var(--ink); background: var(--on); font-weight: 600; } }
+.seg, #covers { display: flex; gap: 5px; } #bar #covers button { padding: 0; width: 32px; height: 32px; overflow: hidden; &[aria-pressed=true] { box-shadow: 0 0 0 2.5px var(--on); } } #covers canvas { width: 32px; height: 32px; } .orbit #deco { display: none; }
+main { position: fixed; inset: 58px 16px 16px; display: grid; gap: 14px; grid-template: 'songs lyrics' 1fr 'songs lists' 1fr 'play play' 190px / 1.65fr 1fr; }
+#songs { grid-area: songs; } #lyrics { grid-area: lyrics; } #lists { grid-area: lists; } #play { grid-area: play; }
+.pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 8px; }
+.pane > .glass { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 8px 14px #000000a0); } .pane > :not(.glass) { position: relative; z-index: 1; }
+.pane > h1 { font: 600 18px/1 'Saira Semi Condensed'; padding: 13px 20px 13px; } .pane .body { flex: 1; min-height: 0; overflow: hidden; }
+.row { display: grid; grid-template-columns: 46px 1.5fr 1.1fr 1.1fr 96px 56px; gap: 14px; align-items: center; height: 50px; margin: 0 12px; padding: 0 12px; cursor: pointer; color: var(--dim); }
+.row > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row b { font-weight: 600; font-size: 18px; color: var(--text); } .row > :last-child { text-align: right; font-variant-numeric: tabular-nums; } .row canvas { width: 46px; height: 46px; overflow: visible; }
+.row.head { height: 30px; cursor: default; font-size: 16px; } .row:not(.head, .on):hover { background: #ffffff14; }
+.rate { display: flex; gap: 5px; } .rate i { width: 11px; height: 11px; }
+#lyrics .body { padding: 4px 24px; } #lyrics p { font-size: 21px; line-height: 1.2; padding: 6px 0; color: var(--dim); } #lyrics p.on { font-size: 25px; font-weight: 600; color: var(--text); }
+#lists .body { padding: 0 20px 12px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 18px; align-content: start; } .pl { cursor: pointer; text-align: center; canvas { width: min(100%, 118px); aspect-ratio: 1; display: block; margin: auto; } b { display: block; font-weight: 600; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } &:hover canvas { filter: brightness(1.25); } &:hover b { color: var(--on); } }
+#play .body { display: grid; grid-template: 'art tx tri' auto 'art wv wv' 1fr 'art tt tt' auto / auto 1fr auto; column-gap: 22px; padding: 8px 18px 6px 14px; overflow: visible; }
+.art { grid-area: art; width: 160px; height: 160px; } .tx { grid-area: tx; min-width: 0; h2 { font: 600 32px/1.15 'Saira Semi Condensed'; } p { color: var(--on); } }
+.tri { grid-area: tri; display: flex; gap: 10px; align-items: center; svg { width: 20px; } button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--back); box-shadow: inset 0 0 0 1.5px #ffffff40; } [data-play] { width: 54px; height: 54px; background: var(--on); color: var(--ink); } button:hover { background: var(--text); color: var(--ink); } }
+.wv { grid-area: wv; position: relative; cursor: pointer; } .wv canvas { position: absolute; inset: 0; width: 100%; height: 100%; } .tt { grid-area: tt; display: flex; justify-content: space-between; padding-top: 4px; font-variant-numeric: tabular-nums; }
+
+/* Orbit: a visor. What's on is a planet with a ring, and a light trail behind it. */
+.orbit .row { border-radius: 25px 8px 25px 25px; } .orbit .row.on { color: var(--text); background: linear-gradient(90deg, rgb(var(--a) / .42), rgb(var(--a) / .12) 60%, transparent); }
+.orbit .rate i { border-radius: 50%; background: #ffffff24; scale: .7; &.y { background: radial-gradient(#fff 20%, var(--on) 45%); box-shadow: 0 0 7px var(--on); scale: 1; } }
+.orbit #lyrics p.on { text-shadow: 0 0 18px var(--on); }
+.orbit .tri button { box-shadow: inset 0 0 0 1.5px rgb(var(--a) / .6); } .orbit .tri [data-play] { box-shadow: 0 0 26px -2px var(--on); }
+
+/* Deep Station: portholes. What's on is an engraved brass plate. */
+.deep .pane { padding: 14px 16px 18px; } .deep .pane > h1 { padding: 8px 16px 14px; } .deep #play .body { padding: 2px 14px 2px; } .deep .art { width: 146px; height: 146px; } .deep #lyrics .body { padding-inline: 18px; } .deep .row { margin: 0 14px; } .deep #lists .body { padding-inline: 16px; } .deep .row.on { color: #2c220c; background: linear-gradient(#f4e2b0, #d8b970 48%, #b8954e 52%, #cdab62); clip-path: polygon(6px 0, calc(100% - 6px) 0, calc(100% - 6px) 6px, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 6px), 0 calc(100% - 6px), 0 6px, 6px 6px); b { color: #171003; text-shadow: 0 1px 0 #fff3cf80; } }
+.deep .rate i { background: #ffffff22; rotate: 45deg; scale: .72; &.y { background: linear-gradient(135deg, #fbeabd, #b8954e); } } .deep .row.on .rate i { background: #2c220c40; &.y { background: #2c220c; } }
+.deep #lyrics p.on { color: #f7e3b2; text-shadow: 0 0 16px rgb(var(--a) / .9); }
+.deep .tri button { box-shadow: inset 0 0 0 2px #b8954e, inset 0 0 0 4px #061413; } .deep .tri [data-play] { background: linear-gradient(#f4e2b0, #b8954e); box-shadow: 0 0 0 2px #061413, 0 0 0 4px #b8954e; }
+.deep.deco .pane > h1, .deep.deco .tx h2 { font-family: 'Limelight'; font-weight: 400; } .deep.deco .pane > h1 { font-size: 21px; }
