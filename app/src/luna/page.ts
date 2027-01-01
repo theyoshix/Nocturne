@@ -34,7 +34,7 @@ const stage = (): Control => {
 
 /** Models at an address, asked for once, and what went wrong if it did. */
 const lists = new Map<string, Model[] | string>()
-export function lunarisPage(refresh: () => void, small: Card): Page {
+export function lunarisPage(refresh: () => void, small: Card[]): Page {
   const load = async () => { const s = spot(); if (!s?.url) return; lists.set(s.url, 'Loading…'); refresh(); lists.set(s.url, await backend.aiModels(s.way, s.url).catch((e) => sentence(e))); refresh() }
   const models = (): Control => {
     const e = el`<div class="mods"></div>`
@@ -124,7 +124,7 @@ export function lunarisPage(refresh: () => void, small: Card): Page {
   return {
     id: 'lunaris', name: who.name, icon: 'lunaris', say: () => (!luna.where() ? 'No model' : p().from === 'here' ? 'This PC' : luna.where()!.name), stage, cards: [
       { title: 'Mascot', wide: true, rows: [{ name: 'Mascot', note: 'Changes the name, pictures, background and colors. Add one with a .mascot file.', under: true, make: mascots, also: 'lunaris skin character companion theme add file' }] },
-      small,
+      ...small,
       { title: 'Permissions', rows: [
         may('search', 'Search', 'Titles, artists, albums, genres, plays and ratings.', 'library look'), may('lists', 'Playlists', 'New ones, and adding to yours.', 'create'), may('queue', 'Queue', 'Adding songs, and changing what comes next.', 'next'), may('play', 'Playback', 'Play, pause and skip. Volume, shuffle, hearts and other small things never ask, and have an Undo.', 'control'),
         may('app', 'Nocturne', 'Looks, panes, arrangements, visualizers and the small windows. Each has an Undo.', 'app layout show open'),

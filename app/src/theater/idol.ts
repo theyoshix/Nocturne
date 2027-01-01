@@ -21,6 +21,8 @@ const KICK = 17, STEP = 18, HEEL = 17, TOE = 18, OUT = 19, CROSS = 20
 export function fit(at: 'hall' | 'pane'): Fit { const left = (Object.keys(FITS) as Fit[]).filter((f) => f !== store.prefs.stageWore[at]), now = left[Math.floor(Math.random() * left.length)]; setPrefs({ stageWore: { ...store.prefs.stageWore, [at]: now } }); return now }
 
 export interface Stance { nod: number; /** How many dots she sinks into her knees. Her skirt comes down over them, so her legs stay the way they're drawn. */ bend: number; legs: typeof LEGS | typeof JUMP | typeof LAND | typeof DOWN | typeof HEEL | typeof TOE | typeof OUT | typeof CROSS; arm: typeof ARM | typeof LEFT | typeof RIGHT | typeof LIFT; tail: number; eyes: 0 | typeof SHUT | typeof SMILE; mouth: 0 | typeof HALF | typeof CLOSED }
+/** Standing there, for a picture. */
+export const still = (): Stance => ({ nod: 0, bend: 0, legs: LEGS, arm: ARM, tail: 0, eyes: 0, mouth: CLOSED })
 /** Something that puts her together. */
 export async function idol(name: Fit) {
   const img = new Image()

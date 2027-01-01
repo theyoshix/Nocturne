@@ -12,7 +12,7 @@ import { framePictures, FRAMES } from '../experiments/frames'
 import { ACTS, alone, assign, combo, keyOf, sayKeys } from '../keys'
 import { lib } from '../library'
 import { lunarisPage } from '../luna/page'
-import { pal, pals, pose, SIT, who } from '../luna/who'
+import { dressed, late, pal, pals, pose, SIT, who } from '../luna/who'
 import { luna } from '../lunaris'
 import { forgot } from '../panes/history'
 import { openMenu } from '../menu'
@@ -29,6 +29,7 @@ import { canGlow } from '../theater/hdr'
 import { SCENES, sceneOr } from '../visual'
 import { setLookup, words } from '../words'
 import { button, buttons, choice, list, slider, text, toggle, type Bind, type Control } from './controls'
+import { seat, sung, wardrobe } from './wardrobe'
 import * as stage from './stages'
 
 export interface Row {
@@ -376,11 +377,23 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('On Slim', 'On the top edge of the small window.', pref('peek'), toggle, { when: () => !store.prefs.roams, also: 'peek catgirl mascot character cat girl lunaris small window' }),
         row('Pose', '', pref('pose'), (b) => choice({ ...b, get: () => pose()?.file ?? '' }, who.poses.map((p) => [p.file, p.say])), { under: true, when: () => store.prefs.peek && !store.prefs.roams && who.poses.length > 1, also: 'peek mascot picture' }),
         row('Size', '', pref('sitSize'), (b) => choice(b, [[0, 'Small'], [1, 'Medium'], [2, 'Large']]), { under: true, when: () => !!who.small && sits(), also: 'mascot scale big' }),
-        row('Outfit', 'What small Lunaris wears.', pref('clothes'), (b) => choice(b, [['usual', 'Hoodie'], ['pajamas', 'Pajamas']]), { under: true, when: lunaris, also: 'mascot clothes pajamas pyjamas pjs hoodie skirt sleepwear lunaris' }),
-        row('Feet', () => (store.prefs.outfit === 'auto' ? 'Socks by day, barefoot at night.' : ''), { ...pref('outfit'), get: () => (store.prefs.outfit === 'boots' ? 'socks' : store.prefs.outfit) }, (b) => choice(b, [['auto', 'Automatic'], ['socks', 'Paw socks'], ['bare', 'Barefoot']]), { under: true, when: () => lunaris() && store.prefs.clothes === 'pajamas', also: 'mascot clothes shoes feet barefoot paw socks pajamas' }),
-        row('Feet', () => (store.prefs.outfit === 'auto' ? 'Socks by day, barefoot at night. Always boots in The Strip.' : 'Always boots in The Strip.'), pref('outfit'), (b) => choice(b, [['auto', 'Automatic'], ['boots', 'Boots'], ['socks', 'Socks'], ['bare', 'Barefoot']]), { under: true, when: () => !!who.small && sits() && !(lunaris() && store.prefs.clothes === 'pajamas'), also: 'mascot clothes shoes feet barefoot socks stockings boots umbrella' }),
-        row('Stage outfit', 'What Lunaris sings in. Off seats her on the amp.', pref('stageFit'), (b) => choice(b, [['auto', 'Random'], ['star', 'Star'], ['candy', 'Candy'], ['off', 'Off']]), { under: true, when: () => who.id === '' || pal()?.id === '', also: 'mascot clothes idol concert visualizer on stage sing microphone lunaris' }),
         row('Second mascot', '', pref('pal'), (b) => choice({ ...b, get: () => pal()?.id ?? '-', set: (v) => setPrefs({ pal: v, palOn: store.prefs.palOn || 'play' }) }, [['-', 'None'], ...pals().map((m): [string, string] => [m.id, m.name])]), { under: true, when: () => pals().length > 0 && !!who.small, also: 'two both together friend pal lunaris' }),
+  ] }
+  /** What there is to wear, as pictures. Lunaris has the most of it, so they're of her if she's here at all. */
+  const wearer = () => (lunaris() && who.id ? pal()! : who), pj = () => lunaris() && store.prefs.clothes === 'pajamas'
+  const fit = (w: 'boots' | 'socks' | 'bare' | 'pajamas' | 'pajamas-bare', show?: 'legs' | 'feet') => seat(dressed(wearer(), w).small!, show)
+  const foot = () => (store.prefs.outfit === 'auto' ? (late() ? 'bare' : 'socks') : store.prefs.outfit)
+  const closet: Card = { title: 'Wardrobe', wide: true, fold: () => [lunaris() && (pj() ? 'Pajamas' : 'Hoodie'), { auto: 'Automatic', boots: 'Boots', socks: pj() ? 'Paw socks' : 'Socks', bare: 'Barefoot' }[pj() && store.prefs.outfit === 'boots' ? 'socks' : store.prefs.outfit]].filter(Boolean).join(', '), rows: [
+        row('Outfit', '', pref('clothes'), (b) => wardrobe(b, () => [
+          { v: 'usual', say: 'Hoodie', pics: [fit(foot())] }, { v: 'pajamas', say: 'Pajamas', pics: [fit(foot() === 'bare' ? 'pajamas-bare' : 'pajamas')] },
+        ]), { under: true, when: lunaris, also: 'mascot clothes pajamas pyjamas pjs hoodie skirt sleepwear lunaris' }),
+        row('Feet', () => [store.prefs.outfit === 'auto' && 'Socks by day, barefoot at night.', !pj() && 'Always boots in The Strip.'].filter(Boolean).join(' '), { ...pref('outfit'), get: () => (pj() && store.prefs.outfit === 'boots' ? 'socks' : store.prefs.outfit) }, (b) => wardrobe(b, () => {
+          const [day, night] = pj() ? (['pajamas', 'pajamas-bare'] as const) : (['socks', 'bare'] as const)
+          return [{ v: 'auto', say: 'Automatic', pics: [...(pj() ? [] : [fit('boots', 'feet')]), fit(day, 'feet'), fit(night, 'feet')] }, ...(pj() ? [] : [{ v: 'boots' as const, say: 'Boots', pics: [fit('boots', 'legs')] }]), { v: 'socks', say: pj() ? 'Paw socks' : 'Socks', pics: [fit(day, 'legs')] }, { v: 'bare', say: 'Barefoot', pics: [fit(night, 'legs')] }]
+        }, true), { under: true, when: () => !!who.small, also: 'mascot clothes outfit shoes feet barefoot paw socks stockings boots umbrella pajamas' }),
+        row('On stage', 'What Lunaris sings in.', pref('stageFit'), (b) => wardrobe(b, () => [
+          { v: 'auto', say: 'Random', pics: [sung('star'), sung('candy')] }, { v: 'star', say: 'Star', pics: [sung('star')] }, { v: 'candy', say: 'Candy', pics: [sung('candy')] }, { v: 'off', say: 'Sit on the amp', pics: [fit(pj() ? (foot() === 'bare' ? 'pajamas-bare' : 'pajamas') : foot())] },
+        ]), { under: true, when: lunaris, also: 'mascot clothes stage outfit idol concert visualizer on stage sing microphone lunaris off' }),
   ] }
 
   // ---- the small window
@@ -536,5 +549,5 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
     ],
   }
   const of = (group: string, ...l: Page[]) => l.map((p) => ({ ...p, group, get cards() { return p.cards } }))
-  return [...of('Music', library, podcasts, lyrics), ...of('Audio', playing, sound, equal), ...of('Appearance', look, sights, lunarisPage(win.refresh, her), tiny, trying), ...of('App', keys, phone, windows, about)]
+  return [...of('Music', library, podcasts, lyrics), ...of('Audio', playing, sound, equal), ...of('Appearance', look, sights, lunarisPage(win.refresh, [her, closet]), tiny, trying), ...of('App', keys, phone, windows, about)]
 }

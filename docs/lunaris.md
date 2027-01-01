@@ -100,7 +100,7 @@ In which order, since some need what others made: `sitting.py` with `sitting`, `
 **Something she does** from beginning to end: `changing.py` is the one to copy. Take whatever hasn't changed from pictures she already has, or it flickers. Put the
 order in a `.json`, so both sides play the same.
 
-**An outfit:** a `.json` that's `like` `sitting.json`, a name in `who.ts` and in `outfit` in `sitting.rs`. Changing into it needs pictures of its own.
+**An outfit:** a `.json` that's `like` `sitting.json`, a name in `who.ts` and in `outfit` in `sitting.rs`, and a line in the Wardrobe in `settings/pages.ts`, which makes its picture from the same parts. Changing into it needs pictures of its own.
 Her pajamas (`clothes` in `store.ts`, next to `outfit`, which is her feet) have sheets for everything she does. Asleep and stretching, the barefoot upper bodies come after the ones in socks. No boots go with them, so she neither puts any on for The Strip nor takes them off afterwards.
 
 **Her tail while she sleeps needs extra attention in every new outfit.** It's drawn over her from the finished pictures, and where it starts only suits her skirt: the same spot on
