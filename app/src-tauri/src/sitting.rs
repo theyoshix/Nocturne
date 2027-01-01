@@ -12,23 +12,32 @@ use windows::{Win32::{Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT,
 /// Made by scripts/sitting.py.
 const ART: &[u8] = include_bytes!("../../src/luna/lunaris-sitting.webp");
 /// Lunaris without her boots, by what src/luna/who.ts calls it, or as usual.
-pub fn outfit(name: &str) -> Vec<u8> { match name { "socks" => include_bytes!("../../src/luna/lunaris-socks.webp") as &[u8], "bare" => include_bytes!("../../src/luna/lunaris-bare.webp"), _ => ART }.to_vec() }
+pub fn outfit(name: &str) -> Vec<u8> { match name { "socks" => include_bytes!("../../src/luna/lunaris-socks.webp") as &[u8], "bare" => include_bytes!("../../src/luna/lunaris-bare.webp"), "pajamas" => include_bytes!("../../src/luna/lunaris-pajamas.webp"), "pajamas-bare" => include_bytes!("../../src/luna/lunaris-pajamas-bare.webp"), _ => ART }.to_vec() }
 /// Her changing from one of those into another, and in what order those pictures go: scripts/changing.py makes both.
 const CHANGING: &[u8] = include_bytes!("../../src/luna/lunaris-change.webp");
 const ORDER: &str = include_str!("../../src/luna/lunaris-change.json");
+/// The same in her pajamas, and asleep and stretching in them. Those come from scripts/pajamas.py.
+const PJ_CHANGING: &[u8] = include_bytes!("../../src/luna/lunaris-pajamas-change.webp");
+const PJ_ORDER: &str = include_str!("../../src/luna/lunaris-pajamas.json");
+const PJ_NAPPING: &[u8] = include_bytes!("../../src/luna/lunaris-pajamas-nap.webp");
+const PJ_STRETCHING: &[u8] = include_bytes!("../../src/luna/lunaris-pajamas-stretch.webp");
+/// What she wears, in the order of `which`. The last two are her pajamas, in socks and barefoot.
+const WEARS: [&str; 5] = ["boots", "socks", "bare", "pajamas", "pajamas-bare"];
+fn cozy(n: usize) -> bool { n > 2 }
+fn feet(n: usize) -> usize { if cozy(n) { n - 2 } else { n } }
 /// How many parts come before those pictures.
 const ACTS: usize = 14;
-/// Which of her outfits it is, from boots to bare feet, or none of them if it's somebody else.
-fn which(art: Option<&[u8]>) -> Option<usize> { match art { None => Some(0), Some(a) => ["boots", "socks", "bare"].iter().position(|n| outfit(n) == a) } }
+/// Which of her outfits it is, by `WEARS`, or none of them if it's somebody else.
+fn which(art: Option<&[u8]>) -> Option<usize> { match art { None => Some(0), Some(a) => WEARS.iter().position(|n| outfit(n) == a) } }
 /// A picture, for how many milliseconds, which face, and how many dots her head's down.
 type Step = [u16; 4];
 /// How she gets from one to another, one thing after the other. src/luna/sitting.ts does the same.
 fn steps(from: usize, to: usize) -> Vec<Step> {
-    let Ok(all) = serde_json::from_str::<std::collections::HashMap<String, Vec<Step>>>(ORDER) else { return vec![] };
+    let Ok(all) = serde_json::from_str::<std::collections::HashMap<String, Vec<Step>>>(if cozy(to) { PJ_ORDER } else { ORDER }) else { return vec![] };
     let l = |n: &str| all.get(n).cloned().unwrap_or_default();
     // From boots to bare feet, or back, she doesn't get up in between.
     let both = |a: &str, b: &str| { let mut a = l(a); a.pop(); a.extend(l(b).into_iter().skip(1)); a };
-    match (from, to) { (0, 1) => l("boots off"), (1, 2) => l("socks off"), (0, 2) => both("boots off", "socks off"), (2, 1) => l("socks on"), (1, 0) => l("boots on"), (2, 0) => both("socks on", "boots on"), _ => vec![] }
+    match (from, to) { (0, 1) => l("boots off"), (1, 2) => l("socks off"), (0, 2) => both("boots off", "socks off"), (2, 1) => l("socks on"), (1, 0) => l("boots on"), (2, 0) => both("socks on", "boots on"), (3, 4) => l("socks off"), (4, 3) => l("socks on"), /* Into her pajamas and out of them there's nothing in between. */ _ => vec![] }
 }
 /// Her on the way to other clothes.
 struct Act { steps: Vec<Step>, to: usize, since: Instant, sway: u8, swung: Instant }
@@ -46,8 +55,10 @@ fn airs() -> &'static Airs { static A: OnceLock<Airs> = OnceLock::new(); A.get_o
 /// Which one it is after `u` milliseconds: the tail, her upper body, and for how long that's good.
 fn plays(mut u: u64, l: &[[u32; 3]]) -> Option<(usize, usize, u64)> { for &[top, ms, tail] in l { if u < ms as u64 { return Some((tail as usize, top as usize, ms as u64 - u + 1)) } u -= ms as u64 } None }
 fn long(l: &[[u32; 3]]) -> u64 { l.iter().map(|s| s[1] as u64).sum() }
+/// What she stretches in, or sleeps.
+fn airing(pj: bool, up: bool) -> &'static [u8] { match (pj, up) { (false, true) => STRETCHING, (false, false) => NAPPING, (true, true) => PJ_STRETCHING, _ => PJ_NAPPING } }
 /// Her asleep: since when, since when she's awake again, which legs those are, and whether it's only a stretch.
-struct Nap { since: Instant, woke: Option<Instant>, legs: usize, just: bool, /** Woken before she'd lain down. */ stays: bool }
+struct Nap { since: Instant, woke: Option<Instant>, legs: usize, /** In her pajamas. */ pj: bool, just: bool, /** Woken before she'd lain down. */ stays: bool }
 /// How long each picture of a yawn takes, before and after.
 const YAWN: [u64; 3] = [500, 1100, 500];
 const WAKES: [u64; 3] = [250, 650, 300];
@@ -266,7 +277,7 @@ impl Art {
         let i = image::load_from_memory(art).ok()?.into_rgba8();
         let (w, h, n) = (i.width() as usize, HIGH, i.height() as usize / HIGH);
         // A mascot's is somebody else's, so it can be anything.
-        if !(WIDE..=400).contains(&w) || i.height() as usize != h * n || !(if acts { n > ACTS || n == NAP_PARTS } else { [PARTS, TOES + 1, MOVES, BESIDE, BESIDE + 1].contains(&n) }) { return None }
+        if !(WIDE..=400).contains(&w) || i.height() as usize != h * n || !(if acts { n > ACTS } else { [PARTS, TOES + 1, MOVES, BESIDE, BESIDE + 1].contains(&n) }) { return None }
         // Only what's below her middle counts.
         let low = |part: usize| (0..h).rev().find(|y| (w - WIDE..w - WIDE + 88).any(|x| i.get_pixel(x as u32, (part * h + y) as u32)[3] > 127)).map_or(0, |y| y.saturating_sub(SEAT as usize + 1));
         let rise = (n > POSE && !acts).then(|| { let b = low(POSE + 1); if n < BESIDE { [0, b, 0, 0, 0, 0, 0, 0] } else { [0, b, 0, 0, 0, 0, low(MOVES + 4), low(MOVES + 5)] } });
@@ -284,8 +295,9 @@ impl Art {
     /// The same for one of the pictures of her changing.
     fn act(&self, sway: u8, [act, _, head, nod]: Step, dot: usize, to: &mut [u8]) { self.lay(&[(sway as usize, 0), (ACTS + act as usize, 0), (10 + head as usize, nod as usize)], None, 0, dot, to) }
     /// And for her lying down.
-    fn nap(&self, (tail, top): (usize, usize), legs: usize, umbrella: bool, dot: usize, to: &mut [u8]) { let l = [(9, 0), (10 + legs, 0), (tail, 0), (13 + top, 0)]; self.lay(&l[!umbrella as usize..], None, 0, dot, to) }
-    fn stretch(&self, (tail, top): (usize, usize), legs: usize, dot: usize, to: &mut [u8]) { self.lay(&[(tail, 0), (5 + legs, 0), (8 + top, 0)], None, 0, dot, to) }
+    fn nap(&self, (tail, top): (usize, usize), legs: usize, umbrella: bool, dot: usize, to: &mut [u8]) { let two = self.px.len() / (self.w * self.h) > NAP_PARTS && legs == 2; let l = [(9, 0), (10 + legs, 0), (tail, 0), (13 + top + two as usize * 5, 0)]; self.lay(&l[!umbrella as usize..], None, 0, dot, to) }
+    /// In her pajamas there are upper bodies for both, one after the other, when she's asleep too.
+    fn stretch(&self, (tail, top): (usize, usize), legs: usize, dot: usize, to: &mut [u8]) { let two = self.px.len() / (self.w * self.h) > 16 && legs == 2; self.lay(&[(tail, 0), (5 + legs, 0), (8 + top + two as usize * 8, 0)], None, 0, dot, to) }
     /// Every part, and how many rows lower it goes. A face goes on last.
     fn lay(&self, parts: &[(usize, usize)], face: Option<(usize, usize)>, up: usize, dot: usize, to: &mut [u8]) {
         let (size, mut all) = (self.w * self.h, vec![[0u8; 4]; self.w * self.h]);
@@ -579,7 +591,7 @@ impl Sit {
         true
     }
     fn begin(&mut self, steps: Vec<Step>, to: usize) -> bool {
-        let Some(art) = Art::read(CHANGING, true) else { return false };
+        let Some(art) = Art::read(if cozy(to) { PJ_CHANGING } else { CHANGING }, true) else { return false };
         self.act = Some(Act { steps, to, since: Instant::now(), sway: 2, swung: Instant::now() });
         if !self.put(art) { self.act = None; return false }
         true
@@ -595,7 +607,8 @@ impl Sit {
             self.act = None;
             let next = which(self.art_is.as_deref()).unwrap_or(to);
             // Something else has been chosen by now.
-            if next != to && self.begin(steps(to, next), next) { return true }
+            let l = steps(to, next);
+            if !l.is_empty() && self.begin(l, next) { return true }
             let on = self.art_is.clone();
             return self.wear(on);
         };
@@ -614,9 +627,10 @@ impl Sit {
         let Some(nap) = &mut self.nap else {
             // In between it's where it's quiet, or after a while anywhere.
             let just = !lies && self.glide && self.tucked.is_none() && self.held.is_none() && self.front.is_empty() && self.kneels.is_none() && self.look.legs != 7 && { let now = Instant::now(); now > self.due && (matches!(self.look.legs, 3 | 4 | 14) || (self.look.legs > 0 && now > self.due + Duration::from_secs(if cfg!(debug_assertions) { 0 } else { 120 }))) };
-            let (true, Some(legs)) = (lies || just, which(self.art_is.as_deref())) else { return false };
-            let Some(art) = Art::read(if self.glide { STRETCHING } else { NAPPING }, true) else { return false };
-            self.nap = Some(Nap { since: Instant::now(), woke: None, legs, just, stays: false });
+            let (true, Some(is)) = (lies || just, which(self.art_is.as_deref())) else { return false };
+            let (legs, pj) = (feet(is), cozy(is));
+            let Some(art) = Art::read(airing(pj, self.glide), true) else { return false };
+            self.nap = Some(Nap { since: Instant::now(), woke: None, legs, pj, just, stays: false });
             if !self.put(art) { self.nap = None; return false }
             return true
         };
@@ -633,7 +647,7 @@ impl Sit {
             let v = ms(*nap.woke.get_or_insert_with(Instant::now));
             bed(yawn(v, WAKES)).or_else(|| { let v = v - WAKES.iter().sum::<u64>(); air(plays(v, &a.rubs).or_else(|| plays(v - long(&a.rubs), &a.stretch))) })
         };
-        let legs = nap.legs;
+        let (legs, pj) = (nap.legs, nap.pj);
         let Some((up, (tail, top, next))) = now else {
             self.nap = None; self.due = later();
             let on = self.art_is.clone();
@@ -641,7 +655,7 @@ impl Sit {
         };
         // Those are two pictures.
         if up == (self.art.w == LONG) {
-            if Art::read(if up { STRETCHING } else { NAPPING }, true).is_some_and(|art| self.put(art)) { return true }
+            if Art::read(airing(pj, up), true).is_some_and(|art| self.put(art)) { return true }
             self.nap = None;
             return false
         }
@@ -894,6 +908,21 @@ mod tests {
         assert!(draw(1, 0, true) != draw(1, 0, false) && draw(1, 0, true) != draw(1, 1, true) && draw(1, 0, true) != draw(2, 0, true));
     }
     #[test]
+    fn her_pajamas_have_all_of_it() {
+        assert_eq!(WEARS.map(|n| which(Some(&outfit(n)))), [Some(0), Some(1), Some(2), Some(3), Some(4)]);
+        // No boots, and nothing in between to or from her other clothes.
+        for a in 0..3 { for b in 3..5 { assert!(steps(a, b).is_empty() && steps(b, a).is_empty()) } }
+        let (c, n, s) = (Art::read(PJ_CHANGING, true).unwrap(), Art::read(PJ_NAPPING, true).unwrap(), Art::read(PJ_STRETCHING, true).unwrap());
+        let parts = |a: &Art| a.px.len() / (a.w * a.h);
+        assert!(parts(&n) == 23 && n.w == LONG && parts(&s) == 24 && s.w != LONG && [&c, &n, &s].iter().all(|a| a.h == HIGH));
+        for l in [steps(3, 4), steps(4, 3)] { assert!(l.len() > 8 && l.iter().all(|s| ACTS + (s[0] as usize) < parts(&c) && s[1] > 0 && s[2] < 4 && s[3] < 3)) }
+        let same = |a: &Art, x: usize, y: usize| a.px[x * a.w * a.h..][..a.w * a.h] == a.px[y * a.w * a.h..][..a.w * a.h];
+        assert!((13..18).all(|k| !same(&n, k, k + 5)) && (8..16).all(|k| !same(&s, k, k + 8)));
+        let asleep = |legs| { let mut v = vec![0; n.w * n.h * 4]; n.nap((1, 0), legs, false, 1, &mut v); v };
+        let up = |legs| { let mut v = vec![0; s.w * s.h * 4]; s.stretch((2, 2), legs, 1, &mut v); v };
+        assert!(asleep(1) != asleep(2) && up(1) != up(2));
+    }
+    #[test]
     fn she_stretches() {
         let (a, l) = (Art::read(STRETCHING, true).unwrap(), airs());
         assert!(a.w != LONG && Art::new(STRETCHING).is_none() && !l.stretch.is_empty() && !l.rubs.is_empty());
@@ -955,10 +984,10 @@ mod tests {
         // In a quiet part she taps them, which nobody does without boots.
         assert!(draw(Look { legs: 14, ..calm }, 1) == draw(Look { legs: 3, ..calm }, 1) && draw(Look { legs: 14, ..calm }, 1) != one);
         // Without them there's more to see.
-        for name in ["socks", "bare"] {
+        for name in ["socks", "bare", "pajamas", "pajamas-bare"] {
             let a = Art::new(&outfit(name)).unwrap();
             let draw = |legs: u8| { let mut v = vec![7; a.w * a.h * 4]; a.draw(Look { legs, down: true, ..calm }, 1, &mut v); v };
-            assert!(a.toes && a.moves && !a.beside && a.w > WIDE && draw(3) == draw(4));
+            assert!(a.toes && a.moves && !a.beside && (a.w > WIDE) == (name != "pajamas") && draw(3) == draw(4));
             for (i, j) in [(0, 1), (0, 2), (0, 3), (0, 5), (3, 5), (5, 6)] { assert!(draw(i) != draw(j), "{name} {i} {j}") }
             assert!(draw(14) == draw(0));
             // Nothing hangs over the edge while she kneels, and nothing's missing at the top. Hugging her knees only her feet do, a bit.
@@ -970,7 +999,7 @@ mod tests {
     #[test]
     fn she_has_a_face_for_everything() {
         assert_eq!(faces().len(), FACE.2 * FACE.3 * 16);
-        for name in ["boots", "socks", "bare"] {
+        for name in WEARS {
             let a = Art::new(&outfit(name)).unwrap();
             let draw = |head: u8, legs: u8| { let mut v = vec![7; a.w * a.h * 4]; a.draw(Look { sway: 2, legs, down: true, head, nod: 1 }, 1, &mut v); v };
             for legs in [0, 5, 6] {

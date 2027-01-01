@@ -464,8 +464,8 @@ const TOOLS: Tool[] = [
     if (near) { if (show) h.open(top.page, top.name); luna.did(`${show ? 'Opened' : 'Found'} Settings > ${top.in} > ${top.name}`, show ? undefined : { say: 'Open', run: () => h.open(top.page, top.name) }) } else luna.did(`Looked up “${clip(String(a.about), 40)}”`)
     return [how.length && `How: ${how.map(({ x }) => x[1]).join(' ')}`, set.length && `Settings, the best fit first:\n${set.map(({ x }) => `Settings > ${x.in} > ${x.name}${x.note ? `: ${x.note}` : ''}`).join('\n')}`, keys.length && `Keys: ${keys.map(({ x }) => `${x.name} is ${x.key}`).join(', ')}`, near && (show ? 'The first one is open on their screen now.' : 'They have a button on screen that opens the first one.')].filter(Boolean).join('\n')
   } },
-  { name: 'yourself', can: 'self', say: 'Things about you. replies changes how you talk from now on: use it every time they want shorter answers or more conversation, however they put it, such as “be brief”, “too long” or “talk to me more”. outfit changes your shoes. sit_on moves the small you to a pane. dance has you dance on stage. Only promising it changes nothing.', args: {
-    what: { is: 'text', say: 'Which one.', of: ['replies', 'outfit', 'sit_on', 'dance'], need: true }, to: { is: 'text', say: 'replies: short or chatty. outfit: boots, socks, barefoot, or auto for by the time of day. sit_on: a pane’s name, windows, or nowhere. dance needs nothing.' },
+  { name: 'yourself', can: 'self', say: 'Things about you. replies changes how you talk from now on: use it every time they want shorter answers or more conversation, however they put it, such as “be brief”, “too long” or “talk to me more”. outfit changes your clothes or shoes. sit_on moves the small you to a pane. dance has you dance on stage. Only promising it changes nothing.', args: {
+    what: { is: 'text', say: 'Which one.', of: ['replies', 'outfit', 'sit_on', 'dance'], need: true }, to: { is: 'text', say: 'replies: short or chatty. outfit: pajamas, hoodie, boots, socks, barefoot, or auto for socks by day and barefoot at night. sit_on: a pane’s name, windows, or nowhere. dance needs nothing.' },
   }, run(a) {
     const to = String(a.to ?? '').trim().toLowerCase(), p = store.prefs, h = luna.hands
     const did = (text: string, undo: () => void, more = 'Say so in a few words.') => { luna.did(text, { say: 'Undo', run: undo }); return `Done: ${text}. ${more}` }
@@ -483,11 +483,20 @@ const TOOLS: Tool[] = [
       return h ? luna.little('app', 'Dance?', 'On stage', () => h.hall('stage', false)) : 'Nocturne is still starting.'
     }
     if (a.what === 'outfit') {
+      const on = ({ pajamas: 'pajamas', pyjamas: 'pajamas', pjs: 'pajamas', hoodie: 'usual', usual: 'usual' } as Record<string, Prefs['clothes'] | undefined>)[to], clothes = p.clothes
+      const seen = p.perch || p.roams ? 'They can see you change.' : 'The small you isn’t out, so they can’t see it yet. sit_on puts you on a pane.'
+      if (on) {
+        if (who.id) return 'You don’t have that to wear.'
+        if (on === clothes) return 'That’s what you have on.'
+        setPrefs({ clothes: on }); return did(`Outfit: ${on === 'pajamas' ? 'Pajamas' : 'Hoodie'}`, () => setPrefs({ clothes }), seen)
+      }
       const w = ({ boots: 'boots', shoes: 'boots', socks: 'socks', barefoot: 'bare', bare: 'bare', auto: 'auto' } as Record<string, Prefs['outfit'] | undefined>)[to], was = p.outfit, has = cast.find((m) => m.id === who.id)?.outfits ?? {}
-      if (!w) return '“to” has to be boots, socks, barefoot or auto.'
+      if (!w) return '“to” has to be pajamas, hoodie, boots, socks, barefoot or auto.'
       if ((w === 'socks' || w === 'bare') && !has[w]) return 'You don’t have that to wear.'
-      if (w === was) return 'That’s what you have on.'
-      setPrefs({ outfit: w }); return did(`Outfit: ${{ boots: 'Boots', socks: 'Socks', bare: 'Barefoot', auto: 'By the time of day' }[w]}`, () => setPrefs({ outfit: was }), p.perch || p.roams ? 'They can see you change.' : 'The small you isn’t out, so they can’t see it yet. sit_on puts you on a pane.')
+      // Boots don’t go with pajamas.
+      const off = w === 'boots' && clothes === 'pajamas'
+      if (w === was && !off) return 'That’s what you have on.'
+      setPrefs({ outfit: w, ...(off && { clothes: 'usual' as const }) }); return did(`Feet: ${{ boots: 'Boots', socks: 'Socks', bare: 'Barefoot', auto: 'By the time of day' }[w]}`, () => setPrefs({ outfit: was, clothes }), seen)
     }
     const was = { perch: p.perch, perchOn: p.perchOn, perchAt: p.perchAt, roams: p.roams, palOn: p.palOn }, undo = () => setPrefs(was)
     if (/nowhere|away|off|none/.test(to)) { setPrefs({ perch: false, roams: false }); return did('Not sitting anywhere', undo) }

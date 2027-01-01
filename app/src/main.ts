@@ -110,7 +110,7 @@ const front = () => { hall.close(); void resize('full') }
 /** The Theater's in the full window too. */
 const watch = async (f: () => void) => { if (size !== 'full') await resize('full'); f() }
 const other = () => resize(size === 'slim' ? 'mini' : 'slim'), small = () => resize(size === 'full' ? store.prefs.tiny : 'full')
-changed.add((kind, k) => { if (kind === 'prefs' && (k === 'peek' || k === 'pose' || k === 'roams' || k === 'sitSize' || k === 'outfit' || k === 'pal')) hold(size === 'slim', moves()) })
+changed.add((kind, k) => { if (kind === 'prefs' && (k === 'peek' || k === 'pose' || k === 'roams' || k === 'sitSize' || k === 'outfit' || k === 'clothes' || k === 'pal')) hold(size === 'slim', moves()) })
 if (store.prefs.roams) hold(false, false)
 // Boots off, socks off: by itself that goes by the time of day.
 let wears = outfit()

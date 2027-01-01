@@ -166,7 +166,7 @@ export function stage(box: HTMLElement, { wake, lost, elsewhere }: Stage): Scene
   const [cv, gl, hdr] = surface(box, lost, wake), room = darkroom(gl), draw = program(gl, ALL, DRAW), bare = gl.createVertexArray(), art = covers(gl, 256, wake)
   let gone = false, W = 1, H = 1, dot = 1, layer = 0, sway = 0, swing = 0, count = 0, jump = 0, bass = 0, pop = FALL, was = 0, pair: [Rgb, Rgb] = [token('stage-lit'), token('vis-low')], white = token('stage-text'), base = token('stage')
   /** Lunaris is in her boots for it, unless you've picked something else, and the umbrella stays closed. A mascot wears what it does indoors. */
-  const outfit = (id: string) => (store.prefs.outfit === 'auto' ? (id ? 'socks' : 'boots') : worn())
+  const outfit = (id: string) => (store.prefs.outfit === 'auto' && (id || store.prefs.clothes !== 'pajamas') ? (id ? 'socks' : 'boots') : worn())
   /** Picked once she's needed, so nothing's picked that nobody sees. */
   let wear: ReturnType<typeof fit> | null = null
   const guests = [() => who, () => pal()].map((now, i) => {

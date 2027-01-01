@@ -15,7 +15,7 @@ import { known } from './mood'
 import { lineNow, words, wordTime } from '../words'
 import type { Score } from '../backend'
 import { CALM, HAND, HIGH, nap, SEAT, sheet as parts, sitting, WIDE, type Look, type Sheet } from '../luna/sitting'
-import { pal, who, worn } from '../luna/who'
+import { pal, rained, who, worn } from '../luna/who'
 import type { Scene, Stage } from '.'
 
 const MAX = 9, WAVES = 10, LIFE = 2.8, VIEW = 0.72, EYE = 0.98, SIZE = 512
@@ -292,7 +292,7 @@ export function strip(box: HTMLElement, { wake, lost, elsewhere }: Stage): Scene
   // Whoever sits on the sign, and somebody else next to them if there are two: what they look like, and which way every dot of them faces. The
   // pictures are only put together again when something about them changes.
   let dry = false
-  const guests = [() => who.small, () => pal()?.small ?? null].map((now, i) => {
+  const guests = [() => rained(who), () => rained(pal())].map((now, i) => {
     const unit = gl.TEXTURE4 + i * 2, tex = [gl.createTexture(), gl.createTexture()], g = { src: null as string | null, put: null as Sheet | null, sat: CALM, /** She's lying down, or about to. */ naps: null as Awaited<ReturnType<typeof nap>> | null, wide: WIDE, second: i > 0, bind() { tex.forEach((t, k) => { gl.activeTexture(unit + k); gl.bindTexture(gl.TEXTURE_2D, t) }) }, pose(_: Look) {}, /** Somebody else may have been chosen since. */ look }
     g.bind()
     for (const k of [0, 1]) { gl.activeTexture(unit + k); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST) }
@@ -315,10 +315,12 @@ export function strip(box: HTMLElement, { wake, lost, elsewhere }: Stage): Scene
   /** When the music stopped, and when she moves next. A while after it has, Lunaris goes to sleep under her umbrella. */
   let quiet = 0, wakes = 0
   const NAPS = 4000
-  let bed: ReturnType<typeof nap> | null = null, made: Awaited<ReturnType<typeof nap>> | null = null
+  let bed: ReturnType<typeof nap> | null = null, bedIn = '', made: Awaited<ReturnType<typeof nap>> | null = null
   const dozing = (g: (typeof guests)[number]): Look | null => {
     const t = performance.now(), mine = !g.second && !who.id
-    if (mine) { quiet = player.on ? 0 : quiet || t; wakes = 0; if (player.on) bed = made = null; else if (!bed) { const b = (bed = nap(worn())); b.then((n) => { if (bed === b) made = n }, () => {}) } }
+    // Other clothes, while she's at it.
+    if (mine && bed && bedIn !== worn()) bed = made = g.naps = null
+    if (mine) { quiet = player.on ? 0 : quiet || t; wakes = 0; if (player.on) bed = made = null; else if (!bed) { const b = (bed = nap((bedIn = worn()), false, true)); b.then((n) => { if (bed === b) made = n }, () => {}) } }
     const asleep = mine && quiet > 0 && t - quiet >= NAPS
     if (asleep && !g.naps) { if (!made) { wakes = t + 200; return null } g.naps = made }
     if (g.naps) {

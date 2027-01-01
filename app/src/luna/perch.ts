@@ -7,7 +7,7 @@ import { lib } from '../library'
 import { moves, setPrefs, store } from '../store'
 import { learn } from '../theater/mood'
 import { onMenu } from '../menu'
-import { AMAZED, BLEP, CALM, change, FLIRTIER, FOLD, HAPPY, HAND, HIGH, LONG, mover, nap as doze, poked, POUT, SEAT, sheet, sitting, SMUG, SURPRISED, WIDE, WINK, type Look, type Sheet } from './sitting'
+import { AMAZED, BLEP, CALM, change, FLIRTIER, hers, FOLD, HAPPY, HAND, HIGH, LONG, mover, nap as doze, poked, POUT, SEAT, sheet, sitting, SMUG, SURPRISED, WIDE, WINK, type Look, type Sheet } from './sitting'
 import { moods } from './moods'
 import { dressed, late, pal, who, worn } from './who'
 
@@ -52,7 +52,7 @@ export function perch(area: HTMLElement, second = false) {
   const turn = () => {
     const n = soon
     if (!n || busy) return
-    if (n.of || !['boots', 'socks', 'bare'].includes(wearing) || wearing === n.as || !moves() || box.hidden || document.hidden) return wear()
+    if (n.of || !hers(wearing) || wearing === n.as || !moves() || box.hidden || document.hidden) return wear()
     if (nap && store.prefs.outfit === 'auto' && n.hour !== hour) return
     // She finishes stretching first.
     if (naps && !nap) return
@@ -89,6 +89,8 @@ export function perch(area: HTMLElement, second = false) {
       naps = null; shape(put); later()
     } else if (!nods && (lies || (t > due && !calm && !kneels && tucked === null && t > glad && !them()?.id && player.on && (l.legs > 2 || t > due + 120000)))) {
       nods = true; nap = out
+      // In other clothes, and not drawn in them yet.
+      if (!was) draw({ ...l, down: l.down || low || dry })
       doze(wearing, !lies).then((n) => { nods = false; if (!act) { naps = n; shape(n.put) } beat() }, () => beat())
       return
     }

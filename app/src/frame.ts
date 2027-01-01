@@ -54,7 +54,7 @@ export function frame(root: HTMLElement) {
   const sizeOf = (p: Pane) => `${p.box.offsetWidth} ${p.box.offsetHeight}`
   const hear = (p: Pane, ...what: (keyof View)[]) => { for (const w of what) { if (w === 'size') p.told = sizeOf(p); inkOf(p.e); p.view[w]?.(); inkOf() } }
   const place = (p: Pane) => Object.assign(p.e.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` })
-  const small = [perch(area), perch(area, true)], WHERE = ['perch', 'perchOn', 'perchAt', 'sitSize', 'outfit', 'pal', 'palOn', 'palAt']
+  const small = [perch(area), perch(area, true)], WHERE = ['perch', 'perchOn', 'perchAt', 'sitSize', 'outfit', 'clothes', 'pal', 'palOn', 'palAt']
   changed.add((kind, k) => { if (kind === 'prefs' && WHERE.includes(String(k))) for (const s of small) s.fresh() })
   const light = () => { shineOn(shown(), back, area); for (const s of small) s.on(resting ? [] : big ? [big.p] : shown()); rays(cv, area.clientWidth, area.clientHeight, narrow ? [] : shown().map((p) => ({ ...rect(p), held: p.e.classList.contains('held') }))) }
 

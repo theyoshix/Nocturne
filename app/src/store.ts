@@ -73,6 +73,8 @@ export interface Prefs {
   roams: boolean; sitSize: 0 | 1 | 2; stripSits: boolean
   /** What they wear while they sit. By itself it's socks, and bare feet at night. The Strip is always boots, because of the rain. */
   outfit: 'auto' | 'boots' | 'socks' | 'bare'
+  /** And the rest of it, which only Lunaris has more of. In pajamas there are no boots, in The Strip either. */
+  clothes: 'usual' | 'pajamas'
   /** What Lunaris sings in on the stage: a different one every time, always the same, or `off` to have her sit on the amp. */
   stageFit: 'auto' | 'star' | 'candy' | 'off'; /** What it was last time, in the Theater and in a pane. */ stageWore: { hall?: string; pane?: string }
   /** On a pane: whether, which one, and how far along its top edge. */
@@ -104,7 +106,7 @@ export const PREFS: Prefs = {
   click: 'play', taps: 1, start: 'pause', shuffle: 'songs', favor: 'none', spread: true, dj: 'off', curve: 'ear', step: 5, skip: 10, ignore: 'the, a, an', presets: [],
   eqSpan: 12, eqLock: false, eqLive: true, eqOther: null, eqSlot: 'A', eqEach: false, eqBy: {}, scene: 'look', walls: [], wall: '', wallBlur: 0, wallDim: 30, wallFit: 'fill', wallAt: 'center', wallCrops: {}, inks: [],
   podSpeed: 1, podBack: 15, podAhead: 30, podAfter: 'stop', podTidy: false, podLook: false,
-  stageFit: 'auto', stageWore: {}, late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], access: false, songMenu: 'list', starMap: 'systems', tripLength: 60, tripForm: 'straight', tripThen: 'stay', zoom: 1, rays: true, drip: true, glide: 'on', corners: 'look', frame: 'off', apart: false, design: 'plain', dressed: false, spines: 'slide', coverLight: true, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, peek: false, pose: '', roams: false, sitSize: 1, stripSits: true, outfit: 'auto', perch: false, perchOn: 'play', perchAt: 0.58, pal: '-', palOn: 'play', palAt: 0.36, mascot: '', before: { look: 'hologram', scene: 'look' }, hall: 'cover', hallFlat: false, vocals: 0, singer: false, hdr: true, hdrMost: 0.7, vis: 'spectrum', visRing: false, visStereo: false, visCover: false, taskbar: true, keys: {},
+  stageFit: 'auto', stageWore: {}, late: 0, lyricSize: 19, lyricAlign: 'left', lyricWords: true, columns: [], access: false, songMenu: 'list', starMap: 'systems', tripLength: 60, tripForm: 'straight', tripThen: 'stay', zoom: 1, rays: true, drip: true, glide: 'on', corners: 'look', frame: 'off', apart: false, design: 'plain', dressed: false, spines: 'slide', coverLight: true, tiny: 'slim', fade: true, fadeAfter: 4, fadeTo: 0.45, through: false, slimWords: true, creep: false, peek: false, pose: '', roams: false, sitSize: 1, stripSits: true, outfit: 'auto', clothes: 'usual', perch: false, perchOn: 'play', perchAt: 0.58, pal: '-', palOn: 'play', palAt: 0.36, mascot: '', before: { look: 'hologram', scene: 'look' }, hall: 'cover', hallFlat: false, vocals: 0, singer: false, hdr: true, hdrMost: 0.7, vis: 'spectrum', visRing: false, visStereo: false, visCover: false, taskbar: true, keys: {},
   luna: { from: 'here', here: '', other: '', way: 'openai', models: {}, can: { search: 'on', lists: 'ask', queue: 'ask', play: 'ask', app: 'on' }, review: true, remember: false, chat: 'chatty' },
   arts: [], art: '', artCrops: {}, artMoves: 'talk', convert: { to: 'flac', kbps: 256, folder: '' },
 }

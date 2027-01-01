@@ -13,6 +13,7 @@ Her original pictures aren't in the repo, so the scripts that cut them only run 
 | `changing.py`, then `sitting.py` with `sitting-change.json` | `lunaris-change` and its `.json` | Boots and socks on and off |
 | `napping.py` | `lunaris-nap` | Lying down, dreaming, yawning, the umbrella |
 | `stretching.py` | `lunaris-stretch` and its `.json` | Stretching, rubbing an eye |
+| `pajamas.py` | `lunaris-pajamas`, `-bare`, `-change` and its `.json`, `-nap`, `-stretch` | All of it in her pajamas, in paw socks and barefoot |
 | `faces.py` | `lunaris-faces` | Sixteen faces that go with anything she wears while sitting |
 | `idol.py` | `lunaris-star`, `lunaris-candy` | On stage: singing, dancing, jumping |
 | `dots.py` | | Any drawing on green into 200 by 200 dots. For new things and for mascots |
@@ -100,6 +101,15 @@ In which order, since some need what others made: `sitting.py` with `sitting`, `
 order in a `.json`, so both sides play the same.
 
 **An outfit:** a `.json` that's `like` `sitting.json`, a name in `who.ts` and in `outfit` in `sitting.rs`. Changing into it needs pictures of its own.
+Her pajamas (`clothes` in `store.ts`, next to `outfit`, which is her feet) have sheets for everything she does. Asleep and stretching, the barefoot upper bodies come after the ones in socks. No boots go with them, so she neither puts any on for The Strip nor takes them off afterwards.
+
+**Her tail while she sleeps needs extra attention in every new outfit.** It's drawn over her from the finished pictures, and where it starts only suits her skirt: the same spot on
+pants is the back of her thigh. Look at it enlarged, in all nine tail positions, asleep and yawning, and ask where it seems to grow from. It should be her lower back, at the
+waistband, and never her thigh or her belly.
+
+One position that works is the one in `pajamas.py`: 22 dots right and 9 up from where it is in `lunaris-nap`, so it comes over her hip from behind, right where her pants begin.
+It starts two dots above her outline with a dark edge, the rest of its root is left out because that's behind her, and whatever it lies on is drawn before it, her shirt's hem too.
+Hiding it behind her altogether doesn't work: then it seems to come from her belly.
 
 **A dance:** pictures from the outfit's original one, `OUTFITS` in `idol.py`, and the steps in `idol.ts`. Every outfit has a character: Star is energetic, Candy dainty.
 

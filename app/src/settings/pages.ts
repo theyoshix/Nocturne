@@ -366,6 +366,7 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
   }
 
   // ---- small Lunaris
+  const lunaris = () => who.id === '' || pal()?.id === ''
   const sits = () => store.prefs.roams || store.prefs.perch || (store.prefs.peek && pose()?.file === SIT)
   const her: Card = { title: `Small ${who.name}`, rows: [
         row<'off' | 'panes' | 'windows'>('Sits on', () => (store.prefs.roams ? `Drag ${who.name} onto any window. Double-click opens Nocturne.` : store.prefs.perch ? `Drag ${who.name} onto any pane with room above it.` : ''), {
@@ -375,7 +376,9 @@ const short = (name: string) => /\((.+)\)$/.exec(name)?.[1] ?? name
         row('On Slim', 'On the top edge of the small window.', pref('peek'), toggle, { when: () => !store.prefs.roams, also: 'peek catgirl mascot character cat girl lunaris small window' }),
         row('Pose', '', pref('pose'), (b) => choice({ ...b, get: () => pose()?.file ?? '' }, who.poses.map((p) => [p.file, p.say])), { under: true, when: () => store.prefs.peek && !store.prefs.roams && who.poses.length > 1, also: 'peek mascot picture' }),
         row('Size', '', pref('sitSize'), (b) => choice(b, [[0, 'Small'], [1, 'Medium'], [2, 'Large']]), { under: true, when: () => !!who.small && sits(), also: 'mascot scale big' }),
-        row('Outfit', () => (store.prefs.outfit === 'auto' ? 'Socks by day, barefoot at night. Always boots in The Strip.' : 'Always boots in The Strip.'), pref('outfit'), (b) => choice(b, [['auto', 'Automatic'], ['boots', 'Boots'], ['socks', 'Socks'], ['bare', 'Barefoot']]), { under: true, when: () => !!who.small && sits(), also: 'mascot clothes shoes feet barefoot socks stockings boots umbrella' }),
+        row('Outfit', 'What small Lunaris wears.', pref('clothes'), (b) => choice(b, [['usual', 'Hoodie'], ['pajamas', 'Pajamas']]), { under: true, when: lunaris, also: 'mascot clothes pajamas pyjamas pjs hoodie skirt sleepwear lunaris' }),
+        row('Feet', () => (store.prefs.outfit === 'auto' ? 'Socks by day, barefoot at night.' : ''), { ...pref('outfit'), get: () => (store.prefs.outfit === 'boots' ? 'socks' : store.prefs.outfit) }, (b) => choice(b, [['auto', 'Automatic'], ['socks', 'Paw socks'], ['bare', 'Barefoot']]), { under: true, when: () => lunaris() && store.prefs.clothes === 'pajamas', also: 'mascot clothes shoes feet barefoot paw socks pajamas' }),
+        row('Feet', () => (store.prefs.outfit === 'auto' ? 'Socks by day, barefoot at night. Always boots in The Strip.' : 'Always boots in The Strip.'), pref('outfit'), (b) => choice(b, [['auto', 'Automatic'], ['boots', 'Boots'], ['socks', 'Socks'], ['bare', 'Barefoot']]), { under: true, when: () => !!who.small && sits() && !(lunaris() && store.prefs.clothes === 'pajamas'), also: 'mascot clothes shoes feet barefoot socks stockings boots umbrella' }),
         row('Stage outfit', 'What Lunaris sings in. Off seats her on the amp.', pref('stageFit'), (b) => choice(b, [['auto', 'Random'], ['star', 'Star'], ['candy', 'Candy'], ['off', 'Off']]), { under: true, when: () => who.id === '' || pal()?.id === '', also: 'mascot clothes idol concert visualizer on stage sing microphone lunaris' }),
         row('Second mascot', '', pref('pal'), (b) => choice({ ...b, get: () => pal()?.id ?? '-', set: (v) => setPrefs({ pal: v, palOn: store.prefs.palOn || 'play' }) }, [['-', 'None'], ...pals().map((m): [string, string] => [m.id, m.name])]), { under: true, when: () => pals().length > 0 && !!who.small, also: 'two both together friend pal lunaris' }),
   ] }

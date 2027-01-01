@@ -153,7 +153,7 @@ Small Lunaris, who sits on things, has [a page of her own](../docs/lunaris.md).
 - `src/luna/who.ts` is whose place it is. A `.mascot` file takes Lunaris's: name, pictures, slim-window poses, background, looks and a way of talking,
   in one file to drop on the window or add under Settings > Lunaris > Mascot. `scripts/mascot.py` makes one ([the guide](../docs/mascots.md)), and
   `src-tauri/src/mascots.rs` unpacks it into `mascots/` in the library's folder. Only pictures are unpacked, and nothing in it can run.
-- Small Lunaris wears boots in The Strip and takes them off anywhere it doesn’t rain (Outfit, in Settings > Lunaris). Each outfit is a picture
+- Small Lunaris wears boots in The Strip and takes them off anywhere it doesn’t rain (Feet, in Settings > Lunaris). In pajamas (Outfit) there are no boots, in The Strip either. Each outfit is a picture
   of its own that `scripts/sitting.py` makes from a .json in `scripts/lunaris`, and `dressed` in `who.ts` picks one
 - `src/slime` is for a mascot's look that says `drip`: slime on the panes, the cover and the slim window, and a scene of it in the Theater.
 - `src/luna/art.ts` is Lunaris's picture. She comes with two: at her desk, which is the usual one and stays still, and in armor, which moves. Yours are kept in `art/` in the library's folder, framed once for her portrait and once for her face

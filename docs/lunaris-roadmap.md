@@ -15,8 +15,6 @@ does. Slow, idle leg swings go there.
 - The same frames can be mixed later: both legs in turn, crossed ankles, a lazy swing before she gets sleepy.
 - Both `sitting.ts` and `sitting.rs` need it. Mascots without these frames keep what they do now.
 
-**Inkwell pajamas and chunky paw socks.** The first outfit to be converted in one batch.
-
 ## Someday
 
 - More stage moves: a twirl, pointing at the crowd, a heart with her hands, a finishing pose

@@ -5,6 +5,8 @@ import desk from './lunaris-desk.webp'
 import peek from './lunaris-peek.webp'
 import room from './lunaris-room.webp'
 import bare from './lunaris-bare.webp'
+import pajamas from './lunaris-pajamas.webp'
+import pajamasBare from './lunaris-pajamas-bare.webp'
 import small from './lunaris-sitting.webp'
 import socks from './lunaris-socks.webp'
 import armor from './lunaris.webp'
@@ -15,6 +17,7 @@ import { icon, svg } from '../dom'
 import { player } from '../player'
 import { pour } from '../slime'
 import { changed, setPrefs, store } from '../store'
+import { cozy } from './sitting'
 import { addLook, current, dress, LOOKS, type LookId } from '../theme'
 
 /** A picture: where the face is, how narrow a piece of it still looks right, where that piece is, and what its frames are saved as. */
@@ -24,7 +27,7 @@ export const ARMOR = 'armor'
 /** The pose that's sitting down, which isn't a picture but parts of one that moves: see sitting.ts. No file can be called that. */
 export const SIT = '~'
 /** The parts of them sitting down in other clothes: where they are, and what file. */
-type Outfits = { socks?: { small: string; smallFile: string }; bare?: { small: string; smallFile: string } }
+type Outfits = Partial<Record<'socks' | 'bare' | 'pajamas' | 'pajamas-bare', { small: string; smallFile: string }>>
 const LUNARIS = {
   id: '', name: 'Lunaris', room, slime: false,
   about: 'You’re warm, cheerful and well-spoken. You’re a Miqo’te catgirl, and now and then you show it with one light gesture in asterisks. Most replies have none.',
@@ -36,7 +39,7 @@ const LUNARIS = {
   poses: [{ say: 'Peeking', file: '', src: peek }, { say: 'Sitting', file: SIT, src: '' }],
   /** The parts of them sitting down, if there are any. */
   small: small as string | null, smallFile: '',
-  outfits: { socks: { small: socks, smallFile: 'socks' }, bare: { small: bare, smallFile: 'bare' } } as Outfits,
+  outfits: { socks: { small: socks, smallFile: 'socks' }, bare: { small: bare, smallFile: 'bare' }, pajamas: { small: pajamas, smallFile: 'pajamas' }, 'pajamas-bare': { small: pajamasBare, smallFile: 'pajamas-bare' } } as Outfits,
 }
 export let who: typeof LUNARIS = LUNARIS
 /** Everyone there is. */
@@ -65,10 +68,18 @@ export const out = (on: boolean) => {
   const go = () => { strip = on; if (store.prefs.outfit !== 'boots') for (const f of changed) f('prefs', 'outfit') }
   if (on) go(); else home = window.setTimeout(go, 700)
 }
-/** What's worn right now. */
-export const worn = () => (strip ? 'boots' : store.prefs.outfit === 'auto' ? (late() ? 'bare' : 'socks') : store.prefs.outfit)
+type Worn = 'boots' | keyof Outfits
+/** What's worn right now. Pajamas don't go with boots, so in those nothing changes for The Strip. */
+export const worn = (): Worn => {
+  const { outfit, clothes } = store.prefs, bare = outfit === 'auto' ? late() : outfit === 'bare'
+  return clothes === 'pajamas' ? (bare ? 'pajamas-bare' : 'pajamas') : strip ? 'boots' : outfit === 'auto' ? (bare ? 'bare' : 'socks') : outfit
+}
+/** Somebody without pajamas wears what they would otherwise. */
+const own = (m: { outfits: Outfits }, w: Worn): Worn => (w === 'boots' || !cozy(w) || m.outfits[w] ? w : strip || store.prefs.outfit === 'boots' ? 'boots' : w === 'pajamas' ? 'socks' : 'bare')
 /** How somebody sits where it doesn't rain: which parts, and whether the umbrella's put away. Without other clothes it's only that. */
-export const dressed = (m: { small: string | null; smallFile: string; outfits: Outfits }, w = worn()) => { const dry = w !== 'boots', { small, smallFile } = (w !== 'boots' && m.outfits[w]) || m; return { small, smallFile, dry } }
+export const dressed = (m: { small: string | null; smallFile: string; outfits: Outfits }, as: Worn = worn()) => { const w = own(m, as), dry = w !== 'boots', { small, smallFile } = (w !== 'boots' && m.outfits[w]) || m; return { small, smallFile, dry } }
+/** And where it does: in boots, or in pajamas. */
+export const rained = (m: typeof who | ReturnType<typeof pal>) => (m && store.prefs.clothes === 'pajamas' && m.outfits[worn() as keyof Outfits]?.small) || m?.small || null
 
 /** Before anything's drawn: puts the one that's chosen in place. */
 export function adopt(all: Mascot[]) {
@@ -96,7 +107,7 @@ export const hold = (slim: boolean, glide: boolean) => {
   const p = pose(), too = pal(), free = store.prefs.roams && !!who.small, on = slim && store.prefs.peek && !free, sits = p?.file === SIT
   backend.peek(on && !!p && !sits, glide, who.id, sits ? '' : (p?.file ?? ''))
   const where = free ? 'free' : on && sits ? 'slim' : ''
-  const auto = store.prefs.outfit === 'auto' && !strip, day = auto ? 'socks' : worn(), night = (m: typeof who | typeof too) => (auto && m ? dressed(m, 'bare').smallFile : null)
+  const pj = store.prefs.clothes === 'pajamas', auto = store.prefs.outfit === 'auto' && (pj || !strip), day: Worn = auto ? (pj ? 'pajamas' : 'socks') : worn(), night = (m: typeof who | typeof too) => (auto && m ? dressed(m, pj ? 'pajamas-bare' : 'bare').smallFile : null)
   const a = dressed(who, day), b = too && dressed(too, day)
   backend.sit(0, where, store.prefs.sitSize, who.id, a.smallFile, night(who), a.dry, glide)
   backend.sit(1, b ? where : '', store.prefs.sitSize, too?.id ?? '', b?.smallFile ?? '', night(too), !!b?.dry, glide)
