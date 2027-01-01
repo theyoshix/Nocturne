@@ -96,5 +96,5 @@ Today only Lunaris has these, and her shapes are built into the scripts. In orde
 New rooms are made the way the others were: one picture with its lights off, two edits of it with white lights on for `relight.py`, and matching panes.
 
 - A time machine: a date slider on the Yours map
-- An Android app
+- Linux and an Android app, in four steps: [platforms.md](platforms.md)
 - Casting, only ever Nocturne's own sound
